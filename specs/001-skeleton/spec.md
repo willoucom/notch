@@ -12,7 +12,7 @@ A black island stuck to the top edge of the primary monitor, which expands on ho
 - Collapsed shape: 200 × 32 DIP, radius 14 DIP.
 - Expanded shape: 420 × 110 DIP, radius 28 DIP.
 - The transition between the two shapes is animated by a spring, with a slight bounce at the end.
-- Right-clicking the island quits the application.
+- Right-clicking the island opens the Settings / Quit menu (spec 002).
 
 ## Acceptance criteria
 
@@ -26,4 +26,4 @@ A black island stuck to the top edge of the primary monitor, which expands on ho
 - **AC8** — Given a display at 100 %, 150 % then 200 % scale, then the island is sharp and keeps its DIP dimensions; a scale change at runtime repositions it.
 - **AC9** — Given the island has been at rest for 10 s, then `scripts/measure.ps1` measures 0.0 % CPU and the P2 memory budgets are met.
 - **AC10** — Given repeated hovers, then the average CPU during animation stays under 2 % of one core.
-- **AC11** — Given the island, when it is right-clicked, then the application exits.
+- **AC11** — Replaced by 002 AC2 (right click opens the menu) and 002 AC3 (Quit exits).

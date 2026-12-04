@@ -1,0 +1,50 @@
+# 002 — Components and settings panel
+
+Status: **delivered**
+
+## Goal
+
+The island's content is made of components that the user turns on or off. A turned-off component costs nothing: no CPU, no memory, no timer, no system subscription. A settings panel lists the components and toggles them.
+
+## Expected behavior
+
+### Components
+
+- A component is a unit of content displayed in the island (e.g. the clock, spec 003).
+- Each component is either **enabled** (present) or **disabled** (absent).
+- A disabled component holds no state, no timer, no system subscription and takes no part in rendering, exactly as if it did not exist in the application.
+- Enabling or disabling a component takes effect immediately, without restarting the application.
+- The enabled / disabled state of each component persists across restarts.
+- On first launch, every component is enabled.
+
+### Access menu
+
+- The application has an icon in the notification area (system tray).
+- Right-clicking the tray icon or the island opens a menu with two entries: **Settings…** and **Quit**.
+- Left-clicking the tray icon opens the settings panel.
+- **Quit** exits the application.
+
+### Settings panel
+
+- A small window titled "Notch settings", listing every component with a checkbox (checked = enabled) and its name.
+- Checking or unchecking a box enables or disables the component immediately.
+- Opening the panel while it is already open brings the existing window to the front.
+- Once closed, the panel releases all its resources.
+
+## Acceptance criteria
+
+- **AC1** — Given the application is running, then an icon is visible in the notification area.
+- **AC2** — Given the application is running, when the tray icon or the island is right-clicked, then a menu with "Settings…" and "Quit" appears.
+- **AC3** — Given the menu, when "Quit" is chosen, then the application exits and the tray icon disappears.
+- **AC4** — Given the application is running, when "Settings…" is chosen or the tray icon is left-clicked, then the settings panel opens with one checkbox per component reflecting its current state.
+- **AC5** — Given the settings panel is open, when it is requested again, then the existing window comes to the front and no second window opens.
+- **AC6** — Given an enabled component, when its box is unchecked, then it disappears from the island immediately.
+- **AC7** — Given a disabled component, when its box is checked, then it appears in the island immediately.
+- **AC8** — Given components have been toggled, when the application is restarted, then each component is in the state it was left in.
+- **AC9** — Given a first launch (no saved settings), then every component is enabled.
+- **AC10** — Given every component is disabled and the settings panel is closed, then the application uses the same CPU and memory as the same application built with no component at all, within measurement noise.
+- **AC11** — Given the settings panel has been opened then closed once, when it is opened and closed again any number of times, then the memory at rest does not grow, within measurement noise.
+
+## Impact on existing specs
+
+- Replaces **001 AC11** (right-click on the island quits): right-clicking the island now opens the menu (AC2), and quitting goes through the menu (AC3). Spec 001 is updated accordingly at implementation time.

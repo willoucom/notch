@@ -1,21 +1,29 @@
-//! Island window: creation, message loop, hover, animation.
+//! Island window: creation, message loop, hover, animation, components, tray.
 //!
 //! At rest, the thread sleeps in `GetMessageW`: no timer, no rendering.
-//! The timer only exists during an animation.
+//! The animation timer only exists during an animation; a component's timer
+//! only exists while that component is enabled.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::NIN_SELECT;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
 use crate::anim::Spring;
-use crate::render::{Pill, Renderer};
+use crate::components::{Components, Frame, SystemEvent};
+use crate::render::Renderer;
+use crate::settings;
+use crate::tray::{self, MenuCommand, Tray};
 
 /// Dimensions in DIPs (logical pixels at 96 dpi).
 struct Geometry {
@@ -29,20 +37,21 @@ const EXPANDED: Geometry = Geometry { width: 420.0, height: 110.0, radius: 28.0 
 /// Surface margin around the expanded shape, to absorb the spring overshoot.
 const MARGIN: f32 = 24.0;
 
-/// Lives in `Win32_UI_Controls` in the `windows` crate: redeclared here to
-/// avoid enabling a whole feature for one constant.
-const WM_MOUSELEAVE: u32 = 0x02A3;
-
+/// Island animation timer. Component timers use ids from 100 up.
 const TIMER_ID: usize = 1;
 const FRAME_MS: u32 = 16;
 
 struct App {
     hwnd: HWND,
     renderer: Renderer,
+    pill_brush: ID2D1SolidColorBrush,
+    components: Components,
+    tray: Option<Tray>,
     spring: Spring,
     last_tick: Instant,
     animating: bool,
     tracking_mouse: bool,
+    dpi: u32,
     scale: f32,
     origin: POINT,
     canvas: SIZE,
@@ -50,6 +59,7 @@ struct App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
 }
 
 fn with_app(f: impl FnOnce(&mut App)) {
@@ -73,7 +83,8 @@ impl App {
             let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(monitor, &mut info);
-            self.scale = GetDpiForWindow(self.hwnd) as f32 / 96.0;
+            self.dpi = GetDpiForWindow(self.hwnd);
+            self.scale = self.dpi as f32 / 96.0;
 
             let rc = info.rcMonitor;
             self.canvas = SIZE {
@@ -100,8 +111,37 @@ impl App {
         // Stuck to the top edge: the top of the rounded rectangle sits off-screen,
         // only the bottom corners stay visible.
         let left = (max_w - width) / 2.0;
-        let pill = Pill { left, top: -radius, right: left + width, bottom: height, radius };
-        self.renderer.present(self.hwnd, self.origin, &pill)
+        let pill = D2D_RECT_F { left, top: -radius, right: left + width, bottom: height };
+        let shape = D2D1_ROUNDED_RECT { rect: pill, radiusX: radius, radiusY: radius };
+        let visible = D2D_RECT_F { top: 0.0, ..pill };
+        let frame = Frame { pill };
+
+        let Self { renderer, pill_brush, components, hwnd, origin, .. } = self;
+        renderer.draw(|target| unsafe {
+            target.FillRoundedRectangle(&shape, &*pill_brush);
+            target.PushAxisAlignedClip(&visible, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            components.draw(target, &frame);
+            target.PopAxisAlignedClip();
+        })?;
+        renderer.present(*hwnd, *origin)
+    }
+
+    /// Redraws now, unless an animation runs (its next frame covers it).
+    fn redraw(&mut self) {
+        if !self.animating {
+            let _ = self.draw();
+        }
+    }
+
+    fn rescale(&mut self) {
+        if self.layout().is_err() {
+            return;
+        }
+        self.components.on_event(SystemEvent::ScaleChanged(self.scale));
+        if let Some(tray) = self.tray.as_mut() {
+            tray.set_dpi(self.dpi);
+        }
+        let _ = self.draw();
     }
 
     fn set_target(&mut self, target: f32) {
@@ -131,10 +171,43 @@ impl App {
     }
 }
 
+/// Enables or disables a component and saves the settings.
+/// Returns the component's actual state afterwards.
+pub fn set_component(index: usize, enabled: bool) -> bool {
+    let mut actual = !enabled;
+    with_app(|app| {
+        let changed = app.components.set_enabled(index, enabled, app.hwnd, app.scale).unwrap_or(false);
+        let states = app.components.states();
+        actual = states.get(index).copied().unwrap_or(false);
+        if changed {
+            let _ = settings::store::save(&states);
+            app.redraw();
+        }
+    });
+    actual
+}
+
+fn open_settings() {
+    let states = APP.with(|cell| cell.try_borrow().ok().and_then(|app| app.as_ref().map(|a| a.components.states())));
+    if let Some(states) = states {
+        settings::window::open(&states);
+    }
+}
+
+/// Shows the Settings / Quit menu. Must run without the app state borrowed:
+/// the menu runs a modal loop that dispatches messages.
+fn show_menu(hwnd: HWND) {
+    match tray::show_menu(hwnd) {
+        Some(MenuCommand::Settings) => open_settings(),
+        Some(MenuCommand::Quit) => unsafe {
+            let _ = DestroyWindow(hwnd);
+        },
+        None => {}
+    }
+}
+
 pub fn run() -> Result<()> {
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-
         let instance = GetModuleHandleW(None)?;
         let class_name = w!("NotchIsland");
         let class = WNDCLASSEXW {
@@ -166,25 +239,42 @@ pub fn run() -> Result<()> {
             None,
         )?;
 
+        let renderer = Renderer::new()?;
+        let black = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+        let pill_brush = renderer.target().CreateSolidColorBrush(&black, None)?;
         let mut app = App {
             hwnd,
-            renderer: Renderer::new()?,
+            renderer,
+            pill_brush,
+            components: Components::new(),
+            tray: None,
             spring: Spring::new(0.0),
             last_tick: Instant::now(),
             animating: false,
             tracking_mouse: false,
+            dpi: 96,
             scale: 1.0,
             origin: POINT::default(),
             canvas: SIZE::default(),
         };
         app.layout()?;
+        for (index, enabled) in settings::store::load().into_iter().enumerate() {
+            if enabled {
+                let _ = app.components.set_enabled(index, true, hwnd, app.scale);
+            }
+        }
+        app.tray = Tray::new(hwnd, app.dpi).ok();
         app.draw()?;
         APP.with(|cell| *cell.borrow_mut() = Some(app));
+        TASKBAR_CREATED.set(tray::taskbar_created_message());
 
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            if settings::window::handle_dialog_message(&msg) {
+                continue;
+            }
             DispatchMessageW(&msg);
         }
 
@@ -219,28 +309,63 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             });
             LRESULT(0)
         }
-        WM_TIMER if wparam.0 == TIMER_ID => {
-            with_app(App::tick);
-            LRESULT(0)
-        }
-        WM_DPICHANGED | WM_DISPLAYCHANGE => {
+        WM_TIMER => {
+            let id = wparam.0;
             with_app(|app| {
-                if app.layout().is_ok() {
-                    let _ = app.draw();
+                if id == TIMER_ID {
+                    app.tick();
+                } else if app.components.on_timer(id) == Some(true) {
+                    app.redraw();
                 }
             });
             LRESULT(0)
         }
-        // Right click: quit (until there is a tray icon).
+        WM_TIMECHANGE => {
+            with_app(|app| {
+                if app.components.on_event(SystemEvent::TimeChanged) {
+                    app.redraw();
+                }
+            });
+            LRESULT(0)
+        }
+        WM_POWERBROADCAST => {
+            if wparam.0 as u32 == PBT_APMRESUMEAUTOMATIC {
+                with_app(|app| {
+                    if app.components.on_event(SystemEvent::Resumed) {
+                        app.redraw();
+                    }
+                });
+            }
+            LRESULT(1)
+        }
+        WM_DPICHANGED | WM_DISPLAYCHANGE => {
+            with_app(App::rescale);
+            LRESULT(0)
+        }
         WM_RBUTTONUP => {
-            unsafe {
-                let _ = DestroyWindow(hwnd);
+            show_menu(hwnd);
+            LRESULT(0)
+        }
+        tray::WM_TRAY => {
+            match (lparam.0 & 0xFFFF) as u32 {
+                NIN_SELECT | tray::NIN_KEYSELECT => open_settings(),
+                WM_CONTEXTMENU => show_menu(hwnd),
+                _ => {}
             }
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_DESTROY => {
+            with_app(|app| app.tray = None);
             unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        m if m != 0 && m == TASKBAR_CREATED.get() => {
+            with_app(|app| {
+                if let Some(tray) = &app.tray {
+                    tray.add();
+                }
+            });
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },

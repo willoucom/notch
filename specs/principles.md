@@ -17,8 +17,9 @@ Budgets checked by `scripts/measure.ps1` on a release build:
 | CPU at rest (average over 10 s) | 0.0 % |
 | CPU during an animation (average) | < 2 % of one core |
 | Private memory at rest | < 10 MB |
-| Working set at rest | < 20 MB |
+| Private working set at rest | < 8 MB |
 
+- The private working set counts only the memory that belongs to Notch. The full working set is not budgeted: it includes system DLL and font pages shared with other processes.
 - At rest, the UI thread sleeps in `GetMessageW`: no timer, no polling, no rendering.
 - A timer or a render only exists during a transient state (animation) and stops by itself.
 - React to system events rather than polling for them.

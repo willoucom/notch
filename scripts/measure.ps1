@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Stop'
 $BudgetIdleCpu = 0.0          # % of one core
 $BudgetAnimationCpu = 2.0     # % of one core
 $BudgetPrivateMB = 10
-$BudgetWorkingSetMB = 20
+$BudgetPrivateWorkingSetMB = 8
 
 Add-Type -Namespace Measure -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -64,12 +64,14 @@ try {
     $idleCpu = Measure-Cpu $process $IdleSeconds
     $process.Refresh()
     $privateMB = [math]::Round($process.PrivateMemorySize64 / 1MB, 2)
-    $workingSetMB = [math]::Round($process.WorkingSet64 / 1MB, 2)
+    # Private working set: resident pages that belong to this process only (not shared DLL pages).
+    $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($process.Id)"
+    $privateWorkingSetMB = [math]::Round($perf.WorkingSetPrivate / 1MB, 2)
 
     $results = @(
         New-Result 'CPU at rest' $idleCpu $BudgetIdleCpu '%' -Inclusive
         New-Result 'Private memory at rest' $privateMB $BudgetPrivateMB 'MB'
-        New-Result 'Working set at rest' $workingSetMB $BudgetWorkingSetMB 'MB'
+        New-Result 'Private working set at rest' $privateWorkingSetMB $BudgetPrivateWorkingSetMB 'MB'
     )
 
     if (-not $NoAnimation) {

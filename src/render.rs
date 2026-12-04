@@ -1,8 +1,8 @@
 //! Software Direct2D rendering into a 32-bit DIB, then `UpdateLayeredWindow`.
 //!
-//! Frugality choice: the surface is tiny, so software rendering avoids waking
-//! the GPU and reading its memory back on every frame. Nothing is drawn
-//! outside of an animation.
+//! Frugality choice: the surfaces are tiny, so software rendering avoids
+//! waking the GPU and reading its memory back on every frame. Nothing is
+//! drawn outside of an animation or a component update.
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -12,22 +12,13 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
-/// Island shape in physical pixels, in surface coordinates.
-pub struct Pill {
-    pub left: f32,
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-    pub radius: f32,
-}
-
 pub struct Renderer {
     _factory: ID2D1Factory,
     target: ID2D1DCRenderTarget,
-    brush: ID2D1SolidColorBrush,
     dc: HDC,
     bitmap: HBITMAP,
     old_bitmap: HGDIOBJ,
+    bits: *mut u8,
     size: SIZE,
 }
 
@@ -48,8 +39,8 @@ impl Renderer {
                 minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
             };
             let target = factory.CreateDCRenderTarget(&props)?;
-            let black = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-            let brush = target.CreateSolidColorBrush(&black, None)?;
+            // ClearType needs an opaque background; the surface has per-pixel alpha.
+            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
 
             let dc = CreateCompatibleDC(None);
             if dc.is_invalid() {
@@ -59,13 +50,18 @@ impl Renderer {
             Ok(Self {
                 _factory: factory,
                 target,
-                brush,
                 dc,
                 bitmap: HBITMAP::default(),
                 old_bitmap: HGDIOBJ::default(),
+                bits: std::ptr::null_mut(),
                 size: SIZE::default(),
             })
         }
+    }
+
+    /// The render target, to create device resources (brushes) bound to it.
+    pub fn target(&self) -> &ID2D1RenderTarget {
+        &self.target
     }
 
     /// (Re)creates the DIB when the surface size changes.
@@ -95,6 +91,7 @@ impl Renderer {
                 let _ = DeleteObject(self.bitmap.into());
             }
             self.bitmap = bitmap;
+            self.bits = bits.cast();
             self.size = size;
 
             let rect = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
@@ -103,25 +100,31 @@ impl Renderer {
         Ok(())
     }
 
-    /// Draws the island and pushes the surface to the layered window.
-    /// Transparent pixels let the mouse through.
-    pub fn present(&self, hwnd: HWND, origin: POINT, pill: &Pill) -> Result<()> {
+    /// Clears the surface to transparent and runs `content` between
+    /// `BeginDraw` and `EndDraw`.
+    pub fn draw(&self, content: impl FnOnce(&ID2D1RenderTarget)) -> Result<()> {
         unsafe {
             self.target.BeginDraw();
             self.target.Clear(Some(&D2D1_COLOR_F::default()));
-            let shape = D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F {
-                    left: pill.left,
-                    top: pill.top,
-                    right: pill.right,
-                    bottom: pill.bottom,
-                },
-                radiusX: pill.radius,
-                radiusY: pill.radius,
-            };
-            self.target.FillRoundedRectangle(&shape, &self.brush);
-            self.target.EndDraw(None, None)?;
+            content(&self.target);
+            self.target.EndDraw(None, None)
+        }
+    }
 
+    /// Premultiplied BGRA pixels of the surface, top-down.
+    pub fn pixels(&self) -> &[u8] {
+        if self.bits.is_null() {
+            return &[];
+        }
+        let len = (self.size.cx * self.size.cy * 4) as usize;
+        // SAFETY: the DIB holds `len` bytes and lives as long as `self.bitmap`.
+        unsafe { std::slice::from_raw_parts(self.bits, len) }
+    }
+
+    /// Pushes the surface to the layered window at `origin`.
+    /// Transparent pixels let the mouse through.
+    pub fn present(&self, hwnd: HWND, origin: POINT) -> Result<()> {
+        unsafe {
             let blend = BLENDFUNCTION {
                 BlendOp: AC_SRC_OVER as u8,
                 BlendFlags: 0,
