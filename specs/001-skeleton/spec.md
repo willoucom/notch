@@ -10,7 +10,7 @@ A black island stuck to the top edge of the primary monitor, which expands on ho
 
 - On launch, a black shape appears at the top of the primary monitor, horizontally centered, stuck to the top edge. Only its bottom corners are rounded.
 - Collapsed shape: 200 × 32 DIP, radius 14 DIP.
-- Expanded shape: 420 × 110 DIP, radius 28 DIP.
+- Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec 004).
 - The transition between the two shapes is animated by a spring, with a slight bounce at the end.
 - Right-clicking the island opens the Settings / Quit menu (spec 002).
 

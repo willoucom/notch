@@ -1,20 +1,62 @@
-//! Island components (spec 002).
+//! Island components (spec 002, extended by spec 004).
 //!
 //! A component is either enabled (`Some`, an instance exists) or disabled
 //! (`None`, nothing exists). Disabling drops the instance, and each component
 //! releases everything it owns in `Drop`: a disabled component costs nothing.
+//!
+//! The island shape is split into the row (top strip, `COLLAPSED` high; the
+//! whole shape when no component has a body) and the body below it, where
+//! each component gets a slice of the height it asks for.
 
 pub mod clock;
+pub mod outlook365;
 
-use windows::Win32::Foundation::HWND;
+use std::any::Any;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::Result;
 
-/// What a component needs to draw one frame.
+/// Posted by a component (from any thread) to the island window:
+/// `wparam` = slot and generation, `lparam` = boxed payload.
+pub const WM_COMPONENT: u32 = WM_APP + 2;
+
+/// Space between the row's right edge and the first indicator, in DIPs,
+/// collapsed then expanded.
+const SLOT_PADDING: (f32, f32) = (12.0, 20.0);
+/// Space between two indicators, in DIPs.
+const SLOT_GAP: f32 = 8.0;
+
+/// What a component needs to draw one frame. Rectangles are in physical pixels.
 pub struct Frame {
-    /// Current island shape in physical pixels (its top may be off-screen).
-    pub pill: D2D_RECT_F,
+    /// Visible top strip of the shape (the whole visible shape when no
+    /// component has a body).
+    pub row: D2D_RECT_F,
+    /// This component's indicator area, at the right of the row.
+    pub slot: D2D_RECT_F,
+    /// This component's area below the row, laid out for the fully expanded
+    /// shape (the island clips what is not visible yet). Empty without a body.
+    pub body: D2D_RECT_F,
+    /// 0 collapsed → 1 expanded.
+    pub progress: f32,
+    /// The island is expanded to show a notification.
+    pub peeking: bool,
+    pub scale: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Point {
+    pub fn within(self, rect: &D2D_RECT_F) -> bool {
+        self.x >= rect.left && self.x < rect.right && self.y >= rect.top && self.y < rect.bottom
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -24,28 +66,130 @@ pub enum SystemEvent {
     ScaleChanged(f32),
 }
 
-/// Resources lent by the island to a component.
+/// What the island must do after a component handled something.
+#[derive(Clone, Copy, Default)]
+pub struct Response {
+    pub redraw: bool,
+    /// A body height or an indicator width changed (implies a redraw).
+    pub relayout: bool,
+    /// Expand the island for this long to show a notification.
+    pub peek: Option<Duration>,
+}
+
+impl Response {
+    pub const NONE: Self = Self { redraw: false, relayout: false, peek: None };
+    pub const REDRAW: Self = Self { redraw: true, ..Self::NONE };
+    pub const RELAYOUT: Self = Self { relayout: true, ..Self::NONE };
+
+    pub fn merge(self, other: Self) -> Self {
+        Self {
+            redraw: self.redraw | other.redraw,
+            relayout: self.relayout | other.relayout,
+            peek: self.peek.max(other.peek),
+        }
+    }
+}
+
+/// Posts payloads to the component's `on_message` on the UI thread. Plain
+/// integers: can be sent to another thread.
 #[derive(Clone, Copy)]
+pub struct Poster {
+    hwnd: isize,
+    wparam: usize,
+}
+
+impl Poster {
+    /// Returns false when the island window is gone.
+    pub fn post(&self, payload: Box<dyn Any + Send>) -> bool {
+        let raw = Box::into_raw(Box::new(payload));
+        let posted = unsafe {
+            PostMessageW(Some(HWND(self.hwnd as *mut _)), WM_COMPONENT, WPARAM(self.wparam), LPARAM(raw as isize))
+        };
+        if posted.is_err() {
+            // SAFETY: not posted, so still owned here.
+            drop(unsafe { Box::from_raw(raw) });
+            return false;
+        }
+        true
+    }
+}
+
+/// Takes back the payload of a `WM_COMPONENT` message.
+///
+/// # Safety
+/// `lparam` must come from a `WM_COMPONENT` message, and be taken once.
+pub unsafe fn take_payload(lparam: LPARAM) -> Box<dyn Any + Send> {
+    unsafe { *Box::from_raw(lparam.0 as *mut Box<dyn Any + Send>) }
+}
+
+/// Resources lent by the island to a component.
 pub struct Host {
-    pub hwnd: HWND,
-    /// The component's own `WM_TIMER` id on `hwnd`.
+    hwnd: isize,
+    /// The component's own `WM_TIMER` id on the island window.
     pub timer_id: usize,
     pub scale: f32,
+    /// State of each of the descriptor's options.
+    pub options: Vec<bool>,
+    /// Enabled by the user in the settings panel, not restored at launch.
+    pub by_user: bool,
+    pub poster: Poster,
+}
+
+impl Host {
+    pub fn hwnd(&self) -> HWND {
+        HWND(self.hwnd as *mut _)
+    }
 }
 
 pub trait Component {
     /// Draws into the island, after the shape, on every island frame.
     fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame);
 
-    /// The component's own timer fired. Returns true when a redraw is needed.
-    fn on_timer(&mut self) -> bool {
-        false
+    /// Width of the indicator in the row, in DIPs (0: none).
+    fn row_width(&self) -> f32 {
+        0.0
     }
 
-    /// A system event occurred. Returns true when a redraw is needed.
-    fn on_event(&mut self, _event: SystemEvent) -> bool {
-        false
+    /// Height of the body in the expanded island, in DIPs (0: none).
+    fn body_height(&self, _peeking: bool) -> f32 {
+        0.0
     }
+
+    /// The component's own timer fired.
+    fn on_timer(&mut self) -> Response {
+        Response::NONE
+    }
+
+    fn on_event(&mut self, _event: SystemEvent) -> Response {
+        Response::NONE
+    }
+
+    /// Click (button released) at a point of the island, in physical pixels.
+    fn on_click(&mut self, _point: Point) -> Response {
+        Response::NONE
+    }
+
+    /// Mouse moved over the island (`None`: it left).
+    fn on_hover(&mut self, _point: Option<Point>) -> Response {
+        Response::NONE
+    }
+
+    /// A payload posted through `Host::poster`.
+    fn on_message(&mut self, _payload: Box<dyn Any + Send>) -> Response {
+        Response::NONE
+    }
+
+    fn on_option(&mut self, _option: usize, _value: bool) -> Response {
+        Response::NONE
+    }
+}
+
+pub struct OptionDescriptor {
+    /// Key in the settings file, after `<component id>.`.
+    pub id: &'static str,
+    /// Label in the settings panel.
+    pub name: &'static str,
+    pub default: bool,
 }
 
 pub struct Descriptor {
@@ -53,37 +197,64 @@ pub struct Descriptor {
     pub id: &'static str,
     /// Label in the settings panel.
     pub name: &'static str,
-    pub create: fn(&Host) -> Result<Box<dyn Component>>,
+    /// State when the settings file does not mention the component.
+    pub enabled_by_default: bool,
+    pub options: &'static [OptionDescriptor],
+    pub create: fn(Host) -> Result<Box<dyn Component>>,
 }
 
-/// Every component the application knows, in display order.
-pub static REGISTRY: &[Descriptor] = &[clock::DESCRIPTOR];
+/// Every component the application knows, in display order
+/// (indicators are laid out from the right edge in this order).
+pub static REGISTRY: &[Descriptor] = &[clock::DESCRIPTOR, outlook365::DESCRIPTOR];
 
 /// Timer ids below this value belong to the island itself.
 const TIMER_BASE: usize = 100;
 
 pub struct Components {
     slots: Vec<Option<Box<dyn Component>>>,
+    /// Option states, kept whether the component is enabled or not.
+    options: Vec<Vec<bool>>,
+    /// Incremented at each creation, so that a message posted by a dropped
+    /// instance never reaches a later one.
+    generations: Vec<u16>,
 }
 
 impl Components {
-    pub fn new() -> Self {
-        Self { slots: REGISTRY.iter().map(|_| None).collect() }
+    pub fn new(options: Vec<Vec<bool>>) -> Self {
+        Self {
+            slots: REGISTRY.iter().map(|_| None).collect(),
+            options,
+            generations: vec![0; REGISTRY.len()],
+        }
     }
 
     pub fn states(&self) -> Vec<bool> {
         self.slots.iter().map(Option::is_some).collect()
     }
 
+    pub fn options(&self) -> &[Vec<bool>] {
+        &self.options
+    }
+
     /// Creates or drops the component at `index`. Returns true when the state changed.
-    pub fn set_enabled(&mut self, index: usize, enabled: bool, hwnd: HWND, scale: f32) -> Result<bool> {
+    pub fn set_enabled(&mut self, index: usize, enabled: bool, hwnd: HWND, scale: f32, by_user: bool) -> Result<bool> {
         let Some(slot) = self.slots.get_mut(index) else {
             return Ok(false);
         };
         match (enabled, slot.is_some()) {
             (true, false) => {
-                let host = Host { hwnd, timer_id: TIMER_BASE + index, scale };
-                *slot = Some((REGISTRY[index].create)(&host)?);
+                let generation = self.generations[index].wrapping_add(1);
+                self.generations[index] = generation;
+                let hwnd = hwnd.0 as isize;
+                let host = Host {
+                    hwnd,
+                    timer_id: TIMER_BASE + index,
+                    scale,
+                    options: self.options[index].clone(),
+                    by_user,
+                    poster: Poster { hwnd, wparam: index | (generation as usize) << 16 },
+                };
+                *slot = Some((REGISTRY[index].create)(host)?);
                 Ok(true)
             }
             (false, true) => {
@@ -94,24 +265,78 @@ impl Components {
         }
     }
 
+    /// Stores an option and tells the component when it is enabled.
+    /// `None` when the option does not exist.
+    pub fn set_option(&mut self, index: usize, option: usize, value: bool) -> Option<Response> {
+        *self.options.get_mut(index)?.get_mut(option)? = value;
+        Some(match self.slots[index].as_mut() {
+            Some(component) => component.on_option(option, value),
+            None => Response::NONE,
+        })
+    }
+
     /// Routes a `WM_TIMER`. `None` when the id belongs to no component.
-    pub fn on_timer(&mut self, timer_id: usize) -> Option<bool> {
+    pub fn on_timer(&mut self, timer_id: usize) -> Option<Response> {
         let index = timer_id.checked_sub(TIMER_BASE)?;
         let component = self.slots.get_mut(index)?.as_mut()?;
         Some(component.on_timer())
     }
 
-    /// Forwards a system event to enabled components. Returns true when one needs a redraw.
-    pub fn on_event(&mut self, event: SystemEvent) -> bool {
+    fn each(&mut self, mut f: impl FnMut(&mut dyn Component) -> Response) -> Response {
         self.slots
             .iter_mut()
             .flatten()
-            .fold(false, |redraw, component| component.on_event(event) | redraw)
+            .fold(Response::NONE, |response, component| response.merge(f(component.as_mut())))
     }
 
+    pub fn on_event(&mut self, event: SystemEvent) -> Response {
+        self.each(|component| component.on_event(event))
+    }
+
+    pub fn on_click(&mut self, point: Point) -> Response {
+        self.each(|component| component.on_click(point))
+    }
+
+    pub fn on_hover(&mut self, point: Option<Point>) -> Response {
+        self.each(|component| component.on_hover(point))
+    }
+
+    /// Routes a `WM_COMPONENT` payload; dropped when its sender no longer exists.
+    pub fn on_message(&mut self, wparam: WPARAM, payload: Box<dyn Any + Send>) -> Response {
+        let index = wparam.0 & 0xFFFF;
+        let generation = (wparam.0 >> 16) as u16;
+        if self.generations.get(index) != Some(&generation) {
+            return Response::NONE;
+        }
+        match self.slots.get_mut(index).and_then(Option::as_mut) {
+            Some(component) => component.on_message(payload),
+            None => Response::NONE,
+        }
+    }
+
+    /// Sum of the body heights, in DIPs.
+    pub fn body_height(&self, peeking: bool) -> f32 {
+        self.slots.iter().flatten().map(|component| component.body_height(peeking)).sum()
+    }
+
+    /// Draws each component in its own slot and body slice. `frame` holds the
+    /// whole row and body; its `slot` is ignored.
     pub fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame) {
+        let s = frame.scale;
+        let padding = SLOT_PADDING.0 + (SLOT_PADDING.1 - SLOT_PADDING.0) * frame.progress.clamp(0.0, 1.0);
+        let mut right = frame.row.right - padding * s;
+        let mut top = frame.body.top;
         for component in self.slots.iter_mut().flatten() {
-            component.draw(target, frame);
+            let width = component.row_width() * s;
+            let slot = D2D_RECT_F { left: right - width, right, ..frame.row };
+            if width > 0.0 {
+                right -= width + SLOT_GAP * s;
+            }
+            let height = component.body_height(frame.peeking) * s;
+            let body = D2D_RECT_F { top, bottom: top + height, ..frame.body };
+            top += height;
+            let own = Frame { slot, body, ..*frame };
+            component.draw(target, &own);
         }
     }
 }

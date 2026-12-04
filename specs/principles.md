@@ -22,7 +22,8 @@ Budgets checked by `scripts/measure.ps1` on a release build:
 - The private working set counts only the memory that belongs to Notch. The full working set is not budgeted: it includes system DLL and font pages shared with other processes.
 - At rest, the UI thread sleeps in `GetMessageW`: no timer, no polling, no rendering.
 - A timer or a render only exists during a transient state (animation) and stops by itself.
-- React to system events rather than polling for them.
+- React to system events rather than polling for them. A periodic check is an exception approved in the spec that needs it.
+- A component with an approved periodic check is measured at rest over 120 s (`scripts/measure.ps1 -IdleSeconds 120`); its at-rest CPU budget is < 0.1 % of one core.
 
 ## P3 — Unobtrusiveness
 
@@ -38,3 +39,8 @@ Budgets checked by `scripts/measure.ps1` on a release build:
 
 - Everything in the repository is written in English: code, comments, specs, docs, scripts, commit messages.
 - Only translation files contain other languages.
+
+## P6 — Zero user setup
+
+- The user configures nothing outside the settings panel: no step in an online admin portal (e.g. Microsoft Entra), no file to edit, no key or identifier to copy.
+- A component that needs an online service relies on a registration made once by the author of Notch (`docs/maintainer/`). The service's own sign-in or consent dialog is the only extra step a user may see.

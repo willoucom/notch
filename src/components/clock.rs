@@ -7,9 +7,12 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetCoalescableTimer};
 use windows::core::{Result, w};
 
-use super::{Component, Descriptor, Frame, Host, SystemEvent};
+use windows::Win32::Foundation::HWND;
 
-pub const DESCRIPTOR: Descriptor = Descriptor { id: "clock", name: "Clock", create: Clock::create };
+use super::{Component, Descriptor, Frame, Host, Response, SystemEvent};
+
+pub const DESCRIPTOR: Descriptor =
+    Descriptor { id: "clock", name: "Clock", enabled_by_default: true, options: &[], create: Clock::create };
 
 /// Font size in DIPs.
 const FONT_SIZE: f32 = 14.0;
@@ -19,7 +22,8 @@ const AFTER_BOUNDARY_MS: u32 = 20;
 const TOLERANCE_MS: u32 = 100;
 
 struct Clock {
-    host: Host,
+    hwnd: HWND,
+    timer_id: usize,
     /// Isolated: its caches are freed with the component, unlike the shared factory.
     factory: IDWriteFactory,
     format: IDWriteTextFormat,
@@ -27,10 +31,10 @@ struct Clock {
 }
 
 impl Clock {
-    fn create(host: &Host) -> Result<Box<dyn Component>> {
+    fn create(host: Host) -> Result<Box<dyn Component>> {
         let factory: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED)? };
         let format = text_format(&factory, host.scale)?;
-        let clock = Clock { host: *host, factory, format, brush: None };
+        let clock = Clock { hwnd: host.hwnd(), timer_id: host.timer_id, factory, format, brush: None };
         clock.schedule();
         Ok(Box::new(clock))
     }
@@ -42,8 +46,8 @@ impl Clock {
         let to_next_minute = (59 - now.wSecond.min(59) as u32) * 1000 + (1000 - now.wMilliseconds.min(999) as u32);
         unsafe {
             SetCoalescableTimer(
-                Some(self.host.hwnd),
-                self.host.timer_id,
+                Some(self.hwnd),
+                self.timer_id,
                 to_next_minute + AFTER_BOUNDARY_MS,
                 None,
                 TOLERANCE_MS,
@@ -88,13 +92,12 @@ impl Component for Clock {
 
         let now = unsafe { GetLocalTime() };
         let text = format_time(now.wHour, now.wMinute);
-        // Center on the visible part of the shape (its top is off-screen).
-        let area = D2D_RECT_F { top: 0.0, ..frame.pill };
+        // Centered in the row: the whole visible shape when no component has a body.
         unsafe {
             target.DrawText(
                 &text,
                 &self.format,
-                &area,
+                &frame.row,
                 brush,
                 D2D1_DRAW_TEXT_OPTIONS_NONE,
                 DWRITE_MEASURING_MODE_NATURAL,
@@ -102,23 +105,22 @@ impl Component for Clock {
         }
     }
 
-    fn on_timer(&mut self) -> bool {
+    fn on_timer(&mut self) -> Response {
         self.schedule();
-        true
+        Response::REDRAW
     }
 
-    fn on_event(&mut self, event: SystemEvent) -> bool {
+    fn on_event(&mut self, event: SystemEvent) -> Response {
         match event {
             SystemEvent::TimeChanged | SystemEvent::Resumed => {
                 self.schedule();
-                true
+                Response::REDRAW
             }
             SystemEvent::ScaleChanged(scale) => {
-                self.host.scale = scale;
                 if let Ok(format) = text_format(&self.factory, scale) {
                     self.format = format;
                 }
-                true
+                Response::REDRAW
             }
         }
     }
@@ -127,7 +129,7 @@ impl Component for Clock {
 impl Drop for Clock {
     fn drop(&mut self) {
         unsafe {
-            let _ = KillTimer(Some(self.host.hwnd), self.host.timer_id);
+            let _ = KillTimer(Some(self.hwnd), self.timer_id);
         }
     }
 }

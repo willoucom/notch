@@ -15,7 +15,7 @@ The island's content is made of components that the user turns on or off. A turn
 - A disabled component holds no state, no timer, no system subscription and takes no part in rendering, exactly as if it did not exist in the application.
 - Enabling or disabling a component takes effect immediately, without restarting the application.
 - The enabled / disabled state of each component persists across restarts.
-- On first launch, every component is enabled.
+- On first launch, every component is enabled, except components that sign in to an online service (Outlook 365, spec 004): they start disabled, so that nothing signs in without the user's request.
 
 ### Access menu
 
@@ -27,6 +27,7 @@ The island's content is made of components that the user turns on or off. A turn
 ### Settings panel
 
 - A small window titled "Notch settings", listing every component with a checkbox (checked = enabled) and its name.
+- A component's options (spec 004) are listed under it as indented checkboxes, enabled only while the component is checked. Option states persist across restarts like component states, including while the component is disabled.
 - Checking or unchecking a box enables or disables the component immediately.
 - Opening the panel while it is already open brings the existing window to the front.
 - Once closed, the panel releases all its resources.
@@ -41,10 +42,12 @@ The island's content is made of components that the user turns on or off. A turn
 - **AC6** — Given an enabled component, when its box is unchecked, then it disappears from the island immediately.
 - **AC7** — Given a disabled component, when its box is checked, then it appears in the island immediately.
 - **AC8** — Given components have been toggled, when the application is restarted, then each component is in the state it was left in.
-- **AC9** — Given a first launch (no saved settings), then every component is enabled.
+- **AC9** — Given a first launch (no saved settings), then every component is enabled, except Outlook 365, which is disabled.
 - **AC10** — Given every component is disabled and the settings panel is closed, then the application uses the same CPU and memory as the same application built with no component at all, within measurement noise.
 - **AC11** — Given the settings panel has been opened then closed once, when it is opened and closed again any number of times, then the memory at rest does not grow, within measurement noise.
 
 ## Impact on existing specs
+
+- Amended by **004** (approved 2026-12-04): component options, and components that sign in start disabled (AC9).
 
 - Replaces **001 AC11** (right-click on the island quits): right-clicking the island now opens the menu (AC2), and quitting goes through the menu (AC3). Spec 001 is updated accordingly at implementation time.

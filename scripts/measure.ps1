@@ -10,6 +10,9 @@
 
 .EXAMPLE
     cargo build --release; ./scripts/measure.ps1
+
+.EXAMPLE
+    ./scripts/measure.ps1 -IdleSeconds 120   # a component with a periodic check is enabled
 #>
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\notch.exe'),
@@ -22,6 +25,9 @@ $ErrorActionPreference = 'Stop'
 
 # Budgets (specs/principles.md, P2)
 $BudgetIdleCpu = 0.0          # % of one core
+# A component with an approved periodic check is measured over 120 s or more, with its own budget.
+$PeriodicIdleSeconds = 120
+$BudgetPeriodicIdleCpu = 0.1  # % of one core, strict
 $BudgetAnimationCpu = 2.0     # % of one core
 $BudgetPrivateMB = 10
 $BudgetPrivateWorkingSetMB = 8
@@ -69,7 +75,11 @@ try {
     $privateWorkingSetMB = [math]::Round($perf.WorkingSetPrivate / 1MB, 2)
 
     $results = @(
-        New-Result 'CPU at rest' $idleCpu $BudgetIdleCpu '%' -Inclusive
+        if ($IdleSeconds -ge $PeriodicIdleSeconds) {
+            New-Result "CPU at rest ($IdleSeconds s, periodic check)" $idleCpu $BudgetPeriodicIdleCpu '%'
+        } else {
+            New-Result 'CPU at rest' $idleCpu $BudgetIdleCpu '%' -Inclusive
+        }
         New-Result 'Private memory at rest' $privateMB $BudgetPrivateMB 'MB'
         New-Result 'Private working set at rest' $privateWorkingSetMB $BudgetPrivateWorkingSetMB 'MB'
     )

@@ -1,5 +1,6 @@
-//! Settings panel (spec 002): one checkbox per component. Created on demand,
-//! destroyed on close; nothing of it remains once closed.
+//! Settings panel (spec 002): one checkbox per component, with one indented
+//! checkbox per option below it, enabled only while the component is checked
+//! (spec 004). Created on demand, destroyed on close; nothing of it remains once closed.
 
 use std::cell::RefCell;
 
@@ -8,6 +9,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
@@ -16,16 +18,23 @@ use crate::components::REGISTRY;
 const CLASS_NAME: PCWSTR = w!("NotchSettings");
 const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0);
 const CHECKBOX_ID_BASE: usize = 1000;
+/// Option checkbox ids: `OPTION_ID_BASE + component * OPTION_STRIDE + option`.
+const OPTION_ID_BASE: usize = 2000;
+const OPTION_STRIDE: usize = 16;
 
 /// Layout in DIPs.
 const MARGIN: i32 = 16;
 const ROW: i32 = 28;
 const WIDTH: i32 = 280;
+const INDENT: i32 = 20;
 
 struct Panel {
     hwnd: HWND,
     font: HFONT,
-    boxes: Vec<HWND>,
+    /// Every checkbox in display order, with its indentation.
+    boxes: Vec<(HWND, bool)>,
+    /// Option checkboxes of each component.
+    option_boxes: Vec<Vec<HWND>>,
 }
 
 thread_local! {
@@ -37,15 +46,16 @@ fn panel_hwnd() -> Option<HWND> {
 }
 
 /// Opens the panel, or brings the existing one to the front.
-/// `states` holds the enabled state of each `REGISTRY` entry.
-pub fn open(states: &[bool]) {
+/// `states` holds the enabled state of each `REGISTRY` entry, `options` the
+/// option states of each entry.
+pub fn open(states: &[bool], options: &[Vec<bool>]) {
     if let Some(hwnd) = panel_hwnd() {
         unsafe {
             let _ = SetForegroundWindow(hwnd);
         }
         return;
     }
-    let _ = create(states);
+    let _ = create(states, options);
 }
 
 /// Keyboard navigation (Tab, Space, Esc) for the panel. Returns true when
@@ -57,7 +67,7 @@ pub fn handle_dialog_message(msg: &MSG) -> bool {
     }
 }
 
-fn create(states: &[bool]) -> Result<()> {
+fn create(states: &[bool], options: &[Vec<bool>]) -> Result<()> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         let class = WNDCLASSEXW {
@@ -87,40 +97,67 @@ fn create(states: &[bool]) -> Result<()> {
             None,
         )?;
 
-        let mut boxes = Vec::with_capacity(REGISTRY.len());
+        let mut boxes = Vec::new();
+        let mut option_boxes = Vec::with_capacity(REGISTRY.len());
         for (index, descriptor) in REGISTRY.iter().enumerate() {
-            let checkbox = CreateWindowExW(
-                WINDOW_EX_STYLE::default(),
-                w!("BUTTON"),
-                &HSTRING::from(descriptor.name),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
-                0,
-                0,
-                0,
-                0,
-                Some(hwnd),
-                Some(HMENU((CHECKBOX_ID_BASE + index) as *mut _)),
-                Some(instance.into()),
-                None,
-            );
-            match checkbox {
-                Ok(checkbox) => {
-                    set_check(checkbox, states.get(index).copied().unwrap_or(false));
-                    boxes.push(checkbox);
-                }
+            let enabled = states.get(index).copied().unwrap_or(false);
+            let checkbox = match add_checkbox(hwnd, instance.into(), descriptor.name, CHECKBOX_ID_BASE + index, enabled) {
+                Ok(checkbox) => checkbox,
                 Err(error) => {
                     let _ = DestroyWindow(hwnd);
                     return Err(error);
                 }
+            };
+            boxes.push((checkbox, false));
+            let mut own = Vec::with_capacity(descriptor.options.len());
+            for (option_index, option) in descriptor.options.iter().enumerate() {
+                let checked = options.get(index).and_then(|o| o.get(option_index)).copied().unwrap_or(option.default);
+                let id = OPTION_ID_BASE + index * OPTION_STRIDE + option_index;
+                let option_box = match add_checkbox(hwnd, instance.into(), option.name, id, checked) {
+                    Ok(option_box) => option_box,
+                    Err(error) => {
+                        let _ = DestroyWindow(hwnd);
+                        return Err(error);
+                    }
+                };
+                let _ = EnableWindow(option_box, enabled);
+                boxes.push((option_box, true));
+                own.push(option_box);
             }
+            option_boxes.push(own);
         }
 
-        PANEL.with(|panel| *panel.borrow_mut() = Some(Panel { hwnd, font: HFONT::default(), boxes }));
+        PANEL.with(|panel| *panel.borrow_mut() = Some(Panel { hwnd, font: HFONT::default(), boxes, option_boxes }));
         layout(hwnd, GetDpiForWindow(hwnd));
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
     }
     Ok(())
+}
+
+fn add_checkbox(parent: HWND, instance: HINSTANCE, label: &str, id: usize, checked: bool) -> Result<HWND> {
+    let checkbox = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("BUTTON"),
+            &HSTRING::from(label),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+            0,
+            0,
+            0,
+            0,
+            Some(parent),
+            Some(HMENU(id as *mut _)),
+            Some(instance),
+            None,
+        )?
+    };
+    set_check(checkbox, checked);
+    Ok(checkbox)
+}
+
+fn is_checked(checkbox: HWND) -> bool {
+    unsafe { SendMessageW(checkbox, BM_GETCHECK, None, None) }.0 == BST_CHECKED.0 as isize
 }
 
 fn set_check(checkbox: HWND, checked: bool) {
@@ -153,13 +190,14 @@ fn layout(hwnd: HWND, dpi: u32) {
             return;
         };
 
-        for (index, checkbox) in boxes.iter().enumerate() {
+        for (index, (checkbox, indented)) in boxes.iter().enumerate() {
+            let indent = if *indented { INDENT } else { 0 };
             let _ = SetWindowPos(
                 *checkbox,
                 None,
-                px(MARGIN),
+                px(MARGIN + indent),
                 px(MARGIN + index as i32 * ROW),
-                px(WIDTH - 2 * MARGIN),
+                px(WIDTH - 2 * MARGIN - indent),
                 px(ROW - 4),
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
@@ -194,12 +232,29 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 unsafe {
                     let _ = DestroyWindow(hwnd);
                 }
-            } else if code == BN_CLICKED && id >= CHECKBOX_ID_BASE {
+            } else if code == BN_CLICKED && id >= OPTION_ID_BASE {
                 let checkbox = HWND(lparam.0 as *mut _);
-                let checked = unsafe { SendMessageW(checkbox, BM_GETCHECK, None, None) }.0 == BST_CHECKED.0 as isize;
-                let actual = crate::island::set_component(id - CHECKBOX_ID_BASE, checked);
+                let checked = is_checked(checkbox);
+                let (index, option) = ((id - OPTION_ID_BASE) / OPTION_STRIDE, (id - OPTION_ID_BASE) % OPTION_STRIDE);
+                let actual = crate::island::set_option(index, option, checked);
                 if actual != checked {
                     set_check(checkbox, actual);
+                }
+            } else if code == BN_CLICKED && id >= CHECKBOX_ID_BASE {
+                let checkbox = HWND(lparam.0 as *mut _);
+                let checked = is_checked(checkbox);
+                let index = id - CHECKBOX_ID_BASE;
+                let actual = crate::island::set_component(index, checked);
+                if actual != checked {
+                    set_check(checkbox, actual);
+                }
+                let options = PANEL.with(|panel| {
+                    panel.borrow().as_ref().and_then(|p| p.option_boxes.get(index).cloned()).unwrap_or_default()
+                });
+                for option_box in options {
+                    unsafe {
+                        let _ = EnableWindow(option_box, actual);
+                    }
                 }
             }
             LRESULT(0)
