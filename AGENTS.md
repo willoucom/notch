@@ -30,10 +30,7 @@ Rules:
 
 Repository: https://github.com/willoucom/notch. `main` is protected on GitHub (ruleset): it only changes through pull requests, never by a direct or forced push.
 
-- Never commit to `main` directly. Every change starts on its own branch from an up-to-date `main`:
-  - feature: `NNN-name`, the spec folder name (e.g. `005-weather`);
-  - bug fix: `fix/NNN-short-description`, with the id of the spec whose AC is concerned;
-  - anything else (docs, scripts, tooling): `chore/short-description`.
+- Never commit to `main` directly. Every change starts on its own branch from an up-to-date `main`; the branch name is free.
 - The spec, its design and its implementation live on the same branch, in one pull request.
 - Pull request title: the commit prefix and a summary (`[005] Weather component`). The description lists the ACs covered and, for a feature, links the spec folder and the verification results of `tasks.md`.
 
