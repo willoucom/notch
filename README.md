@@ -15,8 +15,12 @@ Install commands, checks and troubleshooting: [docs/installation.md](docs/instal
 cargo run --release
 ```
 
-Hover the island to expand it; right-click to quit.
+Hover the island to expand it; right-click it (or the tray icon) for Settings and Quit.
 
 ## Development
 
-The project is spec-driven: see [CLAUDE.md](CLAUDE.md) for the workflow and [specs/principles.md](specs/principles.md) for the rules and budgets.
+The project is spec-driven: see [AGENTS.md](AGENTS.md) for the workflow and [specs/principles.md](specs/principles.md) for the rules and budgets.
+
+## License
+
+[MIT](LICENSE)

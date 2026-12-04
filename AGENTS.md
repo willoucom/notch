@@ -24,10 +24,17 @@ Rules:
 - A design that would break a principle says so explicitly and waits for a decision.
 - Bug fixes that do not change the expected behavior need no new spec, but cite the AC concerned.
 - Commit messages are prefixed with the spec id: `[001] …`.
+- A component tied to a specific service is named after that service, not after the generic function (`outlook365`, not `mail`): the same id is used for the spec folder, the module, the settings keys and the docs.
+
+## Documentation
+
+- `docs/installation.md`: only what is needed to build and run the project.
+- `docs/maintainer/`: one-time tasks of the author of Notch (e.g. registering Notch with an online service).
+- There is no user setup documentation: users configure nothing outside the settings panel (`specs/principles.md`, P6).
 
 ## Commands
 
-Prerequisites (Rust, MSVC Build Tools): `docs/installation.md`. Every prerequisite added to the project is documented there.
+Build prerequisites (Rust, MSVC Build Tools): `docs/installation.md`. Every build prerequisite added to the project is documented there.
 
 ```powershell
 cargo build              # debug, with console
