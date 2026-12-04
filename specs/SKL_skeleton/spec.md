@@ -1,6 +1,6 @@
 # SKL — Island skeleton
 
-Status: **approved** (written after the fact from the initial code)
+Status: **delivered** (written after the fact from the initial code)
 
 ## Goal
 
