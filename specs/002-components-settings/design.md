@@ -40,9 +40,9 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 - The manager holds one `Option<Box<dyn Component>>` per descriptor. **Enabled = `Some`, disabled = `None`.**
 - Disabling drops the box. Each component releases everything it owns in `Drop` (timer with `KillTimer`, COM objects, buffers). A disabled component therefore holds no state, no timer and no subscription (spec AC6, AC10).
 - Enabling calls `create` and requests a redraw (AC7).
-- Each slot gets a fixed timer id (`COMPONENT_TIMER_BASE + index`), passed through `Host`. `WM_TIMER` with that id is routed to the slot's `on_timer`; the island animation timer keeps id 1.
+- Each slot gets a fixed timer id (`COMPONENT_TIMER_BASE + index`), passed through `Host`. `WM_TIMER` with that id is routed to the slot's `on_timer`; the island's own timers use ids below 100.
 - System events: the island window already receives `WM_TIMECHANGE` and `WM_POWERBROADCAST` (`PBT_APMRESUMEAUTOMATIC`), as a top-level window. The manager forwards them only to enabled components. With no component enabled, the cost is nothing beyond what the window already receives. `WM_DPICHANGED` / `WM_DISPLAYCHANGE` become `ScaleChanged`.
-- Redraw: when a handler returns true, the island redraws once, unless an animation is running (its next frame covers it).
+- Redraw: when a handler returns true, the island redraws once.
 
 ## Drawing
 

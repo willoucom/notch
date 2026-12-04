@@ -15,13 +15,14 @@ Budgets checked by `scripts/measure.ps1` on a release build:
 | Measure | Budget |
 |---|---|
 | CPU at rest (average over 10 s) | 0.0 % |
-| CPU during an animation (average) | < 2 % of one core |
+| CPU while expanding and collapsing every 700 ms (average) | < 2 % of one core |
 | Private memory at rest | < 10 MB |
 | Private working set at rest | < 8 MB |
 
 - The private working set counts only the memory that belongs to Notch. The full working set is not budgeted: it includes system DLL and font pages shared with other processes.
 - At rest, the UI thread sleeps in `GetMessageW`: no timer, no polling, no rendering.
-- A timer or a render only exists during a transient state (animation) and stops by itself.
+- A timer or a render only exists during a transient state and stops by itself.
+- No animation: a change of shape or content is drawn in a single frame.
 - React to system events rather than polling for them. A periodic check is an exception approved in the spec that needs it.
 - A component with an approved periodic check is measured at rest over 120 s (`scripts/measure.ps1 -IdleSeconds 120`); its at-rest CPU budget is < 0.1 % of one core.
 

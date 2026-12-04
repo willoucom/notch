@@ -11,19 +11,24 @@ A black island stuck to the top edge of the primary monitor, which expands on ho
 - On launch, a black shape appears at the top of the primary monitor, horizontally centered, stuck to the top edge. Only its bottom corners are rounded.
 - Collapsed shape: 200 × 32 DIP, radius 14 DIP.
 - Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec 004).
-- The transition between the two shapes is animated by a spring, with a slight bounce at the end.
+- The island switches from one shape to the other at once, with no animation: no intermediate shape is drawn.
+- Components may show indicators on the left and on the right of the collapsed island, around the clock (specs 004, 005).
 - Right-clicking the island opens the Settings / Quit menu (spec 002).
 
 ## Acceptance criteria
 
 - **AC1** — Given the application is running, when nothing happens, then the collapsed island is visible at the top center of the primary monitor.
-- **AC2** — Given the collapsed island, when the mouse enters the shape, then it expands with a smooth animation.
-- **AC3** — Given the expanded island, when the mouse leaves the shape, then it collapses with a smooth animation.
-- **AC4** — Given a quick enter then leave, when the animation is running, then it heads to the new target without any visual jump.
+- **AC2** — Given the collapsed island, when the mouse enters the shape, then it expands at once.
+- **AC3** — Given the expanded island, when the mouse leaves the shape, then it collapses at once.
+- **AC4** — Given a quick enter then leave, then the island ends collapsed, with no intermediate shape drawn.
 - **AC5** — Given an active window (e.g. an editor), when the island is clicked, then the active window keeps the focus.
 - **AC6** — Given a transparent area of the island surface, when it is clicked, then the click reaches the window below.
 - **AC7** — Given the application is running, then it appears neither in the taskbar nor in Alt+Tab.
 - **AC8** — Given a display at 100 %, 150 % then 200 % scale, then the island is sharp and keeps its DIP dimensions; a scale change at runtime repositions it.
 - **AC9** — Given the island has been at rest for 10 s, then `scripts/measure.ps1` measures 0.0 % CPU and the P2 memory budgets are met.
-- **AC10** — Given repeated hovers, then the average CPU during animation stays under 2 % of one core.
+- **AC10** — Given the island expands and collapses every 700 ms (`notch.exe --measure-toggle`, used by `scripts/measure.ps1`), then the average CPU stays under 2 % of one core.
 - **AC11** — Replaced by 002 AC2 (right click opens the menu) and 002 AC3 (Quit exits).
+
+## Changes
+
+- 2026-12-04: the spring animation is removed. Each frame costs 1.5 to 2.5 ms of CPU whatever its content, and an animation draws about 15 of them: 3 to 5 % of one core while expanding and collapsing, over the P2 budget (measurements in `specs/005-outlook365_calendar/tasks.md`).

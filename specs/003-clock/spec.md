@@ -23,7 +23,7 @@ Show the current time in the island, as the first component.
 - **AC2** — Given the clock is enabled, when the system minute changes, then the displayed time changes within one second of the taskbar clock.
 - **AC3** — Given the clock is enabled, when the system time or time zone is changed manually, then the displayed time is updated within one second.
 - **AC4** — Given the clock is enabled, when the computer resumes from sleep, then the displayed time is correct within one second of resuming.
-- **AC5** — Given the clock is enabled, when the island expands or collapses, then the time stays centered and readable throughout the animation.
+- **AC5** — Given the clock is enabled, when the island expands or collapses, then the time stays centered and readable in both shapes.
 - **AC6** — Given a display at 100 %, 150 % then 200 % scale, then the text is sharp and keeps the same size in DIPs.
 - **AC7** — Given the clock is enabled and the island at rest, then `scripts/measure.ps1` meets every P2 budget.
 - **AC8** — Given the clock is disabled through the settings panel, then nothing is displayed in the island and 002 AC10 holds.

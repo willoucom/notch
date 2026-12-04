@@ -1,5 +1,7 @@
 //! Clock component (spec 003): local time as `HH:MM`, 24-hour format.
 
+use std::rc::Rc;
+
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
@@ -24,15 +26,15 @@ const TOLERANCE_MS: u32 = 100;
 struct Clock {
     hwnd: HWND,
     timer_id: usize,
-    /// Isolated: its caches are freed with the component, unlike the shared factory.
-    factory: IDWriteFactory,
+    /// Shared with the other enabled components (spec 005, D5).
+    factory: Rc<IDWriteFactory>,
     format: IDWriteTextFormat,
     brush: Option<ID2D1SolidColorBrush>,
 }
 
 impl Clock {
     fn create(host: Host) -> Result<Box<dyn Component>> {
-        let factory: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED)? };
+        let factory = super::fonts::factory()?;
         let format = text_format(&factory, host.scale)?;
         let clock = Clock { hwnd: host.hwnd(), timer_id: host.timer_id, factory, format, brush: None };
         clock.schedule();

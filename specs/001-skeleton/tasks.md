@@ -1,10 +1,10 @@
 # 001 — Skeleton: tasks
 
 - [x] T1 — Cargo project, optimized release profile (P2)
-- [x] T2 — Damped spring `Spring` (AC2, AC3, AC4)
+- [x] T2 — Damped spring `Spring` (AC2, AC3, AC4); removed on 2026-12-04, see the spec's Changes
 - [x] T3 — Software Direct2D rendering into a DIB + `UpdateLayeredWindow` (AC1, AC6)
 - [x] T4 — Topmost non-activating layered window, DPI placement (AC1, AC5, AC7, AC8)
-- [x] T5 — Hover, animation-only timer, right click to quit (AC2, AC3, AC9, AC10, AC11)
+- [x] T5 — Hover, single-frame shape switch, right click to quit (AC2, AC3, AC9, AC10, AC11)
 - [x] T6 — Build in debug and release, fix errors
 - [ ] T7 — Check AC1 to AC8 and AC11 by hand
 - [x] T8 — Check AC9 and AC10 with `scripts/measure.ps1`, record the results below

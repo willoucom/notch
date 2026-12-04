@@ -71,7 +71,7 @@ D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user se
 
 - Collapsed indicator: envelope glyph U+E715 from "Segoe Fluent Icons" (Windows 11; "Segoe MDL2 Assets" when missing, checked with `FindFamilyName`), then the count. Dimmed (50 % opacity) in error states. Hidden when the count is 0.
 - Expanded list: 5 rows of 40 DIP: sender (semibold) and time on the first line, subject on the second, `DWRITE_TRIMMING` with an ellipsis sign. Text layouts (`IDWriteTextLayout`) are built when data or scale change, not per frame.
-- Hovered row: subtle highlight; content fades in with `progress`.
+- Hovered row: subtle highlight. The list is drawn only in the expanded shape.
 - Notification card while peeking: sender, subject and "and N more".
 - Click on a row: `ShellExecuteW("open", webLink)` on a short-lived thread (it dispatches window messages while it runs, which would reach the island in the middle of the click), after checking that the link is `https://` on an `outlook.office.com` / `outlook.office365.com` host.
 - Its own isolated DirectWrite factory, as the clock.
