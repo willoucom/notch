@@ -26,6 +26,17 @@ Rules:
 - Commit messages are prefixed with the spec id: `[001] …`.
 - A component tied to a specific service is named after that service, not after the generic function (`outlook365`, not `mail`): the same id is used for the spec folder, the module, the settings keys and the docs.
 
+## Branches and pull requests
+
+Repository: https://github.com/willoucom/notch. `main` is protected on GitHub (ruleset): it only changes through pull requests, never by a direct or forced push.
+
+- Never commit to `main` directly. Every change starts on its own branch from an up-to-date `main`:
+  - feature: `NNN-name`, the spec folder name (e.g. `005-weather`);
+  - bug fix: `fix/NNN-short-description`, with the id of the spec whose AC is concerned;
+  - anything else (docs, scripts, tooling): `chore/short-description`.
+- The spec, its design and its implementation live on the same branch, in one pull request.
+- Pull request title: the commit prefix and a summary (`[005] Weather component`). The description lists the ACs covered and, for a feature, links the spec folder and the verification results of `tasks.md`.
+
 ## Documentation
 
 - `docs/installation.md`: only what is needed to build and run the project.
