@@ -1,5 +1,5 @@
 //! Calendar request: the user's events of the next 7 days, from the default
-//! calendar, filtered as spec 005 says.
+//! calendar, filtered as spec OTC says.
 
 use windows::Data::Json::{JsonObject, JsonValueType};
 use windows::core::HSTRING;

@@ -1,8 +1,8 @@
-# 005 — Outlook 365 calendar component
+# OTC — Outlook 365 calendar component
 
 Status: **delivered**
 
-Depends on: 002 (components and settings panel), 004 (Outlook 365 sign-in)
+Depends on: CMP (components and settings panel), OTK (Outlook 365 sign-in)
 
 ## Goal
 
@@ -13,7 +13,7 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 ### Component
 
 - "Outlook 365 calendar" is a component of its own in the settings panel, independent of the Outlook 365 (mail) component: either can be enabled without the other.
-- Disabled on first launch, like Outlook 365: enabling it signs in (002 AC9).
+- Disabled on first launch, like Outlook 365: enabling it signs in (CMP AC9).
 
 ### Account and access
 
@@ -21,7 +21,7 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 - Access is read-only on the user's own calendar.
 - **The user configures nothing**: checking "Outlook 365 calendar" in the settings panel is enough.
 - The first time the component is enabled, Windows shows its sign-in / consent dialog once, asking to read the calendar. Afterwards, access is silent, including after a restart.
-- The organization's approval policy, the absence of any stored token or password, and in-memory-only event data are as in 004.
+- The organization's approval policy, the absence of any stored token or password, and in-memory-only event data are as in OTK.
 
 ### Checking the calendar
 
@@ -53,12 +53,12 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 
 ### Errors
 
-- As in 004: "Sign in to see your calendar" when sign-in is needed or refused, the administrator approval message when the organization requires it (a click starts the sign-in again), and the last known list when the network or the service is unavailable.
+- As in OTK: "Sign in to see your calendar" when sign-in is needed or refused, the administrator approval message when the organization requires it (a click starts the sign-in again), and the last known list when the network or the service is unavailable.
 - In error states, nothing is shown for the calendar in the collapsed island.
 
 ### Disabled
 
-- A disabled Outlook 365 calendar component makes no network request, holds no token and no event data, and runs no timer (002 AC10).
+- A disabled Outlook 365 calendar component makes no network request, holds no token and no event data, and runs no timer (CMP AC10).
 
 ## Acceptance criteria
 
@@ -76,14 +76,14 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 - **AC12** — Given the network is cut, then the last list stays shown; when the network comes back, then it is up to date within 60 seconds, without waiting for the next periodic check.
 - **AC13** — Given the mail and calendar components are both enabled, then the expanded island shows both lists below the clock, in the settings panel order.
 - **AC14** — Given the component is enabled and the island at rest, then `scripts/measure.ps1 -IdleSeconds 120` meets every P2 budget, with both Outlook 365 components enabled.
-- **AC15** — Given the component is disabled, then no network connection is opened for the calendar and 002 AC10 holds.
+- **AC15** — Given the component is disabled, then no network connection is opened for the calendar and CMP AC10 holds.
 
 ## Impact on principles
 
-- **P2 exception (approved 2026-12-04)**: as for 004, Microsoft Graph cannot push changes to a desktop application, so the calendar is checked every 5 minutes, one small request per check. Between checks, the collapsed indicator follows the clock with a one-shot timer that only fires when the indicator changes (an event entering the 15-minute window, each minute before its start, a start, an end).
+- **P2 exception (approved 2026-12-04)**: as for OTK, Microsoft Graph cannot push changes to a desktop application, so the calendar is checked every 5 minutes, one small request per check. Between checks, the collapsed indicator follows the clock with a one-shot timer that only fires when the indicator changes (an event entering the 15-minute window, each minute before its start, a start, an end).
 
 ## Impact on existing specs
 
-- **001**: the collapsed island shows indicators on its left as well as on its right.
-- **002**: AC9 also lists Outlook 365 calendar among the components disabled on first launch.
-- **004**: none for the user. Notch's registration with Microsoft gains the read-only calendar permission (`docs/maintainer/outlook365-registration.md`).
+- **SKL**: the collapsed island shows indicators on its left as well as on its right.
+- **CMP**: AC9 also lists Outlook 365 calendar among the components disabled on first launch.
+- **OTK**: none for the user. Notch's registration with Microsoft gains the read-only calendar permission (`docs/maintainer/outlook365-registration.md`).

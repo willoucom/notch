@@ -1,4 +1,4 @@
-//! Microsoft 365 access shared by the Outlook 365 components (spec 005, D1,
+//! Microsoft 365 access shared by the Outlook 365 components (spec OTC, D1,
 //! D6): WAM sign-in, Graph client, worker thread. The enabled components
 //! share one worker thread and one HTTP session; each has its own token.
 //!

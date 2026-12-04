@@ -1,4 +1,4 @@
-# 001 — Skeleton: tasks
+# SKL — Skeleton: tasks
 
 - [x] T1 — Cargo project, optimized release profile (P2)
 - [x] T2 — Damped spring `Spring` (AC2, AC3, AC4); removed on 2026-12-04, see the spec's Changes

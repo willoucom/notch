@@ -1,4 +1,4 @@
-# 001 — Island skeleton
+# SKL — Island skeleton
 
 Status: **approved** (written after the fact from the initial code)
 
@@ -10,10 +10,10 @@ A black island stuck to the top edge of the primary monitor, which expands on ho
 
 - On launch, a black shape appears at the top of the primary monitor, horizontally centered, stuck to the top edge. Only its bottom corners are rounded.
 - Collapsed shape: 200 × 32 DIP, radius 14 DIP.
-- Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec 004).
+- Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec OTK).
 - The island switches from one shape to the other at once, with no animation: no intermediate shape is drawn.
-- Components may show indicators on the left and on the right of the collapsed island, around the clock (specs 004, 005).
-- Right-clicking the island opens the Settings / Quit menu (spec 002).
+- Components may show indicators on the left and on the right of the collapsed island, around the clock (specs OTK, OTC).
+- Right-clicking the island opens the Settings / Quit menu (spec CMP).
 
 ## Acceptance criteria
 
@@ -27,8 +27,8 @@ A black island stuck to the top edge of the primary monitor, which expands on ho
 - **AC8** — Given a display at 100 %, 150 % then 200 % scale, then the island is sharp and keeps its DIP dimensions; a scale change at runtime repositions it.
 - **AC9** — Given the island has been at rest for 10 s, then `scripts/measure.ps1` measures 0.0 % CPU and the P2 memory budgets are met.
 - **AC10** — Given the island expands and collapses every 700 ms (`notch.exe --measure-toggle`, used by `scripts/measure.ps1`), then the average CPU stays under 2 % of one core.
-- **AC11** — Replaced by 002 AC2 (right click opens the menu) and 002 AC3 (Quit exits).
+- **AC11** — Replaced by CMP AC2 (right click opens the menu) and CMP AC3 (Quit exits).
 
 ## Changes
 
-- 2026-12-04: the spring animation is removed. Each frame costs 1.5 to 2.5 ms of CPU whatever its content, and an animation draws about 15 of them: 3 to 5 % of one core while expanding and collapsing, over the P2 budget (measurements in `specs/005-outlook365_calendar/tasks.md`).
+- 2026-12-04: the spring animation is removed. Each frame costs 1.5 to 2.5 ms of CPU whatever its content, and an animation draws about 15 of them: 3 to 5 % of one core while expanding and collapsing, over the P2 budget (measurements in `specs/OTC_outlook365_calendar/tasks.md`).

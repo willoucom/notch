@@ -1,5 +1,5 @@
 //! Microsoft Graph over WinHTTP: one session and connection, shared by the
-//! components on the worker thread (spec 005, D6), JSON read with `Windows.Data.Json`.
+//! components on the worker thread (spec OTC, D6), JSON read with `Windows.Data.Json`.
 
 use std::ffi::c_void;
 use std::fmt;

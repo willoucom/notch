@@ -1,4 +1,4 @@
-# 003 — Clock component: tasks
+# CLK — Clock component: tasks
 
 - [x] T1 — `Clock` component: isolated DirectWrite factory, text format scaled for DPI, centered `HH:MM` drawing (AC1, AC5, AC6)
 - [x] T2 — Minute-aligned coalescable timer, rescheduled on time change and resume (AC2, AC3, AC4)
@@ -18,7 +18,7 @@
 
 - The clock costs about 0.7 MB private and 2 MB working set (mostly DirectWrite and font pages, shared with other processes); its private working set is about 0.2 MB.
 - `HH:MM` formatting covered by a unit test (`cargo test`).
-- AC8: clock disabled → see 002 verification results.
+- AC8: clock disabled → see CMP verification results.
 - On 2026-12-04, P2 replaced the working set budget (20 MB, which counts shared DLL and font pages) with a private working set budget (< 8 MB). New measurement, clock enabled:
 
 | Measure | Value | Budget | Result |

@@ -1,4 +1,4 @@
-# 004 — Outlook 365 component: tasks
+# OTK — Outlook 365 component: tasks
 
 - [x] T1 — `auth.rs` (WAM silent + interactive, `organizations` authority, `CLIENT_ID` constant) and `graph.rs` (WinHTTP `$batch`, JSON parsing), checked end to end with `examples/outlook365_probe.rs` on the author's machine (design risk; AC1)
 - [x] T2 — One-time registration procedure for the author in `docs/maintainer/outlook365-registration.md`; Application ID set in `CLIENT_ID` (AC1, AC1b)
@@ -8,7 +8,7 @@
 - [x] T6 — `Outlook365` component: states, collapsed indicator, expanded list, link opening (AC2, AC3, AC4, AC5, AC6)
 - [x] T7 — New message detection and notification peek (AC8, AC9, AC10, AC11)
 - [x] T8 — Error states: sign-in needed, administrator approval required, offline, service error (AC1c, AC12)
-- [x] T9 — Update specs 001 and 002 (variable expanded height, component options)
+- [x] T9 — Update specs SKL and CMP (variable expanded height, component options)
 - [x] T10 — Check AC1 to AC13 (with AC1b, AC1c) by hand
 - [x] T11 — Measure AC14 (`measure.ps1 -IdleSeconds 120`) and AC15, record the results below
 
@@ -48,4 +48,4 @@ AC15, 8 s after launch:
 | Outlook 365 disabled (clock enabled) | 0 | 5.67 MB | 7 |
 | Every component disabled | 0 | 4.85 MB | 8 |
 
-Every component disabled: 4.85 MB, against 4.89 MB for the build without components measured for 002 AC10: 002 AC10 holds.
+Every component disabled: 4.85 MB, against 4.89 MB for the build without components measured for CMP AC10: CMP AC10 holds.

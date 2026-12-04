@@ -1,10 +1,10 @@
-# 004 — Outlook 365 component: design
+# OTK — Outlook 365 component: design
 
 ## Decisions
 
-D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user setup); spec 004 and `specs/principles.md` have been updated accordingly.
+D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user setup); spec OTK and `specs/principles.md` have been updated accordingly.
 
-- **D1 — Request shape (spec 004, "Impact on principles")**: the spec says each check asks only for what changed. Graph's delta query on a folder starts by enumerating the whole Inbox (thousands of messages for a work mailbox) on every launch, since nothing is stored on disk. Each check is instead **one `$batch` HTTP request** carrying the unread counter and the 5 latest unread messages with only the displayed fields: a few KB per check. 
+- **D1 — Request shape (spec OTK, "Impact on principles")**: the spec says each check asks only for what changed. Graph's delta query on a folder starts by enumerating the whole Inbox (thousands of messages for a work mailbox) on every launch, since nothing is stored on disk. Each check is instead **one `$batch` HTTP request** carrying the unread counter and the 5 latest unread messages with only the displayed fields: a few KB per check. 
 - **D2 — Application identity**: Notch is registered once by its author, in the author's personal Microsoft Entra directory, as an application usable by any organization ("multitenant"). Its Application (client) ID is a constant in `auth.rs`: an application identifier is not a secret for a desktop application, which has none and shows it in every sign-in page. No directory (tenant) ID is stored anywhere: sign-in goes through the generic `organizations` endpoint and Microsoft resolves the user's own directory from the account. The user configures nothing.
 - **D3 — At-rest CPU budget for a periodic component (P2)**: a check costs CPU (TLS, JSON), a few milliseconds per minute. The P2 measurement (0.0 % over 10 s) fails whenever a check falls inside the window. P2 now measures such a component over 120 s at rest with a budget of < 0.1 % of one core (`measure.ps1 -IdleSeconds 120`).
 
@@ -20,10 +20,10 @@ D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user se
 | `src/island.rs` | Variable expanded height, notification "peek", click and hover routing. |
 | `src/settings/store.rs`, `src/settings/window.rs` | Component options (`outlook365.notify`). |
 
-## Component framework changes (002)
+## Component framework changes (CMP)
 
-- **Layout regions**: `Frame` replaces `pill` with `row` (the top strip of the shape, `COLLAPSED.height` high; in the collapsed island it is the whole shape), `slot` (the component's indicator area in the row), `body` (the component's slice below the row, laid out for the fully expanded shape and clipped by the island while it grows), `progress` (0 collapsed → 1 expanded), `peeking` and `scale`. The clock draws centered in `row`: with no body content this is the whole shape, as in 003; with a mail list, the clock stays on top (spec 004).
-- **Expanded height**: `fn body_height(&self, peeking: bool) -> f32` (DIP, default 0; while peeking, only a component with a notification has a body). The expanded shape height = row + sum of body heights + padding, with a minimum of 110 DIP (001). The island recomputes its surface size when a body height changes.
+- **Layout regions**: `Frame` replaces `pill` with `row` (the top strip of the shape, `COLLAPSED.height` high; in the collapsed island it is the whole shape), `slot` (the component's indicator area in the row), `body` (the component's slice below the row, laid out for the fully expanded shape and clipped by the island while it grows), `progress` (0 collapsed → 1 expanded), `peeking` and `scale`. The clock draws centered in `row`: with no body content this is the whole shape, as in CLK; with a mail list, the clock stays on top (spec OTK).
+- **Expanded height**: `fn body_height(&self, peeking: bool) -> f32` (DIP, default 0; while peeking, only a component with a notification has a body). The expanded shape height = row + sum of body heights + padding, with a minimum of 110 DIP (SKL). The island recomputes its surface size when a body height changes.
 - **Collapsed slots**: `fn row_width(&self) -> f32` for right-aligned indicators; the island lays them out from the right edge of the row.
 - **Input**: `fn on_click(&mut self, point) -> Response` and `fn on_hover(&mut self, point: Option<Point>) -> Response`, in physical pixels, routed by the island from `WM_LBUTTONUP` / `WM_MOUSEMOVE` / `WM_MOUSELEAVE`.
 - **Component messages**: `Host::poster` (`Poster`, window handle and slot as integers, so it can be sent to another thread) posts `WM_COMPONENT` (`WM_APP + 2`) with the slot index, a creation generation and the boxed payload to the island window; the island hands it to the slot's `on_message`, or drops it when the slot is empty or holds a later instance (component disabled meanwhile).
