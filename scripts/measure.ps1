@@ -3,10 +3,11 @@
     Measures the island's CPU and memory and checks them against the budgets of specs/principles.md (P2).
 
 .DESCRIPTION
-    Starts the binary, lets the application settle, measures at rest, then
-    (unless -NoAnimation) moves the cursor in and out of the island to measure
-    the cost of animations. The cursor is put back and the application closed at the end.
-    Do not touch the mouse during the animation measurement.
+    Starts the binary, lets the application settle and measures at rest. Then
+    (unless -NoToggle) starts a second run with --measure-toggle, where the
+    island expands and collapses by itself every 700 ms, and measures that
+    cost 3 times, keeping the median. The mouse is never moved: the user can
+    keep working during the measurement.
 
 .EXAMPLE
     cargo build --release; ./scripts/measure.ps1
@@ -17,8 +18,9 @@
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\notch.exe'),
     [int]$IdleSeconds = 10,
-    [int]$AnimationSeconds = 10,
-    [switch]$NoAnimation
+    [int]$ToggleSeconds = 10,
+    [int]$ToggleRuns = 3,
+    [switch]$NoToggle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,24 +30,19 @@ $BudgetIdleCpu = 0.0          # % of one core
 # A component with an approved periodic check is measured over 120 s or more, with its own budget.
 $PeriodicIdleSeconds = 120
 $BudgetPeriodicIdleCpu = 0.1  # % of one core, strict
-$BudgetAnimationCpu = 2.0     # % of one core
+$BudgetToggleCpu = 2.0        # % of one core, expanding and collapsing every 700 ms
 $BudgetPrivateMB = 10
 $BudgetPrivateWorkingSetMB = 8
 
-Add-Type -Namespace Measure -Name Native -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
-[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-[DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
-[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
-'@
-[void][Measure.Native]::SetProcessDPIAware()
+# Startup work (first checks of the enabled components) is over after this delay.
+$SettleSeconds = 3
+$ToggleSettleSeconds = 10
 
-function Measure-Cpu([System.Diagnostics.Process]$Process, [int]$Seconds, [scriptblock]$During) {
+function Measure-Cpu([System.Diagnostics.Process]$Process, [int]$Seconds) {
     $Process.Refresh()
     $cpuStart = $Process.TotalProcessorTime
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    if ($During) { & $During $Seconds } else { Start-Sleep -Seconds $Seconds }
+    Start-Sleep -Seconds $Seconds
     $Process.Refresh()
     $cpu = ($Process.TotalProcessorTime - $cpuStart).TotalMilliseconds
     return [math]::Round(100 * $cpu / $clock.Elapsed.TotalMilliseconds, 2)
@@ -61,11 +58,18 @@ function New-Result([string]$Name, [double]$Value, [double]$Budget, [string]$Uni
     }
 }
 
+function Stop-Notch([System.Diagnostics.Process]$Process) {
+    if ($Process -and -not $Process.HasExited) {
+        Stop-Process -Id $Process.Id
+        $Process.WaitForExit()
+    }
+}
+
 if (-not (Test-Path $Exe)) { throw "Binary not found: $Exe (run 'cargo build --release')" }
 
 $process = Start-Process -FilePath $Exe -PassThru
 try {
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds $SettleSeconds
 
     $idleCpu = Measure-Cpu $process $IdleSeconds
     $process.Refresh()
@@ -84,30 +88,18 @@ try {
         New-Result 'Private working set at rest' $privateWorkingSetMB $BudgetPrivateWorkingSetMB 'MB'
     )
 
-    if (-not $NoAnimation) {
-        $origin = New-Object Measure.Native+POINT
-        [void][Measure.Native]::GetCursorPos([ref]$origin)
-        $centerX = [int]([Measure.Native]::GetSystemMetrics(0) / 2)  # SM_CXSCREEN, primary monitor at (0,0)
-        try {
-            $animationCpu = Measure-Cpu $process $AnimationSeconds {
-                param($s)
-                $end = (Get-Date).AddSeconds($s)
-                $inside = $false
-                while ((Get-Date) -lt $end) {
-                    $inside = -not $inside
-                    if ($inside) { [void][Measure.Native]::SetCursorPos($centerX, 10) }
-                    else { [void][Measure.Native]::SetCursorPos($centerX, 400) }
-                    Start-Sleep -Milliseconds 700
-                }
-            }
-        } finally {
-            [void][Measure.Native]::SetCursorPos($origin.X, $origin.Y)
-        }
-        $results += New-Result 'CPU during animations' $animationCpu $BudgetAnimationCpu '%'
+    if (-not $NoToggle) {
+        Stop-Notch $process
+        $process = Start-Process -FilePath $Exe -ArgumentList '--measure-toggle' -PassThru
+        Start-Sleep -Seconds $ToggleSettleSeconds
+        $runs = @(1..$ToggleRuns | ForEach-Object { Measure-Cpu $process $ToggleSeconds })
+        $median = ($runs | Sort-Object)[[math]::Floor(($runs.Count - 1) / 2)]
+        Write-Host "CPU expanding and collapsing, $ToggleRuns runs of $ToggleSeconds s: $($runs -join ' / ') %"
+        $results += New-Result 'CPU expanding and collapsing (median)' $median $BudgetToggleCpu '%'
     }
 
     $results | Format-Table -AutoSize
     if ($results.Result -contains 'OVER') { exit 1 }
 } finally {
-    if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+    Stop-Notch $process
 }

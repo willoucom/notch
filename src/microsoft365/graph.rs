@@ -1,48 +1,15 @@
-//! Microsoft Graph Inbox request: one `$batch` call over WinHTTP returning the
-//! unread counter and the 5 latest unread messages, parsed with `Windows.Data.Json`.
-//!
-//! Self-contained (no `crate::` imports): also compiled by `examples/outlook365_probe.rs`.
+//! Microsoft Graph over WinHTTP: one session and connection, shared by the
+//! components on the worker thread (spec 005, D6), JSON read with `Windows.Data.Json`.
 
 use std::ffi::c_void;
 use std::fmt;
 
 use windows::Data::Json::{JsonObject, JsonValueType};
-use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::Networking::WinHttp::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
 const HOST: &str = "graph.microsoft.com";
-const BATCH_PATH: &str = "/v1.0/$batch";
 const TIMEOUT_MS: i32 = 15_000;
-pub const MAX_MESSAGES: usize = 5;
-
-/// `$filter` and `$orderby` must name `receivedDateTime` in the same order,
-/// otherwise Graph rejects the query as inefficient.
-const BATCH_BODY: &str = concat!(
-    r#"{"requests":["#,
-    r#"{"id":"count","method":"GET","url":"/me/mailFolders/inbox?$select=unreadItemCount"},"#,
-    r#"{"id":"latest","method":"GET","url":"/me/mailFolders/inbox/messages"#,
-    r#"?$filter=receivedDateTime%20ge%201900-01-01T00:00:00Z%20and%20isRead%20eq%20false"#,
-    r#"&$orderby=receivedDateTime%20desc&$top=5&$select=id,subject,from,receivedDateTime,webLink"}"#,
-    r#"]}"#
-);
-
-#[derive(Clone, Debug)]
-pub struct Message {
-    pub id: String,
-    pub sender: String,
-    pub subject: String,
-    /// UTC.
-    pub received: SYSTEMTIME,
-    pub web_link: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct Inbox {
-    pub unread: u32,
-    /// Newest first, at most `MAX_MESSAGES`.
-    pub latest: Vec<Message>,
-}
 
 #[derive(Debug)]
 pub enum GraphError {
@@ -124,29 +91,35 @@ impl Client {
     }
 
     /// Blocks for the duration of the request (at most the WinHTTP timeouts).
-    pub fn inbox(&self, token: &str) -> Result<Inbox, GraphError> {
-        let body = self.post(BATCH_PATH, token, BATCH_BODY.as_bytes())?;
-        parse_batch(&body)
+    /// Dates in responses are UTC.
+    pub fn get(&self, path: &str, token: &str) -> Result<String, GraphError> {
+        self.request(w!("GET"), path, token, &[])
     }
 
-    fn post(&self, path: &str, token: &str, body: &[u8]) -> Result<String, GraphError> {
+    /// Blocks for the duration of the request (at most the WinHTTP timeouts).
+    pub fn post(&self, path: &str, token: &str, body: &[u8]) -> Result<String, GraphError> {
+        self.request(w!("POST"), path, token, body)
+    }
+
+    fn request(&self, method: PCWSTR, path: &str, token: &str, body: &[u8]) -> Result<String, GraphError> {
         unsafe {
             let request = Handle::new(WinHttpOpenRequest(
                 self.connection.0,
-                w!("POST"),
+                method,
                 &HSTRING::from(path),
                 PCWSTR::null(),
                 PCWSTR::null(),
                 std::ptr::null(),
                 WINHTTP_FLAG_SECURE,
             ))?;
-            let headers: Vec<u16> =
-                format!("Authorization: Bearer {token}\r\nContent-Type: application/json\r\nAccept: application/json\r\n")
-                    .encode_utf16()
-                    .collect();
+            let headers: Vec<u16> = format!(
+                "Authorization: Bearer {token}\r\nContent-Type: application/json\r\nAccept: application/json\r\nPrefer: outlook.timezone=\"UTC\"\r\n"
+            )
+            .encode_utf16()
+            .collect();
             let length = body.len() as u32;
-            WinHttpSendRequest(request.0, Some(&headers), Some(body.as_ptr().cast()), length, length, 0)
-                .map_err(GraphError::Network)?;
+            let data = if body.is_empty() { None } else { Some(body.as_ptr().cast()) };
+            WinHttpSendRequest(request.0, Some(&headers), data, length, length, 0).map_err(GraphError::Network)?;
             WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(GraphError::Network)?;
 
             let status = query_number(&request, WINHTTP_QUERY_STATUS_CODE).unwrap_or(0);
@@ -193,60 +166,8 @@ fn query_number(request: &Handle, info: u32) -> Option<u32> {
     Some(value)
 }
 
-fn parse_batch(text: &str) -> Result<Inbox, GraphError> {
-    let root = JsonObject::Parse(&HSTRING::from(text))?;
-    let responses = root.GetNamedArray(&HSTRING::from("responses"))?;
-    let mut unread = None;
-    let mut latest = None;
-    for index in 0..responses.Size()? {
-        let response = responses.GetObjectAt(index)?;
-        let status = response.GetNamedNumber(&HSTRING::from("status"))? as u32;
-        match status {
-            200 => {}
-            401 => return Err(GraphError::Unauthorized),
-            429 => return Err(GraphError::Throttled(None)),
-            other => return Err(GraphError::Status(other)),
-        }
-        let body = response.GetNamedObject(&HSTRING::from("body"))?;
-        match response.GetNamedString(&HSTRING::from("id"))?.to_string().as_str() {
-            "count" => unread = Some(body.GetNamedNumber(&HSTRING::from("unreadItemCount"))? as u32),
-            "latest" => latest = Some(parse_messages(&body)?),
-            _ => {}
-        }
-    }
-    match (unread, latest) {
-        (Some(unread), Some(latest)) => Ok(Inbox { unread, latest }),
-        _ => Err(GraphError::Parse("missing batch response".into())),
-    }
-}
-
-fn parse_messages(body: &JsonObject) -> Result<Vec<Message>, GraphError> {
-    let values = body.GetNamedArray(&HSTRING::from("value"))?;
-    let mut messages = Vec::new();
-    for index in 0..values.Size()?.min(MAX_MESSAGES as u32) {
-        let item = values.GetObjectAt(index)?;
-        let sender = item
-            .GetNamedObject(&HSTRING::from("from"))
-            .and_then(|from| from.GetNamedObject(&HSTRING::from("emailAddress")))
-            .map(|address| {
-                let name = string_or_empty(&address, "name");
-                if name.is_empty() { string_or_empty(&address, "address") } else { name }
-            })
-            .unwrap_or_default();
-        let received = string_or_empty(&item, "receivedDateTime");
-        messages.push(Message {
-            id: string_or_empty(&item, "id"),
-            sender,
-            subject: string_or_empty(&item, "subject"),
-            received: parse_utc(&received).ok_or_else(|| GraphError::Parse(format!("date {received}")))?,
-            web_link: string_or_empty(&item, "webLink"),
-        });
-    }
-    Ok(messages)
-}
-
 /// String member, or empty when missing or `null`.
-fn string_or_empty(object: &JsonObject, name: &str) -> String {
+pub fn string_or_empty(object: &JsonObject, name: &str) -> String {
     let name = HSTRING::from(name);
     match object.GetNamedValue(&name) {
         Ok(value) if value.ValueType().ok() == Some(JsonValueType::String) => {
@@ -256,29 +177,7 @@ fn string_or_empty(object: &JsonObject, name: &str) -> String {
     }
 }
 
-/// `2026-12-04T10:15:00Z` (Graph always returns UTC with a `Z`).
-fn parse_utc(text: &str) -> Option<SYSTEMTIME> {
-    let number = |range: std::ops::Range<usize>| text.get(range)?.parse::<u16>().ok();
-    Some(SYSTEMTIME {
-        wYear: number(0..4)?,
-        wMonth: number(5..7)?,
-        wDay: number(8..10)?,
-        wHour: number(11..13)?,
-        wMinute: number(14..16)?,
-        wSecond: number(17..19)?,
-        wMilliseconds: 0,
-        wDayOfWeek: 0,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_utc;
-
-    #[test]
-    fn parses_graph_dates() {
-        let t = parse_utc("2026-12-04T09:05:33Z").unwrap();
-        assert_eq!((t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond), (2026, 12, 4, 9, 5, 33));
-        assert!(parse_utc("garbage").is_none());
-    }
+/// Boolean member, false when missing or `null`.
+pub fn bool_or_false(object: &JsonObject, name: &str) -> bool {
+    object.GetNamedBoolean(&HSTRING::from(name)).unwrap_or(false)
 }

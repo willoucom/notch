@@ -1,8 +1,7 @@
 //! Graph access token through the Windows account broker (WAM), for a
 //! Microsoft 365 work account known to Windows. Nothing is stored by Notch:
-//! WAM keeps the account and refresh state.
-//!
-//! Self-contained (no `crate::` imports): also compiled by `examples/outlook365_probe.rs`.
+//! WAM keeps the account and refresh state. Each component asks for its own
+//! scope (spec 005, D2).
 
 use std::fmt;
 
@@ -17,7 +16,6 @@ use windows::core::{HSTRING, factory};
 /// (`docs/maintainer/outlook365-registration.md`). Not a secret.
 pub const CLIENT_ID: &str = "c9a66575-e23a-44bd-8eb4-3bc8e9662432";
 
-const SCOPE: &str = "https://graph.microsoft.com/Mail.Read";
 /// Generic endpoint: Microsoft resolves the user's own directory from the account.
 const AUTHORITY: &str = "https://login.microsoftonline.com/organizations";
 /// Entra error codes meaning that the user's organization requires an
@@ -54,13 +52,15 @@ impl From<windows::core::Error> for TokenError {
 
 pub struct Auth {
     provider: WebAccountProvider,
+    /// Graph permission, e.g. `https://graph.microsoft.com/Mail.Read`.
+    scope: &'static str,
     /// Account of the last successful request, for later silent requests.
     account: Option<WebAccount>,
 }
 
 impl Auth {
     /// Blocks: call from a worker thread initialized for WinRT.
-    pub fn new() -> Result<Self, TokenError> {
+    pub fn new(scope: &'static str) -> Result<Self, TokenError> {
         if CLIENT_ID.is_empty() {
             return Err(TokenError::Failed(
                 "CLIENT_ID is not set (docs/maintainer/outlook365-registration.md)".into(),
@@ -71,13 +71,13 @@ impl Auth {
             &HSTRING::from("organizations"),
         )?
         .join()?;
-        Ok(Self { provider, account: None })
+        Ok(Self { provider, scope, account: None })
     }
 
     fn request(&self) -> Result<WebTokenRequest, TokenError> {
         let request = WebTokenRequest::CreateWithPromptType(
             &self.provider,
-            &HSTRING::from(SCOPE),
+            &HSTRING::from(self.scope),
             &HSTRING::from(CLIENT_ID),
             WebTokenRequestPromptType::Default,
         )?;

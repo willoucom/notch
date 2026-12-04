@@ -2,29 +2,24 @@
 //! messages in the body, island notification on new mail.
 //!
 //! The UI thread only draws and reacts; the worker thread signs in, requests
-//! Graph and posts `Update`s.
+//! Graph and posts updates.
 
-mod auth;
-mod graph;
-mod worker;
+mod inbox;
 
 use std::any::Any;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{E_FAIL, SYSTEMTIME};
-use windows::Win32::Graphics::Direct2D::Common::*;
-use windows::Win32::Graphics::Direct2D::*;
-use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, SW_SHOWNORMAL};
-use windows::core::{HSTRING, PCWSTR, Result, w};
-use windows_numerics::Vector2;
+use windows::core::Result;
 
+use super::list::{self, Brushes, Lines, ROW_HEIGHT, Targets, Text};
 use super::{Component, Descriptor, Frame, Host, OptionDescriptor, Point, Response, SystemEvent};
-use graph::{Inbox, Message};
-use worker::{Command, Problem, Update, Worker};
+use crate::microsoft365::open_link;
+use crate::microsoft365::time;
+use crate::microsoft365::worker::{Command, Job, Problem, Update, Worker};
+use inbox::{Inbox, Message};
 
 pub const DESCRIPTOR: Descriptor = Descriptor {
     id: "outlook365",
@@ -37,19 +32,16 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
 /// Index of the "notify" option.
 const NOTIFY: usize = 0;
 
+const JOB: Job<Inbox> = Job {
+    scope: "https://graph.microsoft.com/Mail.Read",
+    period: Duration::from_secs(60),
+    fetch: inbox::fetch,
+};
 const PEEK: Duration = Duration::from_secs(5);
 /// Windows "Mail" glyph.
 const GLYPH: u16 = 0xE715;
-
-// Sizes in DIPs.
-const GLYPH_WIDTH: f32 = 16.0;
-const COUNT_GAP: f32 = 4.0;
-const ROW_HEIGHT: f32 = 40.0;
+/// Notification card height in DIPs.
 const CARD_HEIGHT: f32 = 44.0;
-const LINE_HEIGHT: f32 = 18.0;
-const ASIDE_GAP: f32 = 8.0;
-const HIGHLIGHT_OUTSET: f32 = 8.0;
-const HIGHLIGHT_RADIUS: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Status {
@@ -60,7 +52,6 @@ enum Status {
     AdminApproval,
 }
 
-/// Clickable areas of the last frame.
 #[derive(Clone, Copy)]
 enum Target {
     Open(usize),
@@ -82,36 +73,9 @@ struct Notice {
     link: String,
 }
 
-/// Two lines: `primary` with `aside` right-aligned, then `secondary`.
-struct Lines {
-    primary: IDWriteTextLayout,
-    aside: IDWriteTextLayout,
-    secondary: IDWriteTextLayout,
-}
-
-struct Formats {
-    glyph: IDWriteTextFormat,
-    count: IDWriteTextFormat,
-    primary: IDWriteTextFormat,
-    secondary: IDWriteTextFormat,
-    aside: IDWriteTextFormat,
-    info: IDWriteTextFormat,
-}
-
-#[derive(Clone)]
-struct Brushes {
-    white: ID2D1SolidColorBrush,
-    secondary: ID2D1SolidColorBrush,
-    highlight: ID2D1SolidColorBrush,
-}
-
 struct Outlook365 {
     worker: Worker,
-    /// Isolated: its caches are freed with the component.
-    factory: IDWriteFactory,
-    icon_family: &'static str,
-    scale: f32,
-    formats: Formats,
+    text: Text,
     brushes: Option<Brushes>,
     notify: bool,
     status: Status,
@@ -127,25 +91,21 @@ struct Outlook365 {
     /// Width of the counter text, in DIPs.
     count_width: f32,
     /// Text layouts of the rows and of the notification, built for `layout_width`.
-    rows: Vec<Lines>,
+    rows: Vec<(usize, Lines)>,
     card: Option<Lines>,
     layout_width: f32,
-    targets: Vec<(D2D_RECT_F, Target)>,
-    hovered: Option<usize>,
+    targets: Targets<Target>,
 }
 
 impl Outlook365 {
     fn create(host: Host) -> Result<Box<dyn Component>> {
-        let factory: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED)? };
-        let icon_family = icon_family(&factory);
-        let formats = Formats::new(&factory, icon_family, host.scale)?;
-        let worker = Worker::start(host.poster, host.hwnd(), host.by_user).map_err(|_| windows::core::Error::from(E_FAIL))?;
+        let text = Text::new(host.scale)?;
+        let poster = host.poster;
+        let worker = Worker::start(move |update: Update<Inbox>| poster.post(Box::new(update)), host.hwnd(), host.by_user, JOB)
+            .map_err(|_| windows::core::Error::from(E_FAIL))?;
         Ok(Box::new(Self {
             worker,
-            factory,
-            icon_family,
-            scale: host.scale,
-            formats,
+            text,
             brushes: None,
             notify: host.options.get(NOTIFY).copied().unwrap_or(true),
             status: Status::Waiting,
@@ -159,8 +119,7 @@ impl Outlook365 {
             rows: Vec::new(),
             card: None,
             layout_width: 0.0,
-            targets: Vec::new(),
-            hovered: None,
+            targets: Targets::new(),
         }))
     }
 
@@ -197,14 +156,14 @@ impl Outlook365 {
         });
 
         let today = unsafe { GetLocalTime() };
-        self.times = inbox.latest.iter().map(|m| received_text(&local_time(&m.received), &today)).collect();
+        self.times = inbox.latest.iter().map(|m| received_text(&time::local(&m.received), &today)).collect();
         self.messages = inbox.latest;
         self.unread = inbox.unread;
         self.status = Status::Ready;
         self.stale = false;
         self.rows.clear();
-        self.hovered = None;
-        self.count_width = self.measure(&count_text(self.unread), &self.formats.count);
+        self.targets.reset_hover();
+        self.count_width = self.text.label_width(&count_text(self.unread));
 
         let mut response = Response::RELAYOUT;
         if notice.is_some() {
@@ -232,40 +191,10 @@ impl Outlook365 {
                 self.seen = None;
                 self.notice = None;
                 self.card = None;
-                self.hovered = None;
+                self.targets.reset_hover();
                 Response::RELAYOUT
             }
         }
-    }
-
-    /// Text width in DIPs.
-    fn measure(&self, text: &str, format: &IDWriteTextFormat) -> f32 {
-        let wide: Vec<u16> = text.encode_utf16().collect();
-        let width = unsafe {
-            self.factory.CreateTextLayout(&wide, format, 10_000.0, 1_000.0).and_then(|layout| {
-                let mut metrics = DWRITE_TEXT_METRICS::default();
-                layout.GetMetrics(&mut metrics)?;
-                Ok(metrics.widthIncludingTrailingWhitespace)
-            })
-        };
-        width.unwrap_or(0.0) / self.scale
-    }
-
-    fn lines(&self, primary: &str, aside: &str, secondary: &str, width: f32) -> Result<Lines> {
-        let height = LINE_HEIGHT * self.scale;
-        let layout = |text: &str, format: &IDWriteTextFormat, max: f32| {
-            let wide: Vec<u16> = text.encode_utf16().collect();
-            unsafe { self.factory.CreateTextLayout(&wide, format, max.max(0.0), height) }
-        };
-        let aside = layout(aside, &self.formats.aside, width)?;
-        let mut metrics = DWRITE_TEXT_METRICS::default();
-        unsafe { aside.GetMetrics(&mut metrics)? };
-        let gap = if metrics.width > 0.0 { ASIDE_GAP * self.scale } else { 0.0 };
-        Ok(Lines {
-            primary: layout(primary, &self.formats.primary, width - metrics.width - gap)?,
-            aside,
-            secondary: layout(secondary, &self.formats.secondary, width)?,
-        })
     }
 
     /// Rebuilds the text layouts when the body width changed.
@@ -280,61 +209,30 @@ impl Outlook365 {
                 .messages
                 .iter()
                 .zip(&self.times)
-                .filter_map(|(message, time)| self.lines(&message.sender, time, &message.subject, width).ok())
+                .enumerate()
+                .filter_map(|(index, (message, time))| {
+                    self.text.lines(&message.sender, time, &message.subject, width).ok().map(|lines| (index, lines))
+                })
                 .collect();
         }
         if self.card.is_none() {
             if let Some(notice) = &self.notice {
                 let more = if notice.more > 0 { format!("and {} more", notice.more) } else { String::new() };
-                self.card = self.lines(&notice.sender, &more, &notice.subject, width).ok();
+                self.card = self.text.lines(&notice.sender, &more, &notice.subject, width).ok();
             }
         }
-    }
-
-    fn draw_indicator(&self, target: &ID2D1RenderTarget, frame: &Frame, brushes: &Brushes) {
-        let Some(with_count) = self.indicator() else { return };
-        let s = frame.scale;
-        let glyph = D2D_RECT_F { right: frame.slot.left + GLYPH_WIDTH * s, ..frame.slot };
-        let dim = self.stale || self.status != Status::Ready;
-        unsafe {
-            brushes.white.SetOpacity(if dim { 0.5 } else { 1.0 });
-            draw_text(target, &[GLYPH], &self.formats.glyph, &glyph, &brushes.white);
-            brushes.white.SetOpacity(1.0);
-            if with_count {
-                let wide: Vec<u16> = count_text(self.unread).encode_utf16().collect();
-                let area = D2D_RECT_F { left: glyph.right + COUNT_GAP * s, ..frame.slot };
-                draw_text(target, &wide, &self.formats.count, &area, &brushes.white);
-            }
-        }
-    }
-
-    /// Adds a clickable area; draws its highlight when hovered.
-    fn target(&mut self, target: &ID2D1RenderTarget, rect: D2D_RECT_F, kind: Target, brushes: &Brushes) {
-        if self.hovered == Some(self.targets.len()) {
-            let outset = HIGHLIGHT_OUTSET * self.scale;
-            let radius = HIGHLIGHT_RADIUS * self.scale;
-            let area = D2D_RECT_F { left: rect.left - outset, right: rect.right + outset, ..rect };
-            let shape = D2D1_ROUNDED_RECT { rect: area, radiusX: radius, radiusY: radius };
-            unsafe { target.FillRoundedRectangle(&shape, &brushes.highlight) };
-        }
-        self.targets.push((rect, kind));
     }
 
     fn draw_body(&mut self, target: &ID2D1RenderTarget, frame: &Frame, brushes: &Brushes) {
         let s = frame.scale;
         let body = frame.body;
-        let row = |index: usize, height: f32| D2D_RECT_F {
-            top: body.top + index as f32 * height * s,
-            bottom: body.top + (index + 1) as f32 * height * s,
-            ..body
-        };
         self.prepare(body.right - body.left);
 
         if frame.peeking {
-            let rect = row(0, CARD_HEIGHT);
-            self.target(target, rect, Target::Notice, brushes);
+            let rect = list::row(&body, 0, CARD_HEIGHT, s);
+            self.targets.add(target, rect, Target::Notice, s, brushes);
             if let Some(card) = &self.card {
-                draw_lines(target, card, rect.left, rect.top + 3.0 * s, s, brushes);
+                self.text.draw_lines(target, card, &rect, brushes);
             }
             return;
         }
@@ -345,20 +243,19 @@ impl Outlook365 {
             Status::Ready if self.messages.is_empty() => Some(("No unread mail", false)),
             Status::Ready => None,
         };
-        if let Some((text, sign_in)) = info {
-            let rect = row(0, ROW_HEIGHT);
+        if let Some((message, sign_in)) = info {
+            let rect = list::row(&body, 0, ROW_HEIGHT, s);
             if sign_in {
-                self.target(target, rect, Target::SignIn, brushes);
+                self.targets.add(target, rect, Target::SignIn, s, brushes);
             }
-            let wide: Vec<u16> = text.encode_utf16().collect();
             let brush = if sign_in { &brushes.white } else { &brushes.secondary };
-            unsafe { draw_text(target, &wide, &self.formats.info, &rect, brush) };
+            self.text.draw_info(target, &rect, message, brush);
             return;
         }
-        for index in 0..self.rows.len() {
-            let rect = row(index, ROW_HEIGHT);
-            self.target(target, rect, Target::Open(index), brushes);
-            draw_lines(target, &self.rows[index], rect.left, rect.top + 2.0 * s, s, brushes);
+        for (row, (index, lines)) in self.rows.iter().enumerate() {
+            let rect = list::row(&body, row, ROW_HEIGHT, s);
+            self.targets.add(target, rect, Target::Open(*index), s, brushes);
+            self.text.draw_lines(target, lines, &rect, brushes);
         }
     }
 }
@@ -369,30 +266,21 @@ impl Component for Outlook365 {
             self.brushes = Brushes::new(target).ok();
         }
         let Some(brushes) = self.brushes.clone() else { return };
-        self.draw_indicator(target, frame, &brushes);
+        if let Some(with_count) = self.indicator() {
+            let dim = self.stale || self.status != Status::Ready;
+            let count = with_count.then(|| count_text(self.unread));
+            self.text.draw_indicator(target, &frame.slot, GLYPH, count.as_deref(), dim, &brushes);
+        }
         self.targets.clear();
-        if frame.body.bottom > frame.body.top {
-            // The list fades in as the island expands.
-            let opacity = frame.progress;
-            unsafe {
-                brushes.white.SetOpacity(opacity);
-                brushes.secondary.SetOpacity(opacity);
-                brushes.highlight.SetOpacity(opacity);
-            }
+        if frame.expanded && frame.body.bottom > frame.body.top {
             self.draw_body(target, frame, &brushes);
-            unsafe {
-                brushes.white.SetOpacity(1.0);
-                brushes.secondary.SetOpacity(1.0);
-                brushes.highlight.SetOpacity(1.0);
-            }
         }
     }
 
     fn row_width(&self) -> f32 {
         match self.indicator() {
             None => 0.0,
-            Some(false) => GLYPH_WIDTH,
-            Some(true) => GLYPH_WIDTH + COUNT_GAP + self.count_width,
+            Some(with_count) => list::indicator_width(with_count.then_some(self.count_width)),
         }
     }
 
@@ -414,12 +302,9 @@ impl Component for Outlook365 {
                 Response::NONE
             }
             SystemEvent::ScaleChanged(scale) => {
-                self.scale = scale;
-                if let Ok(formats) = Formats::new(&self.factory, self.icon_family, scale) {
-                    self.formats = formats;
-                }
+                self.text.rescale(scale);
                 self.layout_width = 0.0;
-                self.count_width = self.measure(&count_text(self.unread), &self.formats.count);
+                self.count_width = self.text.label_width(&count_text(self.unread));
                 Response::RELAYOUT
             }
             SystemEvent::TimeChanged => Response::NONE,
@@ -427,38 +312,31 @@ impl Component for Outlook365 {
     }
 
     fn on_click(&mut self, point: Point) -> Response {
-        let Some(&(_, target)) = self.targets.iter().find(|(rect, _)| point.within(rect)) else {
-            return Response::NONE;
-        };
-        match target {
-            Target::Open(index) => {
+        match self.targets.hit(point) {
+            Some(Target::Open(index)) => {
                 if let Some(message) = self.messages.get(index) {
                     open_link(&message.web_link);
                 }
             }
-            Target::Notice => {
+            Some(Target::Notice) => {
                 if let Some(notice) = &self.notice {
                     open_link(&notice.link);
                 }
             }
-            Target::SignIn => self.worker.send(Command::SignIn),
+            Some(Target::SignIn) => self.worker.send(Command::SignIn),
+            None => {}
         }
         Response::NONE
     }
 
     fn on_hover(&mut self, point: Option<Point>) -> Response {
-        let hovered = point.and_then(|point| self.targets.iter().position(|(rect, _)| point.within(rect)));
-        if hovered == self.hovered {
-            return Response::NONE;
-        }
-        self.hovered = hovered;
-        Response::REDRAW
+        if self.targets.hover(point) { Response::REDRAW } else { Response::NONE }
     }
 
     fn on_message(&mut self, payload: Box<dyn Any + Send>) -> Response {
-        match payload.downcast::<Update>() {
+        match payload.downcast::<Update<Inbox>>() {
             Ok(update) => match *update {
-                Update::Inbox { inbox, signed_in } => self.update(inbox, signed_in),
+                Update::Data { data, signed_in } => self.update(data, signed_in),
                 Update::Problem(problem) => self.problem(problem),
             },
             Err(_) => Response::NONE,
@@ -473,124 +351,6 @@ impl Component for Outlook365 {
     }
 }
 
-impl Formats {
-    fn new(factory: &IDWriteFactory, icon_family: &str, scale: f32) -> Result<Self> {
-        let text = "Segoe UI Variable Text";
-        let format = |family: &str, weight, size: f32, alignment, wrap: bool| -> Result<IDWriteTextFormat> {
-            unsafe {
-                // The render target works in physical pixels: scale the size by hand.
-                let format = factory.CreateTextFormat(
-                    &HSTRING::from(family),
-                    None,
-                    weight,
-                    DWRITE_FONT_STYLE_NORMAL,
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    size * scale,
-                    w!("en-us"),
-                )?;
-                format.SetTextAlignment(alignment)?;
-                format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-                if !wrap {
-                    format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-                    let sign = factory.CreateEllipsisTrimmingSign(&format)?;
-                    let trimming = DWRITE_TRIMMING {
-                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-                        delimiter: 0,
-                        delimiterCount: 0,
-                    };
-                    format.SetTrimming(&trimming, &sign)?;
-                }
-                Ok(format)
-            }
-        };
-        let (regular, semibold) = (DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        let (leading, center, trailing) =
-            (DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_TRAILING);
-        Ok(Self {
-            glyph: format(icon_family, regular, 14.0, center, false)?,
-            count: format(text, semibold, 13.0, leading, false)?,
-            primary: format(text, semibold, 13.0, leading, false)?,
-            secondary: format(text, regular, 12.5, leading, false)?,
-            aside: format(text, regular, 12.0, trailing, false)?,
-            info: format(text, regular, 13.0, center, true)?,
-        })
-    }
-}
-
-impl Brushes {
-    fn new(target: &ID2D1RenderTarget) -> Result<Self> {
-        let color = |a: f32| D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a };
-        unsafe {
-            Ok(Self {
-                white: target.CreateSolidColorBrush(&color(1.0), None)?,
-                secondary: target.CreateSolidColorBrush(&color(0.65), None)?,
-                highlight: target.CreateSolidColorBrush(&color(0.10), None)?,
-            })
-        }
-    }
-}
-
-unsafe fn draw_text(
-    target: &ID2D1RenderTarget,
-    text: &[u16],
-    format: &IDWriteTextFormat,
-    rect: &D2D_RECT_F,
-    brush: &ID2D1SolidColorBrush,
-) {
-    unsafe {
-        target.DrawText(text, format, rect, brush, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-    }
-}
-
-fn draw_lines(target: &ID2D1RenderTarget, lines: &Lines, left: f32, top: f32, scale: f32, brushes: &Brushes) {
-    let first = Vector2 { X: left, Y: top };
-    let second = Vector2 { X: left, Y: top + LINE_HEIGHT * scale };
-    unsafe {
-        target.DrawTextLayout(first, &lines.primary, &brushes.white, D2D1_DRAW_TEXT_OPTIONS_NONE);
-        target.DrawTextLayout(first, &lines.aside, &brushes.secondary, D2D1_DRAW_TEXT_OPTIONS_NONE);
-        target.DrawTextLayout(second, &lines.secondary, &brushes.secondary, D2D1_DRAW_TEXT_OPTIONS_NONE);
-    }
-}
-
-/// "Segoe Fluent Icons" (Windows 11), else "Segoe MDL2 Assets" (Windows 10).
-fn icon_family(factory: &IDWriteFactory) -> &'static str {
-    let mut collection = None;
-    let mut index = 0;
-    let mut exists = windows::core::BOOL(0);
-    let found = unsafe {
-        factory.GetSystemFontCollection(&mut collection, false).is_ok()
-            && collection
-                .is_some_and(|c| c.FindFamilyName(w!("Segoe Fluent Icons"), &mut index, &mut exists).is_ok())
-            && exists.as_bool()
-    };
-    if found { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" }
-}
-
-/// Opens a message in the default browser, only on an Outlook on the web link.
-///
-/// `ShellExecuteW` dispatches window messages while it runs: called on the UI
-/// thread, the island's own messages (mouse leave) would arrive while the
-/// click is being handled and be lost. It runs on a short-lived thread instead.
-fn open_link(link: &str) {
-    if !is_outlook_link(link) {
-        return;
-    }
-    // The click gave Notch the right to bring a window to the front: pass it on.
-    unsafe {
-        let _ = AllowSetForegroundWindow(ASFW_ANY);
-    }
-    let link = HSTRING::from(link);
-    let _ = std::thread::Builder::new().name("open-link".into()).spawn(move || unsafe {
-        ShellExecuteW(None, w!("open"), &link, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
-    });
-}
-
-fn is_outlook_link(link: &str) -> bool {
-    let Some(rest) = link.strip_prefix("https://") else { return false };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase();
-    host == "outlook.office.com" || host == "outlook.office365.com"
-}
-
 fn count_text(unread: u32) -> String {
     if unread > 99 { "99+".into() } else { unread.to_string() }
 }
@@ -600,14 +360,6 @@ fn key(t: &SYSTEMTIME) -> u64 {
     [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond]
         .iter()
         .fold(0u64, |key, part| key * 100 + u64::from(*part))
-}
-
-fn local_time(utc: &SYSTEMTIME) -> SYSTEMTIME {
-    let mut local = SYSTEMTIME::default();
-    match unsafe { SystemTimeToTzSpecificLocalTime(None, utc, &mut local) } {
-        Ok(()) => local,
-        Err(_) => *utc,
-    }
 }
 
 /// `HH:MM` when received today, `dd/MM` before.
@@ -667,16 +419,6 @@ mod tests {
         let today = time(4, 18, 0);
         assert_eq!(received_text(&time(4, 9, 5), &today), "09:05");
         assert_eq!(received_text(&time(3, 23, 59), &today), "03/12");
-    }
-
-    #[test]
-    fn only_outlook_web_links_open() {
-        assert!(is_outlook_link("https://outlook.office365.com/owa/?ItemID=abc"));
-        assert!(is_outlook_link("https://Outlook.Office.com/mail/id"));
-        assert!(!is_outlook_link("http://outlook.office.com/mail"));
-        assert!(!is_outlook_link("https://outlook.office.com.example.com/x"));
-        assert!(!is_outlook_link("https://outlook.office.com@example.com/x"));
-        assert!(!is_outlook_link("file:///C:/Windows/notepad.exe"));
     }
 
     #[test]

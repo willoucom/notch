@@ -1,6 +1,6 @@
-# Outlook 365 component: application registration
+# Outlook 365 components: application registration
 
-Done **once, by the author of Notch**. Users never do any of this: they check "Outlook 365" in the settings panel and accept the Windows sign-in dialog.
+Done **once, by the author of Notch**. Users never do any of this: they check "Outlook 365" or "Outlook 365 calendar" in the settings panel and accept the Windows sign-in dialog.
 
 Microsoft Graph only serves applications registered with Microsoft. Notch is registered in the author's personal Microsoft Entra directory, as an application usable by any organization. Its Application (client) ID is then written in the code; no directory ID is stored in Notch.
 
@@ -31,11 +31,13 @@ In the [Microsoft Entra admin center](https://entra.microsoft.com), signed in wi
 
 ## 4. Permission
 
-*API permissions → Add a permission → Microsoft Graph → Delegated permissions* → **Mail.Read** → *Add permissions*. Keep `User.Read`.
+*API permissions → Add a permission → Microsoft Graph → Delegated permissions* → **Mail.Read** and **Calendars.Read** → *Add permissions*. Keep `User.Read`.
+
+Each component asks for its own permission when it is first enabled: Mail.Read for Outlook 365, Calendars.Read for Outlook 365 calendar.
 
 ## 5. Application ID in the code
 
-Set the Application (client) ID in `CLIENT_ID`, in `src/components/outlook365/auth.rs`, and commit it. It is not a secret: a desktop application has no secret, and its identifier appears in every sign-in page it opens.
+Set the Application (client) ID in `CLIENT_ID`, in `src/microsoft365/auth.rs`, and commit it. It is not a secret: a desktop application has no secret, and its identifier appears in every sign-in page it opens.
 
 ## 6. Check
 
@@ -45,7 +47,7 @@ With a Microsoft 365 work account known to Windows:
 cargo run --example outlook365_probe
 ```
 
-The probe signs in (Windows dialog on first use), reads the unread counter and the latest unread messages, then signs in again silently. It prints the result and any error; it never prints the token.
+For each permission, the probe signs in (Windows dialog on first use) and again silently, then reads the unread counter and the latest unread messages, then the events of the next 7 days. It prints counts, times and link hosts, and any error; it never prints the token nor any message or event content.
 
 In the consent dialog, an administrator of the work account's organization also sees **Consent on behalf of your organization**:
 

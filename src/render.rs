@@ -2,7 +2,7 @@
 //!
 //! Frugality choice: the surfaces are tiny, so software rendering avoids
 //! waking the GPU and reading its memory back on every frame. Nothing is
-//! drawn outside of an animation or a component update.
+//! drawn outside of a shape change or a component update.
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;

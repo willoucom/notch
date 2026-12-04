@@ -9,7 +9,10 @@
 //! each component gets a slice of the height it asks for.
 
 pub mod clock;
+pub mod fonts;
+pub mod list;
 pub mod outlook365;
+pub mod outlook365_calendar;
 
 use std::any::Any;
 use std::time::Duration;
@@ -29,6 +32,8 @@ pub const WM_COMPONENT: u32 = WM_APP + 2;
 const SLOT_PADDING: (f32, f32) = (12.0, 20.0);
 /// Space between two indicators, in DIPs.
 const SLOT_GAP: f32 = 8.0;
+/// Space between two non-empty bodies, in DIPs.
+const BODY_SPACING: f32 = 8.0;
 
 /// What a component needs to draw one frame. Rectangles are in physical pixels.
 pub struct Frame {
@@ -40,8 +45,8 @@ pub struct Frame {
     /// This component's area below the row, laid out for the fully expanded
     /// shape (the island clips what is not visible yet). Empty without a body.
     pub body: D2D_RECT_F,
-    /// 0 collapsed → 1 expanded.
-    pub progress: f32,
+    /// The island shows its expanded shape.
+    pub expanded: bool,
     /// The island is expanded to show a notification.
     pub peeking: bool,
     pub scale: f32,
@@ -141,6 +146,13 @@ impl Host {
     }
 }
 
+/// Side of the row where a component's indicator sits.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
 pub trait Component {
     /// Draws into the island, after the shape, on every island frame.
     fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame);
@@ -148,6 +160,11 @@ pub trait Component {
     /// Width of the indicator in the row, in DIPs (0: none).
     fn row_width(&self) -> f32 {
         0.0
+    }
+
+    /// Side of the row where the indicator sits.
+    fn row_side(&self) -> Side {
+        Side::Right
     }
 
     /// Height of the body in the expanded island, in DIPs (0: none).
@@ -205,7 +222,7 @@ pub struct Descriptor {
 
 /// Every component the application knows, in display order
 /// (indicators are laid out from the right edge in this order).
-pub static REGISTRY: &[Descriptor] = &[clock::DESCRIPTOR, outlook365::DESCRIPTOR];
+pub static REGISTRY: &[Descriptor] = &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, outlook365_calendar::DESCRIPTOR];
 
 /// Timer ids below this value belong to the island itself.
 const TIMER_BASE: usize = 100;
@@ -314,27 +331,38 @@ impl Components {
         }
     }
 
-    /// Sum of the body heights, in DIPs.
+    /// Sum of the body heights and the spacing between them, in DIPs.
     pub fn body_height(&self, peeking: bool) -> f32 {
-        self.slots.iter().flatten().map(|component| component.body_height(peeking)).sum()
+        let heights = self.slots.iter().flatten().map(|component| component.body_height(peeking));
+        let (total, count) = heights.filter(|h| *h > 0.0).fold((0.0, 0), |(total, count), h| (total + h, count + 1));
+        total + BODY_SPACING * (count.max(1) - 1) as f32
     }
 
     /// Draws each component in its own slot and body slice. `frame` holds the
     /// whole row and body; its `slot` is ignored.
     pub fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame) {
         let s = frame.scale;
-        let padding = SLOT_PADDING.0 + (SLOT_PADDING.1 - SLOT_PADDING.0) * frame.progress.clamp(0.0, 1.0);
+        let padding = if frame.expanded { SLOT_PADDING.1 } else { SLOT_PADDING.0 };
+        let mut left = frame.row.left + padding * s;
         let mut right = frame.row.right - padding * s;
         let mut top = frame.body.top;
         for component in self.slots.iter_mut().flatten() {
             let width = component.row_width() * s;
-            let slot = D2D_RECT_F { left: right - width, right, ..frame.row };
+            let slot = match component.row_side() {
+                Side::Left => D2D_RECT_F { left, right: left + width, ..frame.row },
+                Side::Right => D2D_RECT_F { left: right - width, right, ..frame.row },
+            };
             if width > 0.0 {
-                right -= width + SLOT_GAP * s;
+                match component.row_side() {
+                    Side::Left => left += width + SLOT_GAP * s,
+                    Side::Right => right -= width + SLOT_GAP * s,
+                }
             }
             let height = component.body_height(frame.peeking) * s;
             let body = D2D_RECT_F { top, bottom: top + height, ..frame.body };
-            top += height;
+            if height > 0.0 {
+                top += height + BODY_SPACING * s;
+            }
             let own = Frame { slot, body, ..*frame };
             component.draw(target, &own);
         }

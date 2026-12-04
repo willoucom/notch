@@ -1,11 +1,11 @@
-//! Island window: creation, message loop, hover, animation, components, tray.
+//! Island window: creation, message loop, hover, components, tray.
 //!
 //! At rest, the thread sleeps in `GetMessageW`: no timer, no rendering.
-//! The animation timer only exists during an animation; a component's timer
-//! only exists while that component is enabled.
+//! The island switches shape in a single frame, without animation (001);
+//! a component's timer only exists while that component is enabled.
 
 use std::cell::{Cell, RefCell};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -19,7 +19,6 @@ use windows::Win32::UI::Shell::NIN_SELECT;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
-use crate::anim::Spring;
 use crate::components::{self, Components, Frame, Point, Response, SystemEvent, WM_COMPONENT};
 use crate::render::Renderer;
 use crate::settings;
@@ -41,14 +40,12 @@ const BODY_GAP: f32 = 4.0;
 const BODY_INSET: f32 = 20.0;
 /// Space below the bodies, in DIPs.
 const BODY_BOTTOM: f32 = 16.0;
-/// Surface margin around the expanded shape, to absorb the spring overshoot.
-const MARGIN: f32 = 24.0;
-
-/// Island animation timer. Component timers use ids from 100 up.
-const TIMER_ID: usize = 1;
-/// End of a notification "peek".
+/// End of a notification "peek". Component timers use ids from 100 up.
 const PEEK_TIMER_ID: usize = 2;
-const FRAME_MS: u32 = 16;
+/// `--measure-toggle`: expands and collapses the island by itself.
+const MEASURE_TIMER_ID: usize = 3;
+/// Time between two shape changes of the measurement, as a hover in then out.
+const MEASURE_HALF_CYCLE_MS: u32 = 700;
 
 struct App {
     hwnd: HWND,
@@ -56,9 +53,7 @@ struct App {
     pill_brush: ID2D1SolidColorBrush,
     components: Components,
     tray: Option<Tray>,
-    spring: Spring,
-    last_tick: Instant,
-    animating: bool,
+    expanded: bool,
     tracking_mouse: bool,
     /// Expanded to show a notification; cleared once collapsed again.
     peeking: bool,
@@ -85,10 +80,6 @@ fn with_app(f: impl FnOnce(&mut App)) {
     });
 }
 
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
 impl App {
     /// Places the surface at the top, centered on the primary monitor, scaled for DPI.
     fn layout(&mut self) -> Result<()> {
@@ -102,8 +93,8 @@ impl App {
             let rc = info.rcMonitor;
             let height = self.expanded_height(false).max(self.expanded_height(true));
             self.canvas = SIZE {
-                cx: ((EXPANDED.width + 2.0 * MARGIN) * self.scale).ceil() as i32,
-                cy: ((height + MARGIN) * self.scale).ceil() as i32,
+                cx: (EXPANDED.width * self.scale).ceil() as i32,
+                cy: (height * self.scale).ceil() as i32,
             };
             self.origin = POINT {
                 x: rc.left + (rc.right - rc.left - self.canvas.cx) / 2,
@@ -124,14 +115,15 @@ impl App {
     }
 
     fn draw(&mut self) -> Result<()> {
-        let t = self.spring.value;
         let s = self.scale;
         let max_w = self.canvas.cx as f32;
         let max_h = self.canvas.cy as f32;
         let has_body = self.components.body_height(self.peeking) > 0.0;
-        let width = (lerp(COLLAPSED.width, EXPANDED.width, t) * s).min(max_w);
-        let height = (lerp(COLLAPSED.height, self.expanded_height(self.peeking), t) * s).min(max_h);
-        let radius = lerp(COLLAPSED.radius, EXPANDED.radius, t) * s;
+        let shape = if self.expanded { &EXPANDED } else { &COLLAPSED };
+        let width = (shape.width * s).min(max_w);
+        let height = if self.expanded { self.expanded_height(self.peeking) } else { COLLAPSED.height };
+        let height = (height * s).min(max_h);
+        let radius = shape.radius * s;
 
         // Stuck to the top edge: the top of the rounded rectangle sits off-screen,
         // only the bottom corners stay visible.
@@ -144,7 +136,7 @@ impl App {
         let body_left = (max_w - EXPANDED.width * s) / 2.0 + BODY_INSET * s;
         let body_top = (COLLAPSED.height + BODY_GAP) * s;
         let body = D2D_RECT_F { left: body_left, top: body_top, right: max_w - body_left, bottom: body_top };
-        let frame = Frame { row, slot: row, body, progress: t.clamp(0.0, 1.0), peeking: self.peeking, scale: s };
+        let frame = Frame { row, slot: row, body, expanded: self.expanded, peeking: self.peeking, scale: s };
 
         let Self { renderer, pill_brush, components, hwnd, origin, .. } = self;
         renderer.draw(|target| unsafe {
@@ -156,11 +148,8 @@ impl App {
         renderer.present(*hwnd, *origin)
     }
 
-    /// Redraws now, unless an animation runs (its next frame covers it).
     fn redraw(&mut self) {
-        if !self.animating {
-            let _ = self.draw();
-        }
+        let _ = self.draw();
     }
 
     /// Resizes the surface for the current body heights, then redraws.
@@ -192,7 +181,7 @@ impl App {
         unsafe {
             SetTimer(Some(self.hwnd), PEEK_TIMER_ID, duration.as_millis() as u32, None);
         }
-        self.set_target(1.0);
+        self.set_expanded(true);
     }
 
     fn end_peek_timer(&mut self) {
@@ -201,7 +190,7 @@ impl App {
             let _ = KillTimer(Some(self.hwnd), PEEK_TIMER_ID);
         }
         if !self.tracking_mouse {
-            self.set_target(0.0);
+            self.set_expanded(false);
         }
     }
 
@@ -216,34 +205,17 @@ impl App {
         let _ = self.draw();
     }
 
-    fn set_target(&mut self, target: f32) {
-        self.spring.target = target;
-        if !self.animating {
-            self.animating = true;
-            self.last_tick = Instant::now();
-            unsafe {
-                SetTimer(Some(self.hwnd), TIMER_ID, FRAME_MS, None);
-            }
+    /// Switches the shape in a single frame (001: no animation). A notification
+    /// shown while expanded ends with the collapse.
+    fn set_expanded(&mut self, expanded: bool) {
+        if expanded == self.expanded {
+            return;
         }
-    }
-
-    fn tick(&mut self) {
-        let now = Instant::now();
-        // Clamp dt to keep the simulation stable after the thread was blocked.
-        let dt = (now - self.last_tick).as_secs_f32().min(1.0 / 30.0);
-        self.last_tick = now;
-        let moving = self.spring.step(dt);
+        self.expanded = expanded;
+        if !expanded {
+            self.peeking = false;
+        }
         let _ = self.draw();
-        if !moving {
-            self.animating = false;
-            if self.spring.target == 0.0 && self.peeking {
-                self.peeking = false;
-                let _ = self.draw();
-            }
-            unsafe {
-                let _ = KillTimer(Some(self.hwnd), TIMER_ID);
-            }
-        }
     }
 }
 
@@ -304,7 +276,9 @@ fn point(lparam: LPARAM) -> Point {
     Point { x: (lparam.0 & 0xFFFF) as i16 as f32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as f32 }
 }
 
-pub fn run() -> Result<()> {
+/// `measure_toggle`: expand and collapse every 700 ms, for
+/// `scripts/measure.ps1`, which then needs no control of the mouse.
+pub fn run(measure_toggle: bool) -> Result<()> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         let class_name = w!("NotchIsland");
@@ -347,9 +321,7 @@ pub fn run() -> Result<()> {
             pill_brush,
             components: Components::new(saved.options),
             tray: None,
-            spring: Spring::new(0.0),
-            last_tick: Instant::now(),
-            animating: false,
+            expanded: false,
             tracking_mouse: false,
             peeking: false,
             peek_timer: false,
@@ -371,6 +343,9 @@ pub fn run() -> Result<()> {
         TASKBAR_CREATED.set(tray::taskbar_created_message());
 
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if measure_toggle {
+            SetTimer(Some(hwnd), MEASURE_TIMER_ID, MEASURE_HALF_CYCLE_MS, None);
+        }
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -399,7 +374,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     if unsafe { TrackMouseEvent(&mut tme) }.is_ok() {
                         app.tracking_mouse = true;
                     }
-                    app.set_target(1.0);
+                    app.set_expanded(true);
                 }
                 let response = app.components.on_hover(Some(point(lparam)));
                 app.apply(response);
@@ -413,7 +388,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 app.apply(response);
                 // A running notification keeps the island expanded until its end.
                 if !app.peek_timer {
-                    app.set_target(0.0);
+                    app.set_expanded(false);
                 }
             });
             LRESULT(0)
@@ -439,8 +414,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TIMER => {
             let id = wparam.0;
             with_app(|app| {
-                if id == TIMER_ID {
-                    app.tick();
+                if id == MEASURE_TIMER_ID {
+                    let expanded = !app.expanded;
+                    app.set_expanded(expanded);
                 } else if id == PEEK_TIMER_ID {
                     app.end_peek_timer();
                 } else if let Some(response) = app.components.on_timer(id) {

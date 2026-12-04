@@ -56,7 +56,6 @@ cargo run
 
 ## Architecture
 
-- `src/island.rs`: Win32 window, message loop, hover, animation.
+- `src/island.rs`: Win32 window, message loop, hover, single-frame shape switch.
 - `src/render.rs`: software Direct2D rendering into a DIB, `UpdateLayeredWindow`.
-- `src/anim.rs`: damped spring.
 - Details and the reasons for each choice live in the specs' `design.md` files.

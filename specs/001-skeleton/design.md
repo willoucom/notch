@@ -6,15 +6,14 @@
 |---|---|
 | `src/main.rs` | Entry point; `windows` subsystem in release (no console). |
 | `build.rs` + `app.manifest` | Per-Monitor V2 DPI awareness through the embedded manifest (spec 002). |
-| `src/island.rs` | Win32 class and window, message loop, hover, animation timer, DPI placement. |
+| `src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |
 | `src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
-| `src/anim.rs` | Damped spring (`Spring`) driving the collapsed → expanded progress (0 → 1). |
 
 ## Window
 
 - Styles: `WS_POPUP` + `WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` (AC5, AC7).
 - `WM_MOUSEACTIVATE` returns `MA_NOACTIVATE` (AC5).
-- The window has a fixed size: the expanded shape plus a 24 DIP margin to absorb the bounce. Only the content is redrawn; the window is never resized during an animation.
+- The window has a fixed size: the largest expanded shape. Only the content is redrawn; the window is never resized when the shape switches.
 - Per-pixel alpha layered window: Windows ignores zero-alpha pixels when hit-testing, which gives click-through outside the shape with no code (AC6).
 - `WM_MOUSELEAVE` comes from the `Win32_UI_Controls` feature. Without the import, the name would be a catch-all binding in the `match` and swallow every following message.
 
@@ -24,12 +23,12 @@
 - The shape is a rounded rectangle whose top extends `radius` above the surface: only the bottom corners stay visible.
 - Presentation: `UpdateLayeredWindow` with `ULW_ALPHA`, which also sets the position.
 
-## Animation
+## Hover
 
 - Right click: opens the Settings / Quit menu (spec 002).
-- Hover: `WM_MOUSEMOVE` arms `TrackMouseEvent(TME_LEAVE)` and targets 1; `WM_MOUSELEAVE` targets 0.
-- Spring: stiffness 320, damping 26 (slightly underdamped), semi-implicit Euler integration, `dt` clamped to 1/30 s. Changing the target keeps the velocity, hence a jump-free restart (AC4).
-- A 16 ms timer is created when an animation starts and destroyed as soon as the spring is at rest (P2).
+- Hover: `WM_MOUSEMOVE` arms `TrackMouseEvent(TME_LEAVE)` and expands; `WM_MOUSELEAVE` collapses. Each switch draws a single frame: no animation, no frame timer (AC2, AC3, AC4).
+- The spring animation was removed on 2026-12-04: a software Direct2D frame costs 1.5 to 2.5 ms of CPU whatever its size and content (mostly `EndDraw`), so its 15 frames per transition went over the P2 budget (`specs/005-outlook365_calendar/tasks.md`).
+- `notch.exe --measure-toggle` switches the shape every 700 ms by itself, for `scripts/measure.ps1` (AC10), which therefore never moves the mouse.
 
 ## DPI and displays
 
@@ -44,5 +43,5 @@
 ## Budget impact
 
 - At rest: no timer, no rendering, thread blocked in `GetMessageW`.
-- Animation: about 60 software renders of a small surface per second, for about 0.5 s.
+- Shape switch: one software render per hover in or out.
 - Single dependency: `windows` (only the enabled features are linked).

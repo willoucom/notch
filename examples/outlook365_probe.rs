@@ -1,16 +1,23 @@
-//! Checks the Outlook 365 component's access end to end (spec 004, task T1):
-//! WAM sign-in, then the Graph Inbox request, with the `CLIENT_ID` of
-//! `auth.rs`. Needs no configuration. Never prints the token.
+//! Checks the Outlook 365 components' access end to end (specs 004 and 005):
+//! WAM sign-in, then the Graph Inbox and calendar requests, with the
+//! `CLIENT_ID` of `src/microsoft365/auth.rs`. Needs no configuration. Prints
+//! neither the token nor any message or event content.
 //!
 //!     cargo run --example outlook365_probe
 
-#[path = "../src/components/outlook365/auth.rs"]
-mod auth;
-// The probe does not use every field.
-#[allow(dead_code)]
-#[path = "../src/components/outlook365/graph.rs"]
-mod graph;
+// The probe does not use every item of the modules it borrows.
+#![allow(dead_code)]
 
+#[path = "../src/microsoft365/mod.rs"]
+mod microsoft365;
+#[path = "../src/components/outlook365_calendar/events.rs"]
+mod events;
+#[path = "../src/components/outlook365/inbox.rs"]
+mod inbox;
+
+use microsoft365::auth::{Auth, TokenError};
+use microsoft365::graph::{Client, GraphError};
+use microsoft365::time;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -23,12 +30,44 @@ fn main() {
 
 fn run() -> Result<(), String> {
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|e| format!("RoInitialize: {e}"))?;
-    let mut auth = auth::Auth::new().map_err(|e| format!("account provider: {e}"))?;
+    let client = Client::new().map_err(|e| format!("WinHTTP: {e}"))?;
 
+    println!("== Mail (Mail.Read)");
+    let mail_token = token("https://graph.microsoft.com/Mail.Read")?;
+    let inbox = inbox::fetch(&client, &mail_token).map_err(graph)?;
+    println!("   Inbox: {} unread, {} latest", inbox.unread, inbox.latest.len());
+    for message in &inbox.latest {
+        println!("   - link host: {}", host(&message.web_link));
+    }
+
+    println!("== Calendar (Calendars.Read)");
+    let calendar_token = token("https://graph.microsoft.com/Calendars.Read")?;
+    let events = events::fetch(&client, &calendar_token).map_err(graph)?;
+    println!("   {} events kept in the next 7 days", events.len());
+    for event in &events {
+        let start = time::local(&time::system(event.start));
+        let minutes = (event.end - event.start) / time::MINUTE;
+        println!(
+            "   - {:02}/{:02} {:02}:{:02}, {minutes} min, location: {}, link host: {}",
+            start.wDay,
+            start.wMonth,
+            start.wHour,
+            start.wMinute,
+            if event.location.is_empty() { "no" } else { "yes" },
+            host(&event.web_link)
+        );
+    }
+    println!("All checks passed.");
+    Ok(())
+}
+
+/// Silent sign-in, then the Windows dialog if needed, then silent again.
+fn token(scope: &'static str) -> Result<String, String> {
+    let mut auth = Auth::new(scope).map_err(|e| format!("account provider: {e}"))?;
     println!("1. Silent sign-in...");
     let token = match auth.silent() {
         Ok(token) => token,
-        Err(auth::TokenError::NeedsSignIn) => {
+        Err(TokenError::NeedsSignIn) => {
             println!("   sign-in required: opening the Windows dialog...");
             let owner = unsafe { GetForegroundWindow() };
             auth.interactive(owner).map_err(|e| format!("interactive sign-in: {e}"))?
@@ -36,23 +75,16 @@ fn run() -> Result<(), String> {
         Err(e) => return Err(format!("silent sign-in: {e}")),
     };
     println!("   OK (token of {} characters)", token.len());
-
-    println!("2. Graph Inbox request...");
-    let client = graph::Client::new().map_err(|e| format!("WinHTTP: {e}"))?;
-    let inbox = client.inbox(&token).map_err(|e| format!("Graph: {e}"))?;
-    println!("   OK: {} unread", inbox.unread);
-    for message in &inbox.latest {
-        let t = message.received;
-        let host = message.web_link.split('/').nth(2).unwrap_or("?");
-        println!(
-            "   - {:04}-{:02}-{:02} {:02}:{:02} UTC | {} | {} | link host: {host}",
-            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, message.sender, message.subject
-        );
-    }
-
-    println!("3. Silent sign-in again...");
+    println!("2. Silent sign-in again...");
     auth.silent().map_err(|e| format!("second silent sign-in: {e}"))?;
     println!("   OK");
-    println!("All checks passed.");
-    Ok(())
+    Ok(token)
+}
+
+fn graph(error: GraphError) -> String {
+    format!("Graph: {error}")
+}
+
+fn host(link: &str) -> &str {
+    link.split('/').nth(2).unwrap_or("?")
 }
