@@ -11,7 +11,7 @@
 2026-12-04, release build, `scripts/measure.ps1 -NoAnimation`, clock enabled:
 
 | Measure | Value | Budget | Result |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | CPU at rest | 0 % | <= 0 % | OK |
 | Private memory at rest | 5.78 MB | < 10 MB | OK |
 | Working set at rest | 20.63 MB | < 20 MB | **OVER** (AC7) |
@@ -22,7 +22,7 @@
 - On 2026-12-04, P2 replaced the working set budget (20 MB, which counts shared DLL and font pages) with a private working set budget (< 8 MB). New measurement, clock enabled:
 
 | Measure | Value | Budget | Result |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | CPU at rest | 0 % | <= 0 % | OK |
 | Private memory at rest | 5.64 MB | < 10 MB | OK |
 | Private working set at rest | 3.76 MB | < 8 MB | OK (AC7) |

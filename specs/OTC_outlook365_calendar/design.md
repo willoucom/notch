@@ -20,7 +20,7 @@ T8 met the budgets with little margin (9.55 MB of private memory for < 10 MB, 1.
 ## Modules
 
 | File | Role |
-|---|---|
+| --- | --- |
 | `src/microsoft365/mod.rs` | Shared Microsoft 365 access (D1); checked `open_link`. Self-contained (no `crate::components` import) so that the probe compiles it. |
 | `src/microsoft365/time.rs` | UTC `FILETIME` ticks, ISO 8601 dates for Graph, local time conversion. |
 | `src/microsoft365/auth.rs` | Moved from `outlook365/auth.rs`; `Auth::new(scope)`. |

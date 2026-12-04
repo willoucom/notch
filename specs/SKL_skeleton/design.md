@@ -3,7 +3,7 @@
 ## Modules
 
 | File | Role |
-|---|---|
+| --- | --- |
 | `src/main.rs` | Entry point; `windows` subsystem in release (no console). |
 | `build.rs` + `app.manifest` | Per-Monitor V2 DPI awareness through the embedded manifest (spec CMP). |
 | `src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |

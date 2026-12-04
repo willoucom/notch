@@ -57,7 +57,7 @@ cargo run --release
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
-|---|---|---|
+| --- | --- | --- |
 | `error: linker 'link.exe' not found` | Build Tools missing or without the C++ workload | Section 2, then check with `vswhere` |
 | `cargo` not found right after installing | `PATH` not reloaded | Reopen the terminal |
 | `winget install` of the Build Tools does nothing | Existing installation | `setup.exe modify` (section 2) |
