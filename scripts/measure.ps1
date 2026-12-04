@@ -1,0 +1,101 @@
+<#
+.SYNOPSIS
+    Measures the island's CPU and memory and checks them against the budgets of specs/principles.md (P2).
+
+.DESCRIPTION
+    Starts the binary, lets the application settle, measures at rest, then
+    (unless -NoAnimation) moves the cursor in and out of the island to measure
+    the cost of animations. The cursor is put back and the application closed at the end.
+    Do not touch the mouse during the animation measurement.
+
+.EXAMPLE
+    cargo build --release; ./scripts/measure.ps1
+#>
+param(
+    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\notch.exe'),
+    [int]$IdleSeconds = 10,
+    [int]$AnimationSeconds = 10,
+    [switch]$NoAnimation
+)
+
+$ErrorActionPreference = 'Stop'
+
+# Budgets (specs/principles.md, P2)
+$BudgetIdleCpu = 0.0          # % of one core
+$BudgetAnimationCpu = 2.0     # % of one core
+$BudgetPrivateMB = 10
+$BudgetWorkingSetMB = 20
+
+Add-Type -Namespace Measure -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+'@
+[void][Measure.Native]::SetProcessDPIAware()
+
+function Measure-Cpu([System.Diagnostics.Process]$Process, [int]$Seconds, [scriptblock]$During) {
+    $Process.Refresh()
+    $cpuStart = $Process.TotalProcessorTime
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    if ($During) { & $During $Seconds } else { Start-Sleep -Seconds $Seconds }
+    $Process.Refresh()
+    $cpu = ($Process.TotalProcessorTime - $cpuStart).TotalMilliseconds
+    return [math]::Round(100 * $cpu / $clock.Elapsed.TotalMilliseconds, 2)
+}
+
+function New-Result([string]$Name, [double]$Value, [double]$Budget, [string]$Unit, [switch]$Inclusive) {
+    $ok = if ($Inclusive) { $Value -le $Budget } else { $Value -lt $Budget }
+    [pscustomobject]@{
+        Measure = $Name
+        Value   = "$Value $Unit"
+        Budget  = "$(if ($Inclusive) { '<=' } else { '<' }) $Budget $Unit"
+        Result  = if ($ok) { 'OK' } else { 'OVER' }
+    }
+}
+
+if (-not (Test-Path $Exe)) { throw "Binary not found: $Exe (run 'cargo build --release')" }
+
+$process = Start-Process -FilePath $Exe -PassThru
+try {
+    Start-Sleep -Seconds 3
+
+    $idleCpu = Measure-Cpu $process $IdleSeconds
+    $process.Refresh()
+    $privateMB = [math]::Round($process.PrivateMemorySize64 / 1MB, 2)
+    $workingSetMB = [math]::Round($process.WorkingSet64 / 1MB, 2)
+
+    $results = @(
+        New-Result 'CPU at rest' $idleCpu $BudgetIdleCpu '%' -Inclusive
+        New-Result 'Private memory at rest' $privateMB $BudgetPrivateMB 'MB'
+        New-Result 'Working set at rest' $workingSetMB $BudgetWorkingSetMB 'MB'
+    )
+
+    if (-not $NoAnimation) {
+        $origin = New-Object Measure.Native+POINT
+        [void][Measure.Native]::GetCursorPos([ref]$origin)
+        $centerX = [int]([Measure.Native]::GetSystemMetrics(0) / 2)  # SM_CXSCREEN, primary monitor at (0,0)
+        try {
+            $animationCpu = Measure-Cpu $process $AnimationSeconds {
+                param($s)
+                $end = (Get-Date).AddSeconds($s)
+                $inside = $false
+                while ((Get-Date) -lt $end) {
+                    $inside = -not $inside
+                    if ($inside) { [void][Measure.Native]::SetCursorPos($centerX, 10) }
+                    else { [void][Measure.Native]::SetCursorPos($centerX, 400) }
+                    Start-Sleep -Milliseconds 700
+                }
+            }
+        } finally {
+            [void][Measure.Native]::SetCursorPos($origin.X, $origin.Y)
+        }
+        $results += New-Result 'CPU during animations' $animationCpu $BudgetAnimationCpu '%'
+    }
+
+    $results | Format-Table -AutoSize
+    if ($results.Result -contains 'OVER') { exit 1 }
+} finally {
+    if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+}
