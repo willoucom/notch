@@ -1,6 +1,7 @@
 //! Settings panel (spec CMP): one checkbox per component, with one indented
 //! checkbox per option below it, enabled only while the component is checked
-//! (spec OTK). Created on demand, destroyed on close; nothing of it remains once closed.
+//! (spec OTK). Below them, after an empty row, the "Start at sign-in" checkbox
+//! (spec AST). Created on demand, destroyed on close; nothing of it remains once closed.
 
 use std::cell::RefCell;
 
@@ -17,6 +18,8 @@ use crate::components::REGISTRY;
 
 const CLASS_NAME: PCWSTR = w!("NotchSettings");
 const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0);
+/// Below `CHECKBOX_ID_BASE`, so the component and option ranges never match it.
+const AUTOSTART_ID: usize = 900;
 const CHECKBOX_ID_BASE: usize = 1000;
 /// Option checkbox ids: `OPTION_ID_BASE + component * OPTION_STRIDE + option`.
 const OPTION_ID_BASE: usize = 2000;
@@ -35,6 +38,8 @@ struct Panel {
     boxes: Vec<(HWND, bool)>,
     /// Option checkboxes of each component.
     option_boxes: Vec<Vec<HWND>>,
+    /// "Start at sign-in" (spec AST), one empty row below the last box.
+    autostart: HWND,
 }
 
 thread_local! {
@@ -127,7 +132,19 @@ fn create(states: &[bool], options: &[Vec<bool>]) -> Result<()> {
             option_boxes.push(own);
         }
 
-        PANEL.with(|panel| *panel.borrow_mut() = Some(Panel { hwnd, font: HFONT::default(), boxes, option_boxes }));
+        // Read on every opening: the installer or Windows Settings may have changed it (AST AC5, AC6).
+        let autostart =
+            match add_checkbox(hwnd, instance.into(), "Start at sign-in", AUTOSTART_ID, crate::autostart::is_enabled()) {
+                Ok(autostart) => autostart,
+                Err(error) => {
+                    let _ = DestroyWindow(hwnd);
+                    return Err(error);
+                }
+            };
+
+        PANEL.with(|panel| {
+            *panel.borrow_mut() = Some(Panel { hwnd, font: HFONT::default(), boxes, option_boxes, autostart })
+        });
         layout(hwnd, GetDpiForWindow(hwnd));
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
@@ -185,12 +202,21 @@ fn layout(hwnd: HWND, dpi: u32) {
 
         // Swap the font, then work on copies: the calls below send messages.
         let Some((old_font, boxes)) = PANEL.with(|panel| {
-            panel.borrow_mut().as_mut().map(|p| (std::mem::replace(&mut p.font, font), p.boxes.clone()))
+            panel.borrow_mut().as_mut().map(|p| {
+                let mut boxes = p.boxes.clone();
+                // The empty row, then "Start at sign-in".
+                boxes.push((HWND::default(), false));
+                boxes.push((p.autostart, false));
+                (std::mem::replace(&mut p.font, font), boxes)
+            })
         }) else {
             return;
         };
 
         for (index, (checkbox, indented)) in boxes.iter().enumerate() {
+            if checkbox.is_invalid() {
+                continue;
+            }
             let indent = if *indented { INDENT } else { 0 };
             let _ = SetWindowPos(
                 *checkbox,
@@ -231,6 +257,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 // Esc, through IsDialogMessageW.
                 unsafe {
                     let _ = DestroyWindow(hwnd);
+                }
+            } else if code == BN_CLICKED && id == AUTOSTART_ID {
+                let checkbox = HWND(lparam.0 as *mut _);
+                let checked = is_checked(checkbox);
+                // On failure, show the real state again.
+                if crate::autostart::set_enabled(checked).is_err() {
+                    set_check(checkbox, crate::autostart::is_enabled());
                 }
             } else if code == BN_CLICKED && id >= OPTION_ID_BASE {
                 let checkbox = HWND(lparam.0 as *mut _);
