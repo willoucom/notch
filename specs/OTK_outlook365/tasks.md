@@ -17,7 +17,7 @@
 2026-12-04, `examples/outlook365_probe.rs`, Notch registered in the author's personal directory (multitenant), work account of another organization (the author's employer):
 
 | Step | Result |
-|---|---|
+| --- | --- |
 | Silent sign-in, first run | sign-in required → Windows dialog opened from an unpackaged process (MTA thread) |
 | Interactive sign-in and consent (for the account only) | OK, token obtained |
 | Graph `$batch` (counter + 5 latest unread) | OK, counter and 5 messages parsed; links on `outlook.office365.com` |
@@ -34,7 +34,7 @@ The design risk (WAM from an unpackaged Win32 process) is cleared.
 2026-12-04, release build, Outlook 365 and clock enabled, `scripts/measure.ps1 -IdleSeconds 120` (the script now applies the periodic-check budget from 120 s):
 
 | Measure | Value | Budget | Result |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | CPU at rest (120 s, periodic check) | 0 % | < 0.1 % | OK |
 | Private memory at rest | 8.16 MB | < 10 MB | OK |
 | Private working set at rest | 5.99 MB | < 8 MB | OK |
@@ -43,7 +43,7 @@ The design risk (WAM from an unpackaged Win32 process) is cleared.
 AC15, 8 s after launch:
 
 | Settings | TCP connections | Private memory | Threads |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Outlook 365 enabled | 2 | 8.39 MB | 13 |
 | Outlook 365 disabled (clock enabled) | 0 | 5.67 MB | 7 |
 | Every component disabled | 0 | 4.85 MB | 8 |

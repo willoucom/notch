@@ -29,7 +29,7 @@ Rules:
 
 ## Branches and pull requests
 
-Repository: https://github.com/willoucom/notch. `main` is protected on GitHub (ruleset): it only changes through pull requests, never by a direct or forced push.
+Repository: <https://github.com/willoucom/notch>. `main` is protected on GitHub (ruleset): it only changes through pull requests, never by a direct or forced push.
 
 - Never commit to `main` directly. Every change starts on its own branch from an up-to-date `main`; the branch name is free.
 - The spec, its design and its implementation live on the same branch, in one pull request.

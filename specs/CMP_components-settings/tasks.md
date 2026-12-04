@@ -15,7 +15,7 @@
 2026-12-04, release build (172 KB), driven by window messages (tray left click sent to the island, `BM_CLICK` on the checkbox, `WM_CLOSE` on the panel):
 
 | Check | Result |
-|---|---|
+| --- | --- |
 | Two settings requests → number of `NotchSettings` windows | 1 (AC5 OK) |
 | Uncheck "Clock" → `settings.ini` | `clock=0` (AC6, AC8 write OK) |
 | Check "Clock" again → `settings.ini` | `clock=1` (AC7, AC8 write OK) |
@@ -25,7 +25,7 @@
 Memory at rest (private / working set / private working set):
 
 | Configuration | Private | Working set | Private WS |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Skeleton SKL (no tray, no component) | 3.91 MB | 15.17 MB | — |
 | CMP with no component in the registry | 4.89 MB | 18.16 MB | 3.49 MB |
 | CMP, clock disabled, cold start | 4.93 MB | 18.44 MB | 3.59 MB |

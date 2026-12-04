@@ -14,7 +14,7 @@
 2026-12-04, release build (127 KB), `scripts/measure.ps1 -NoAnimation`:
 
 | Measure | Value | Budget | Result |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | CPU at rest | 0 % | <= 0 % | OK (AC9) |
 | Private memory at rest | 3.85 MB | < 10 MB | OK (AC9) |
 | Working set at rest | 15.87 MB | < 20 MB | OK (AC9) |
@@ -22,7 +22,7 @@
 2026-12-04, release build, `scripts/measure.ps1` (cursor moved in and out of the island every 700 ms for 10 s):
 
 | Measure | Value | Budget | Result |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | CPU at rest | 0 % | <= 0 % | OK (AC9) |
 | Private memory at rest | 3.91 MB | < 10 MB | OK (AC9) |
 | Working set at rest | 15.17 MB | < 20 MB | OK (AC9) |

@@ -13,7 +13,7 @@ Permanent rules. Every spec, every design and every code change complies with th
 Budgets checked by `scripts/measure.ps1` on a release build:
 
 | Measure | Budget |
-|---|---|
+| --- | --- |
 | CPU at rest (average over 10 s) | 0.0 % |
 | CPU while expanding and collapsing every 700 ms (average) | < 2 % of one core |
 | Private memory at rest | < 10 MB |

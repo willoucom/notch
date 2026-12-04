@@ -16,7 +16,7 @@
 2026-12-04, `examples/outlook365_probe.rs`, same work account as OTK:
 
 | Step | Result |
-|---|---|
+| --- | --- |
 | Mail: silent sign-in (shared code, `Mail.Read`) | OK, no dialog |
 | Mail: Graph `$batch` | OK, counter and messages parsed |
 | Calendar: silent sign-in (`Calendars.Read`), first run | sign-in required → Windows consent dialog |
@@ -32,7 +32,7 @@
 2026-12-04, release build, clock, Outlook 365 and Outlook 365 calendar enabled, `scripts/measure.ps1 -IdleSeconds 120`:
 
 | Measure | Value | Budget | Result |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | CPU at rest (120 s, periodic checks) | 0.03 % | < 0.1 % | OK |
 | Private memory at rest | 9.55 MB | < 10 MB | OK |
 | Private working set at rest | 7.11 MB | < 8 MB | OK |
@@ -41,7 +41,7 @@
 AC15, 8 s after launch:
 
 | Settings | TCP connections | Private memory | Threads |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Mail and calendar | 4 | 9.90 MB | 15 |
 | Mail only | 2 | 8.32 MB | 13 |
 | Calendar only | 2 | 8.29 MB | 13 |
@@ -54,7 +54,7 @@ The calendar adds about 1.6 MB of private memory on top of the mail component, m
 2026-12-04, release build, private memory 10 s after launch:
 
 | Settings | Before | After D5 + D6 | Threads after | TCP connections after |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Mail only | 7.84 MB | 7.86 MB | 13 | 2 |
 | Mail and calendar | 9.38 MB | 8.45 MB | 13 | 2 |
 | Clock, mail and calendar | 9.90 MB | 8.67 MB | 14 | 2 |

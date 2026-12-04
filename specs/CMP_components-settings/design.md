@@ -3,7 +3,7 @@
 ## Modules
 
 | File | Role |
-|---|---|
+| --- | --- |
 | `src/components/mod.rs` | `Component` trait, static registry of descriptors, `Components` manager (slots, enable / disable, event dispatch, drawing). |
 | `src/settings/store.rs` | Loads and saves the enabled state of each component. |
 | `src/settings/window.rs` | Settings panel window, created on demand and destroyed on close. |

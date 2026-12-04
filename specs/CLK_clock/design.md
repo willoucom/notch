@@ -3,7 +3,7 @@
 ## Modules
 
 | File | Role |
-|---|---|
+| --- | --- |
 | `src/components/clock.rs` | `Clock` component: text rendering and minute timer. |
 | `src/components/mod.rs` | Adds the `clock` / "Clock" descriptor to the registry. |
 
