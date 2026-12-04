@@ -1,6 +1,6 @@
-//! Settings panel (spec 002): one checkbox per component, with one indented
+//! Settings panel (spec CMP): one checkbox per component, with one indented
 //! checkbox per option below it, enabled only while the component is checked
-//! (spec 004). Created on demand, destroyed on close; nothing of it remains once closed.
+//! (spec OTK). Created on demand, destroyed on close; nothing of it remains once closed.
 
 use std::cell::RefCell;
 

@@ -96,7 +96,7 @@ impl Formats {
 
 /// A component's own text resources, at the island scale.
 pub struct Text {
-    /// Shared with the other enabled components (spec 005, D5).
+    /// Shared with the other enabled components (spec OTC, D5).
     factory: Rc<IDWriteFactory>,
     icon_family: &'static str,
     scale: f32,

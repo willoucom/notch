@@ -1,4 +1,4 @@
-//! Worker thread shared by the Outlook 365 components (specs 004, 005, D6):
+//! Worker thread shared by the Outlook 365 components (specs OTK, OTC, D6):
 //! token, HTTP and JSON off the UI thread, with one WinHTTP session and one
 //! network handler. Each component registers a job with its own scope,
 //! token, period and updates. The thread starts with the first job and stops

@@ -1,8 +1,8 @@
-# 004 — Outlook 365 component
+# OTK — Outlook 365 component
 
 Status: **delivered** (revised 2026-12-04: zero user setup)
 
-Depends on: 002 (components and settings panel), 003 (clock)
+Depends on: CMP (components and settings panel), CLK (clock)
 
 ## Goal
 
@@ -56,7 +56,7 @@ Show the unread mail of the user's Microsoft 365 work mailbox in the island: an 
 
 ### Disabled
 
-- A disabled Outlook 365 component makes no network request, holds no token and no message data, and runs no timer (002 AC10).
+- A disabled Outlook 365 component makes no network request, holds no token and no message data, and runs no timer (CMP AC10).
 
 ## Acceptance criteria
 
@@ -76,7 +76,7 @@ Show the unread mail of the user's Microsoft 365 work mailbox in the island: an 
 - **AC12** — Given the network is cut, then the last counter and list stay shown with a dimmed icon; when the network comes back, then they are up to date within 60 seconds, without waiting for the next periodic check.
 - **AC13** — Given the computer resumes from sleep, then the counter is up to date within 10 seconds of the network being available.
 - **AC14** — Given the component is enabled and the island at rest, then `scripts/measure.ps1` meets every P2 budget.
-- **AC15** — Given the component is disabled, then no network connection is opened by Notch and 002 AC10 holds.
+- **AC15** — Given the component is disabled, then no network connection is opened by Notch and CMP AC10 holds.
 
 ## Impact on principles
 
@@ -85,5 +85,5 @@ Show the unread mail of the user's Microsoft 365 work mailbox in the island: an 
 
 ## Impact on existing specs
 
-- **001**: the expanded island no longer has a fixed 420 × 110 DIP size; its height follows its content (here, the mail list).
-- **002**: the settings panel shows options under a component ("Notify on new mail" under Outlook 365), enabled only when the component is enabled; option states persist like component states.
+- **SKL**: the expanded island no longer has a fixed 420 × 110 DIP size; its height follows its content (here, the mail list).
+- **CMP**: the settings panel shows options under a component ("Notify on new mail" under Outlook 365), enabled only when the component is enabled; option states persist like component states.

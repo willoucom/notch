@@ -1,4 +1,4 @@
-# 002 — Components and settings panel: tasks
+# CMP — Components and settings panel: tasks
 
 - [x] T1 — `app.manifest` + `build.rs` (Common Controls v6, PerMonitorV2), remove the runtime DPI awareness call
 - [x] T2 — `Component` trait, registry and `Components` manager (AC6, AC7, AC10)
@@ -6,7 +6,7 @@
 - [x] T4 — Settings store in `%APPDATA%\Notch\settings.ini` (AC8, AC9)
 - [x] T5 — Tray icon drawn at runtime, `TaskbarCreated`, Settings / Quit menu from tray and island (AC1, AC2, AC3)
 - [x] T6 — Settings panel window, single instance, released on close (AC4, AC5, AC6, AC7, AC11)
-- [x] T7 — Update spec 001 (AC11 → 002 AC2 / AC3)
+- [x] T7 — Update spec SKL (AC11 → CMP AC2 / AC3)
 - [x] T8 — Check AC1 to AC9 by hand
 - [x] T9 — Measure AC10 and AC11, record the results below
 
@@ -26,10 +26,10 @@ Memory at rest (private / working set / private working set):
 
 | Configuration | Private | Working set | Private WS |
 |---|---|---|---|
-| Skeleton 001 (no tray, no component) | 3.91 MB | 15.17 MB | — |
-| 002 with no component in the registry | 4.89 MB | 18.16 MB | 3.49 MB |
-| 002, clock disabled, cold start | 4.93 MB | 18.44 MB | 3.59 MB |
-| 002, clock enabled | 5.63 MB | 20.25 MB | 3.76 MB |
+| Skeleton SKL (no tray, no component) | 3.91 MB | 15.17 MB | — |
+| CMP with no component in the registry | 4.89 MB | 18.16 MB | 3.49 MB |
+| CMP, clock disabled, cold start | 4.93 MB | 18.44 MB | 3.59 MB |
+| CMP, clock enabled | 5.63 MB | 20.25 MB | 3.76 MB |
 | Same, after 1 to 5 panel open/close cycles | 5.97 MB | 23.08 MB | 4.12 MB |
 
 - AC10 OK: clock disabled vs no component at all, 4.93 vs 4.89 MB private and 3.59 vs 3.49 MB private working set (noise).

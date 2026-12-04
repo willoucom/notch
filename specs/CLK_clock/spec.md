@@ -1,8 +1,8 @@
-# 003 — Clock component
+# CLK — Clock component
 
 Status: **delivered**
 
-Depends on: 002 (components and settings panel)
+Depends on: CMP (components and settings panel)
 
 ## Goal
 
@@ -26,4 +26,4 @@ Show the current time in the island, as the first component.
 - **AC5** — Given the clock is enabled, when the island expands or collapses, then the time stays centered and readable in both shapes.
 - **AC6** — Given a display at 100 %, 150 % then 200 % scale, then the text is sharp and keeps the same size in DIPs.
 - **AC7** — Given the clock is enabled and the island at rest, then `scripts/measure.ps1` meets every P2 budget.
-- **AC8** — Given the clock is disabled through the settings panel, then nothing is displayed in the island and 002 AC10 holds.
+- **AC8** — Given the clock is disabled through the settings panel, then nothing is displayed in the island and CMP AC10 holds.

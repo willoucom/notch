@@ -1,4 +1,4 @@
-//! Outlook 365 calendar component (spec 005): the 3 next events in the body,
+//! Outlook 365 calendar component (spec OTC): the 3 next events in the body,
 //! the next event on the left of the row when it is about to start or in
 //! progress.
 //!

@@ -1,4 +1,4 @@
-//! Checks the Outlook 365 components' access end to end (specs 004 and 005):
+//! Checks the Outlook 365 components' access end to end (specs OTK and OTC):
 //! WAM sign-in, then the Graph Inbox and calendar requests, with the
 //! `CLIENT_ID` of `src/microsoft365/auth.rs`. Needs no configuration. Prints
 //! neither the token nor any message or event content.

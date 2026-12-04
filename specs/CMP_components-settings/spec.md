@@ -1,4 +1,4 @@
-# 002 — Components and settings panel
+# CMP — Components and settings panel
 
 Status: **delivered**
 
@@ -10,12 +10,12 @@ The island's content is made of components that the user turns on or off. A turn
 
 ### Components
 
-- A component is a unit of content displayed in the island (e.g. the clock, spec 003).
+- A component is a unit of content displayed in the island (e.g. the clock, spec CLK).
 - Each component is either **enabled** (present) or **disabled** (absent).
 - A disabled component holds no state, no timer, no system subscription and takes no part in rendering, exactly as if it did not exist in the application.
 - Enabling or disabling a component takes effect immediately, without restarting the application.
 - The enabled / disabled state of each component persists across restarts.
-- On first launch, every component is enabled, except components that sign in to an online service (Outlook 365, spec 004): they start disabled, so that nothing signs in without the user's request. Outlook 365 calendar (spec 005) is one of them.
+- On first launch, every component is enabled, except components that sign in to an online service (Outlook 365, spec OTK): they start disabled, so that nothing signs in without the user's request. Outlook 365 calendar (spec OTC) is one of them.
 
 ### Access menu
 
@@ -27,7 +27,7 @@ The island's content is made of components that the user turns on or off. A turn
 ### Settings panel
 
 - A small window titled "Notch settings", listing every component with a checkbox (checked = enabled) and its name.
-- A component's options (spec 004) are listed under it as indented checkboxes, enabled only while the component is checked. Option states persist across restarts like component states, including while the component is disabled.
+- A component's options (spec OTK) are listed under it as indented checkboxes, enabled only while the component is checked. Option states persist across restarts like component states, including while the component is disabled.
 - Checking or unchecking a box enables or disables the component immediately.
 - Opening the panel while it is already open brings the existing window to the front.
 - Once closed, the panel releases all its resources.
@@ -48,7 +48,7 @@ The island's content is made of components that the user turns on or off. A turn
 
 ## Impact on existing specs
 
-- Amended by **004** (approved 2026-12-04): component options, and components that sign in start disabled (AC9).
-- Amended by **005** (approved 2026-12-04): Outlook 365 calendar also starts disabled (AC9).
+- Amended by **OTK** (approved 2026-12-04): component options, and components that sign in start disabled (AC9).
+- Amended by **OTC** (approved 2026-12-04): Outlook 365 calendar also starts disabled (AC9).
 
-- Replaces **001 AC11** (right-click on the island quits): right-clicking the island now opens the menu (AC2), and quitting goes through the menu (AC3). Spec 001 is updated accordingly at implementation time.
+- Replaces **SKL AC11** (right-click on the island quits): right-clicking the island now opens the menu (AC2), and quitting goes through the menu (AC3). Spec SKL is updated accordingly at implementation time.

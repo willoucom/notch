@@ -1,4 +1,4 @@
-//! Clock component (spec 003): local time as `HH:MM`, 24-hour format.
+//! Clock component (spec CLK): local time as `HH:MM`, 24-hour format.
 
 use std::rc::Rc;
 
@@ -26,7 +26,7 @@ const TOLERANCE_MS: u32 = 100;
 struct Clock {
     hwnd: HWND,
     timer_id: usize,
-    /// Shared with the other enabled components (spec 005, D5).
+    /// Shared with the other enabled components (spec OTC, D5).
     factory: Rc<IDWriteFactory>,
     format: IDWriteTextFormat,
     brush: Option<ID2D1SolidColorBrush>,

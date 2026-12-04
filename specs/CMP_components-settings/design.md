@@ -1,4 +1,4 @@
-# 002 — Components and settings panel: design
+# CMP — Components and settings panel: design
 
 ## Modules
 
@@ -65,7 +65,7 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 - The icon is drawn at startup by the software Direct2D renderer: a white pill on a transparent background at the small-icon size for the current DPI (`GetSystemMetricsForDpi(SM_CXSMICON)`), turned into an `HICON` with `CreateIconIndirect`. No icon file and no resource compiler.
 - The registered message `TaskbarCreated` re-adds the icon when Explorer restarts.
 - `NIM_DELETE` on exit removes the icon (AC3).
-- Menu: `CreatePopupMenu` with "Settings…" and "Quit", shown with `TrackPopupMenuEx(TPM_RETURNCMD)` at the cursor, from the tray icon and from a right click on the island (AC2). `SetForegroundWindow` on the island window before showing it, so the menu closes when clicking elsewhere; checked at implementation that this does not break 001 AC5 (the island keeps not taking focus on a normal click).
+- Menu: `CreatePopupMenu` with "Settings…" and "Quit", shown with `TrackPopupMenuEx(TPM_RETURNCMD)` at the cursor, from the tray icon and from a right click on the island (AC2). `SetForegroundWindow` on the island window before showing it, so the menu closes when clicking elsewhere; checked at implementation that this does not break SKL AC5 (the island keeps not taking focus on a normal click).
 - "Quit" → `DestroyWindow` on the island → `WM_DESTROY` removes the icon and posts the quit message.
 
 ## Settings panel
@@ -83,13 +83,13 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 - `build.rs` embeds it with linker arguments (`/MANIFEST:EMBED`, `/MANIFESTINPUT:app.manifest`): no build dependency.
 - The `SetProcessDpiAwarenessContext` call in `island.rs` becomes redundant and is removed.
 
-## Updates to spec 001
+## Updates to spec SKL
 
-- `spec.md`: AC11 now points to 002 AC2 / AC3.
+- `spec.md`: AC11 now points to CMP AC2 / AC3.
 - `design.md`: right click opens the menu instead of quitting.
 
 ## Budget impact
 
 - At rest, all components disabled, panel closed: no timer, no thread, no polling; nothing beyond the tray icon and menu infrastructure, which a build without components also has (AC10).
 - Panel open: a few child windows and one font; released on close. The first opening loads Common Controls once; it stays loaded, so later openings cost nothing more (AC11).
-- No new crate. Extra `windows` features: `Win32_UI_Shell`, `Win32_UI_Controls` (which also exports `WM_MOUSELEAVE`: the local constant of 001 is removed).
+- No new crate. Extra `windows` features: `Win32_UI_Shell`, `Win32_UI_Controls` (which also exports `WM_MOUSELEAVE`: the local constant of SKL is removed).

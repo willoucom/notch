@@ -1,4 +1,4 @@
-# 003 — Clock component: design
+# CLK — Clock component: design
 
 ## Modules
 
@@ -26,5 +26,5 @@
 ## Budget impact
 
 - Enabled: one wake-up per minute (plus system time events), one text render of a small surface, the isolated DirectWrite factory and one font face (expected below 2 MB of private memory). At-rest CPU stays at 0.0 % in a 10 s average (AC7).
-- Disabled: nothing; `dwrite.dll` stays mapped once it has been loaded (shared image, not private memory). 002 AC10 is measured from a cold start with the clock disabled, where the DLL is never loaded (AC8).
+- Disabled: nothing; `dwrite.dll` stays mapped once it has been loaded (shared image, not private memory). CMP AC10 is measured from a cold start with the clock disabled, where the DLL is never loaded (AC8).
 - Extra `windows` features: `Win32_Graphics_DirectWrite`, `Win32_System_SystemInformation` (`GetLocalTime`).

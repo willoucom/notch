@@ -1,4 +1,4 @@
-//! Island components (spec 002, extended by spec 004).
+//! Island components (spec CMP, extended by spec OTK).
 //!
 //! A component is either enabled (`Some`, an instance exists) or disabled
 //! (`None`, nothing exists). Disabling drops the instance, and each component

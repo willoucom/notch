@@ -11,7 +11,7 @@ Everything in the repository is in English: code, comments, specs, docs, scripts
 No feature code without a spec approved by the user.
 
 1. Read `specs/principles.md`: these rules take precedence over everything else.
-2. For a new feature, create `specs/NNN-name/` by copying `specs/_template/` (NNN = next 3-digit number).
+2. For a new feature, create `specs/CODE_name/` by copying `specs/_template/`: `name` is the feature's full id (for a component, its id) and `CODE` a code of 3 uppercase letters (e.g. `OTC_outlook365_calendar`), absent from `specs/` on `origin/main`. When two branches chose the same code, the one merged second renames its code.
 3. Write `spec.md` (the *what*: observable behavior and acceptance criteria numbered AC1, AC2… in Given / When / Then form, no technical details), then **wait for approval**.
 4. Write `design.md` (the *how*: modules, system APIs, impact on the P2 budgets, justification of every new dependency), then **wait for approval**.
 5. Write `tasks.md`: ordered tasks, each linked to the ACs it covers.
@@ -23,7 +23,8 @@ Rules:
 - A behavior change along the way first updates `spec.md` (and `design.md` if needed), with approval, before the code.
 - A design that would break a principle says so explicitly and waits for a decision.
 - Bug fixes that do not change the expected behavior need no new spec, but cite the AC concerned.
-- Commit messages are prefixed with the spec id: `[001] …`.
+- Commit messages are prefixed with the spec code: `[OTC] …`.
+- Specs and code comments refer to a spec by its code: `spec OTK`, `OTK AC2`.
 - A component tied to a specific service is named after that service, not after the generic function (`outlook365`, not `mail`): the same id is used for the spec folder, the module, the settings keys and the docs.
 
 ## Branches and pull requests
@@ -32,7 +33,7 @@ Repository: https://github.com/willoucom/notch. `main` is protected on GitHub (r
 
 - Never commit to `main` directly. Every change starts on its own branch from an up-to-date `main`; the branch name is free.
 - The spec, its design and its implementation live on the same branch, in one pull request.
-- Pull request title: the commit prefix and a summary (`[005] Weather component`). The description lists the ACs covered and, for a feature, links the spec folder and the verification results of `tasks.md`.
+- Pull request title: the commit prefix and a summary (`[WTH] Weather component`). The description lists the ACs covered and, for a feature, links the spec folder and the verification results of `tasks.md`.
 
 ## Documentation
 

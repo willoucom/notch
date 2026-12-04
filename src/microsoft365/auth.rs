@@ -1,7 +1,7 @@
 //! Graph access token through the Windows account broker (WAM), for a
 //! Microsoft 365 work account known to Windows. Nothing is stored by Notch:
 //! WAM keeps the account and refresh state. Each component asks for its own
-//! scope (spec 005, D2).
+//! scope (spec OTC, D2).
 
 use std::fmt;
 

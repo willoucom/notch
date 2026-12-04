@@ -1,4 +1,4 @@
-//! Notification area icon and the Settings / Quit menu (spec 002).
+//! Notification area icon and the Settings / Quit menu (spec CMP).
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;

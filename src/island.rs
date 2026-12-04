@@ -1,7 +1,7 @@
 //! Island window: creation, message loop, hover, components, tray.
 //!
 //! At rest, the thread sleeps in `GetMessageW`: no timer, no rendering.
-//! The island switches shape in a single frame, without animation (001);
+//! The island switches shape in a single frame, without animation (SKL);
 //! a component's timer only exists while that component is enabled.
 
 use std::cell::{Cell, RefCell};
@@ -205,7 +205,7 @@ impl App {
         let _ = self.draw();
     }
 
-    /// Switches the shape in a single frame (001: no animation). A notification
+    /// Switches the shape in a single frame (SKL: no animation). A notification
     /// shown while expanded ends with the collapse.
     fn set_expanded(&mut self, expanded: bool) {
         if expanded == self.expanded {

@@ -8,9 +8,9 @@ repository = "https://github.com/willoucom/notch"
 
 [dependencies]
 # Already a dependency of `windows`, which does not re-export it: needed to
-# name `IAsyncOperation` (spec 004, WAM interop).
+# name `IAsyncOperation` (spec OTK, WAM interop).
 windows-future = "0.3"
-# Same: `Vector2`, the origin of `DrawTextLayout` (spec 004, message list).
+# Same: `Vector2`, the origin of `DrawTextLayout` (spec OTK, message list).
 windows-numerics = "0.3"
 
 [dependencies.windows]

@@ -1,4 +1,4 @@
-//! Outlook 365 component (spec 004): unread counter in the row, latest unread
+//! Outlook 365 component (spec OTK): unread counter in the row, latest unread
 //! messages in the body, island notification on new mail.
 //!
 //! The UI thread only draws and reacts; the worker thread signs in, requests

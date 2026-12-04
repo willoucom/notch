@@ -1,11 +1,11 @@
-# 001 — Skeleton: design
+# SKL — Skeleton: design
 
 ## Modules
 
 | File | Role |
 |---|---|
 | `src/main.rs` | Entry point; `windows` subsystem in release (no console). |
-| `build.rs` + `app.manifest` | Per-Monitor V2 DPI awareness through the embedded manifest (spec 002). |
+| `build.rs` + `app.manifest` | Per-Monitor V2 DPI awareness through the embedded manifest (spec CMP). |
 | `src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |
 | `src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
 
@@ -25,14 +25,14 @@
 
 ## Hover
 
-- Right click: opens the Settings / Quit menu (spec 002).
+- Right click: opens the Settings / Quit menu (spec CMP).
 - Hover: `WM_MOUSEMOVE` arms `TrackMouseEvent(TME_LEAVE)` and expands; `WM_MOUSELEAVE` collapses. Each switch draws a single frame: no animation, no frame timer (AC2, AC3, AC4).
-- The spring animation was removed on 2026-12-04: a software Direct2D frame costs 1.5 to 2.5 ms of CPU whatever its size and content (mostly `EndDraw`), so its 15 frames per transition went over the P2 budget (`specs/005-outlook365_calendar/tasks.md`).
+- The spring animation was removed on 2026-12-04: a software Direct2D frame costs 1.5 to 2.5 ms of CPU whatever its size and content (mostly `EndDraw`), so its 15 frames per transition went over the P2 budget (`specs/OTC_outlook365_calendar/tasks.md`).
 - `notch.exe --measure-toggle` switches the shape every 700 ms by itself, for `scripts/measure.ps1` (AC10), which therefore never moves the mouse.
 
 ## DPI and displays
 
-- Per-Monitor V2 DPI awareness, declared in `app.manifest` (spec 002).
+- Per-Monitor V2 DPI awareness, declared in `app.manifest` (spec CMP).
 - Scale = `GetDpiForWindow / 96`; placement on the primary monitor's `rcMonitor`.
 - `WM_DPICHANGED` and `WM_DISPLAYCHANGE` rerun placement and rendering (AC8).
 

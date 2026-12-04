@@ -1,8 +1,8 @@
-//! One DirectWrite factory shared by the enabled components (spec 005, D5).
+//! One DirectWrite factory shared by the enabled components (spec OTC, D5).
 //!
 //! Isolated, so that its font caches belong to Notch alone and are freed
 //! with it: created with the first component that draws text, released with
-//! the last one. With every component disabled, no factory exists (002 AC10).
+//! the last one. With every component disabled, no factory exists (CMP AC10).
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
