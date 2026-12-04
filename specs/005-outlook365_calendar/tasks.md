@@ -61,6 +61,8 @@ The calendar adds about 1.6 MB of private memory on top of the mail component, m
 
 `scripts/measure.ps1 -IdleSeconds 120`, clock, mail and calendar enabled: CPU at rest 0.01 %, private memory 8.23 MB, private working set 6.15 MB: OK.
 
+Manual check of the shared worker (AC2), 2026-12-04, release build, by the author: with both Outlook 365 components enabled, disabling then enabling one of them leaves the other updating, and the one enabled again comes back without a sign-in dialog.
+
 CPU during animations: **over budget**. `scripts/measure.ps1` now drives the animation with `notch.exe --measure-animation` (the island expands and collapses by itself every 700 ms, the mouse is not moved) and keeps the median of 3 runs of 10 s. With every component enabled (`-IdleSeconds 120`): 3.44 / 2.65 / 3.9 %, median **3.44 %** for a budget of < 2 %. Earlier runs with the clock alone gave 1.17 % and 2.21 % (0.59 % in 001).
 
 Diagnosis (temporary per-frame timing, removed afterwards): a frame costs about 2 ms, of which the components draw 0.2–0.3 ms. The rest is fixed: `EndDraw` of the software Direct2D target about 1 ms, `UpdateLayeredWindow` about 0.25 ms, whatever the drawn area. Drawing and presenting only the shape's bounds, then binding the render target to them, gave no gain (interleaved runs: 3.4–5.6 % in both cases). Without any component drawn, the animation still costs about 4 %: the cost comes from the animation itself, not from 005.
