@@ -70,6 +70,17 @@ Then, from the repository root:
 
 The script builds the release executable, then writes `dist\notch-setup-<version>.exe`, where `<version>` is the `version` of `Cargo.toml`. `-Version X.Y.Z` overrides it.
 
+## 5. Publishing a release
+
+Continuous integration (`.github/workflows/ci.yml`, spec REL) checks every pull request and every push to `main`. To publish version X.Y.Z, push a tag from an up-to-date `main`:
+
+```powershell
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
+The run builds with version X.Y.Z (taken from the tag, not from `Cargo.toml`) and publishes a GitHub Release with the installer, the executable and their SHA-256 checksums.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

@@ -4,7 +4,7 @@
 
 - `.github/workflows/ci.yml` (new): one workflow, two jobs.
 - `docs/installation.md`: a short "Publishing a release" section (push a `vX.Y.Z` tag).
-- Any clippy warning that the first run reveals is fixed in the same pull request (no behavior change, AGENTS.md bug-fix rule).
+- The clippy findings on the current code (collapsible `if`s, a complex type, a manual `div_ceil` and checked division) are fixed in the same pull request, without behavior change (AGENTS.md bug-fix rule).
 
 ## Triggers
 
@@ -29,7 +29,7 @@ Any failing step fails the job and the pull request check.
 
 - `needs: build`, runs only on a tag (`if: startsWith(github.ref, 'refs/tags/v')`), so a failed build publishes nothing (AC8).
 - `permissions: contents: write` on this job only; the rest of the workflow is read-only.
-- `actions/download-artifact`, then one `<file>.sha256` per file (`Get-FileHash -Algorithm SHA256`, in the `sha256sum` format `<hash>  <file name>` so `sha256sum -c` works), then `gh release create vX.Y.Z` with the installer, the executable and both `.sha256` files, using `GITHUB_TOKEN` (AC6).
+- Runs on `ubuntu-latest` (no Windows tool needed, faster to start). `actions/download-artifact`, then one `<file>.sha256` per file written by `sha256sum` (so `sha256sum -c` works), then `gh release create vX.Y.Z` with the installer, the executable and both `.sha256` files, using `GITHUB_TOKEN` (AC6).
 
 ## Not done
 
