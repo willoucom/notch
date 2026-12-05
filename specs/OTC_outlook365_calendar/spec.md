@@ -78,7 +78,7 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 
 ## Impact on principles
 
-- **P2 exception (approved 2026-12-04)**: as for OTK, Microsoft Graph cannot push changes to a desktop application, so the calendar is checked every 5 minutes, one small request per check. Between checks, the collapsed indicator follows the clock with a one-shot timer that only fires when the indicator changes (an event entering the 15-minute window, each minute before its start, a start, an end).
+- **P2 exception (approved)**: as for OTK, Microsoft Graph cannot push changes to a desktop application, so the calendar is checked every 5 minutes, one small request per check. Between checks, the collapsed indicator follows the clock with a one-shot timer that only fires when the indicator changes (an event entering the 15-minute window, each minute before its start, a start, an end).
 
 ## Impact on existing specs
 

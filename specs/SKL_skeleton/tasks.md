@@ -1,7 +1,7 @@
 # SKL — Skeleton: tasks
 
 - [x] T1 — Cargo project, optimized release profile (P2)
-- [x] T2 — Damped spring `Spring` (AC2, AC3, AC4); removed on 2026-12-04, see the spec's Changes
+- [x] T2 — Damped spring `Spring` (AC2, AC3, AC4); removed since, see the spec's Changes
 - [x] T3 — Software Direct2D rendering into a DIB + `UpdateLayeredWindow` (AC1, AC6)
 - [x] T4 — Topmost non-activating layered window, DPI placement (AC1, AC5, AC7, AC8)
 - [x] T5 — Hover, single-frame shape switch, right click to quit (AC2, AC3, AC9, AC10, AC11)
@@ -30,7 +30,7 @@
 
 ## Verification results
 
-2026-12-04, release build (127 KB), `scripts/measure.ps1 -NoAnimation`:
+Release build (127 KB), `scripts/measure.ps1 -NoAnimation`:
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |
@@ -38,7 +38,7 @@
 | Private memory at rest | 3.85 MB | < 10 MB | OK (AC9) |
 | Working set at rest | 15.87 MB | < 20 MB | OK (AC9) |
 
-2026-12-04, release build, `scripts/measure.ps1` (cursor moved in and out of the island every 700 ms for 10 s):
+Release build, `scripts/measure.ps1` (cursor moved in and out of the island every 700 ms for 10 s):
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |
@@ -47,7 +47,7 @@
 | Working set at rest | 15.17 MB | < 20 MB | OK (AC9) |
 | CPU during animations | 0.59 % | < 2 % | OK (AC10) |
 
-2026-12-05, release build, `scripts/measure.ps1`, against the current P2 budgets (the working set budget of the 2026-12-04 measurements no longer exists):
+Release build, `scripts/measure.ps1`, against the current P2 budgets (the working set budget of the two measurements above no longer exists):
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |
@@ -56,21 +56,21 @@
 | Private working set at rest | 3.71 MB | < 8 MB | OK (AC9) |
 | CPU expanding and collapsing every 700 ms (median of 3 runs) | 0 % | < 2 % | OK (AC10) |
 
-2026-12-05, checked by hand on Windows by the user:
+Checked by hand on Windows by the user:
 
 | Criterion | Result |
 | --- | --- |
 | AC1 to AC8 | OK |
 | AC11 | Covered by CMP AC2 and CMP AC3 (spec CMP) |
 
-2026-12-05, start at sign-in, checked by hand on Windows by the user (T10):
+Start at sign-in, checked by hand on Windows by the user (T10):
 
 | Criterion | Result |
 | --- | --- |
 | AC12 | OK |
 | AC13 | OK |
 
-2026-12-05, start at sign-in, Windows 11, release build, `scripts/measure.ps1`, option on (`Run\Notch` set) (T11):
+Start at sign-in, Windows 11, release build, `scripts/measure.ps1`, option on (`Run\Notch` set) (T11):
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@
 | Private memory at rest | 5.6 MB | < 10 MB | OK (AC14) |
 | Private working set at rest | 3.7 MB | < 8 MB | OK (AC14) |
 
-2026-12-05, simulated notifications, debug build checked by hand on Windows by the user (T16):
+Simulated notifications, debug build checked by hand on Windows by the user (T16):
 
 | Criterion | Result |
 | --- | --- |
@@ -87,7 +87,7 @@
 | AC16 | OK |
 | AC17 | OK |
 
-2026-12-05, simulated notifications, AC18 checked in the code (T17): timers and the card are not observable from outside the process.
+Simulated notifications, AC18 checked in the code (T17): timers and the card are not observable from outside the process.
 
 - Delay timer: killed when it fires, in `App::simulate` (`src/island.rs`).
 - Peek timer: armed only by `App::peek`, killed when it first fires, in `App::end_peek_timer`, whether the mouse is over the island or not.
@@ -95,7 +95,7 @@
 
 ### Full-screen probe (T18)
 
-2026-12-05, `cargo run --example fullscreen_probe`, two monitors:
+`cargo run --example fullscreen_probe`, two monitors:
 
 | Case | `ABN_FULLSCREENAPP` received | Topmost probe window |
 | --- | --- | --- |
@@ -106,7 +106,7 @@
 
 ### Manual checks (T22)
 
-2026-12-05, release build, scripted borderless full-screen window, screenshots of the top of the primary monitor:
+Release build, scripted borderless full-screen window, screenshots of the top of the primary monitor:
 
 | Criterion | Step | Island |
 | --- | --- | --- |
@@ -117,14 +117,14 @@
 | AC26 | Full-screen window closed | Collapsed, normal state |
 | AC28 | Full-screen window in the foreground on the secondary monitor | Collapsed, normal state |
 
-2026-12-05, release build, checked by hand on Windows by the user:
+Release build, checked by hand on Windows by the user:
 
 | Criterion | Result |
 | --- | --- |
 | AC19 to AC21 | OK |
 | AC27 | OK |
 
-2026-12-05, debug build, notification simulated with "Simulate new mail" (AC15 to AC17), checked by hand on Windows by the user:
+Debug build, notification simulated with "Simulate new mail" (AC15 to AC17), checked by hand on Windows by the user:
 
 | Criterion | Result |
 | --- | --- |
@@ -133,7 +133,7 @@
 
 ### Budgets (T23)
 
-2026-12-05, release build, `scripts/measure.ps1 -NoToggle`, island minimized by a scripted borderless full-screen window opened during the settle delay (line checked on a screenshot during the measurement):
+Release build, `scripts/measure.ps1 -NoToggle`, island minimized by a scripted borderless full-screen window opened during the settle delay (line checked on a screenshot during the measurement):
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |
@@ -143,7 +143,7 @@
 
 ### Simulated mailboxes (T27)
 
-2026-12-05, debug build started with `--simulate-mail` by a script: screenshots of the top of the primary monitor at each step, cursor moved over the island and clicked by `SetCursorPos` and `mouse_event`, console redirected to a file:
+Debug build started with `--simulate-mail` by a script: screenshots of the top of the primary monitor at each step, cursor moved over the island and clicked by `SetCursorPos` and `mouse_event`, console redirected to a file:
 
 | Criterion | Observed | Result |
 | --- | --- | --- |

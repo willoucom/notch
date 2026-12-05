@@ -2,7 +2,7 @@
 
 ## Decisions
 
-D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user setup); spec OTK and `specs/principles.md` have been updated accordingly.
+D1, D2 and D3 were approved (D2 revised afterwards: zero user setup); spec OTK and `specs/principles.md` have been updated accordingly.
 
 - **D1 — Request shape (spec OTK, "Impact on principles")**: the spec says each check asks only for what changed. Graph's delta query on a folder starts by enumerating the whole Inbox (thousands of messages for a work mailbox) on every launch, since nothing is stored on disk. Each check is instead **one `$batch` HTTP request** carrying the unread counter and the 5 latest unread messages with only the displayed fields: a few KB per check.
 - **D2 — Application identity**: Notch is registered once by its author, in the author's personal Microsoft Entra directory, as an application usable by any organization ("multitenant"). Its Application (client) ID is a constant in `auth.rs`: an application identifier is not a secret for a desktop application, which has none and shows it in every sign-in page. No directory (tenant) ID is stored anywhere: sign-in goes through the generic `organizations` endpoint and Microsoft resolves the user's own directory from the account. The user configures nothing.

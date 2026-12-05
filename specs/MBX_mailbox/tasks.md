@@ -8,9 +8,9 @@
 
 ## Verification results
 
-2026-12-05, `cargo clippy --all-targets -- -D warnings` (debug and release): no finding; `cargo test`: 15 passed.
+`cargo clippy --all-targets -- -D warnings` (debug and release): no finding; `cargo test`: 15 passed.
 
-2026-12-05, debug build with the simulated mailboxes of spec SKL (`--simulate-mail`, SKL T27), screenshots of the top of the primary monitor; no Microsoft 365 account is available on the test computer:
+Debug build with the simulated mailboxes of spec SKL (`--simulate-mail`, SKL T27), screenshots of the top of the primary monitor; no Microsoft 365 account is available on the test computer:
 
 | Criterion | Step | Observed | Result |
 | --- | --- | --- | --- |
@@ -29,9 +29,9 @@
 | AC13 | 3 | Only A's new message; B's card from step 2 not shown again | OK |
 | AC14 | 2 | A's and B's cards together, A first | OK |
 
-2026-12-05, AC15: debug builds of `main` and of this branch, Outlook 365 enabled without an account: both show the dimmed envelope, and "Sign in to see your mail" when expanded; screenshots identical to the eye. Partial: no message list without an account.
+AC15: debug builds of `main` and of this branch, Outlook 365 enabled without an account: both show the dimmed envelope, and "Sign in to see your mail" when expanded; screenshots identical to the eye. Partial: no message list without an account.
 
-2026-12-05, release build, `scripts/measure.ps1 -IdleSeconds 120`, Outlook 365 enabled (no account: sign-in needed state):
+Release build, `scripts/measure.ps1 -IdleSeconds 120`, Outlook 365 enabled (no account: sign-in needed state):
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |

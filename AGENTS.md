@@ -35,7 +35,7 @@ An extension goes through the same steps as a new spec (spec, approval, design, 
 - The code does not change: commits keep the spec's code as scope (`feat(SKL): …`) and the folder keeps its name.
 - `spec.md`: behavior is added or changed in place. New acceptance criteria continue the numbering (AC12, AC13…); existing ones are never renumbered. A criterion that no longer holds stays in the list, reworded as "Replaced by …" (see SKL AC11).
 - `design.md`: the sections concerned are updated in place; the reason for each change is stated.
-- `tasks.md`: new tasks go after the existing ones and continue the numbering (T9, T10…). Previous verification results are kept; the new ones are added below, dated.
+- `tasks.md`: new tasks go after the existing ones and continue the numbering (T9, T10…). Previous verification results are kept; the new ones are added below. They carry no date: the commit that adds them dates them.
 - Other specs affected by the extension are listed in its "Impact on existing specs" section, as for a new spec.
 
 ## Branches and pull requests
