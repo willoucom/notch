@@ -501,6 +501,47 @@ mod tests {
     }
 
     #[test]
+    fn no_notification_at_start() {
+        // MBX AC8: the unread messages of the first check do not notify.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        let response = mailbox.update(2, vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0))], false);
+        assert!(response.notifications.is_empty());
+    }
+
+    #[test]
+    fn no_unread_mail() {
+        // MBX AC3: no indicator; the body has one row, for the empty-list text.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update(0, Vec::new(), false);
+        assert_eq!(mailbox.indicator(), None);
+        assert_eq!(mailbox.row_width(), 0.0);
+        assert!(mailbox.rows.is_empty());
+        assert_eq!(mailbox.body_height(), ROW_HEIGHT);
+    }
+
+    #[test]
+    fn needs_sign_in() {
+        // MBX AC10: an indicator without a counter, and the sign-in row.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update(2, vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0))], false);
+        mailbox.problem(Problem::NeedsSignIn);
+        assert_eq!(mailbox.indicator(), Some(false));
+        assert_eq!(mailbox.unread, 0);
+        assert!(matches!(&mailbox.rows[..], [Row::Problem { address, text }] if address.is_empty() && text == "sign in"));
+    }
+
+    #[test]
+    fn network_cut_keeps_last_state() {
+        // MBX AC11: the last counter and list stay, marked stale (dimmed icon).
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update(2, vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0))], false);
+        mailbox.problem(Problem::Unavailable);
+        assert_eq!(mailbox.unread, 2);
+        assert_eq!(listed(&mailbox), ["b", "a"]);
+        assert!(mailbox.accounts[0].stale);
+    }
+
+    #[test]
     fn mailboxes_share_one_layout() {
         // MBX AC12: only the icon and the texts differ.
         let other =
