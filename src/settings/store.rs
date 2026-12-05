@@ -26,11 +26,14 @@ fn value(text: &str, key: &str) -> Option<bool> {
 
 /// A missing file, key or value gives the descriptor's default.
 pub fn load() -> Settings {
-    let text = path().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
+    parse(&path().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default())
+}
+
+fn parse(text: &str) -> Settings {
     Settings {
         enabled: REGISTRY
             .iter()
-            .map(|descriptor| value(&text, descriptor.id).unwrap_or(descriptor.enabled_by_default))
+            .map(|descriptor| value(text, descriptor.id).unwrap_or(descriptor.enabled_by_default))
             .collect(),
         options: REGISTRY
             .iter()
@@ -38,7 +41,7 @@ pub fn load() -> Settings {
                 descriptor
                     .options
                     .iter()
-                    .map(|option| value(&text, &format!("{}.{}", descriptor.id, option.id)).unwrap_or(option.default))
+                    .map(|option| value(text, &format!("{}.{}", descriptor.id, option.id)).unwrap_or(option.default))
                     .collect()
             })
             .collect(),
@@ -53,6 +56,12 @@ pub fn save(enabled: &[bool], options: &[Vec<bool>]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
+    let temp = path.with_extension("ini.tmp");
+    fs::write(&temp, text(enabled, options))?;
+    fs::rename(&temp, &path)
+}
+
+fn text(enabled: &[bool], options: &[Vec<bool>]) -> String {
     let mut text = String::new();
     for ((descriptor, enabled), options) in REGISTRY.iter().zip(enabled).zip(options) {
         text += &format!("{}={}\n", descriptor.id, u8::from(*enabled));
@@ -60,7 +69,32 @@ pub fn save(enabled: &[bool], options: &[Vec<bool>]) -> io::Result<()> {
             text += &format!("{}.{}={}\n", descriptor.id, option.id, u8::from(*value));
         }
     }
-    let temp = path.with_extension("ini.tmp");
-    fs::write(&temp, text)?;
-    fs::rename(&temp, &path)
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_launch_defaults() {
+        // CMP AC9: every component enabled, except the ones that sign in.
+        let settings = parse("");
+        for (descriptor, enabled) in REGISTRY.iter().zip(&settings.enabled) {
+            let signs_in = matches!(descriptor.id, "outlook365" | "outlook365_calendar" | "gmail");
+            assert_eq!(*enabled, !signs_in, "{}", descriptor.id);
+        }
+    }
+
+    #[test]
+    fn states_survive_a_restart() {
+        // CMP AC8: what is saved is loaded back, every state flipped from its default.
+        let defaults = parse("");
+        let enabled: Vec<bool> = defaults.enabled.iter().map(|state| !state).collect();
+        let options: Vec<Vec<bool>> =
+            defaults.options.iter().map(|states| states.iter().map(|state| !state).collect()).collect();
+        let loaded = parse(&text(&enabled, &options));
+        assert_eq!(loaded.enabled, enabled);
+        assert_eq!(loaded.options, options);
+    }
 }
