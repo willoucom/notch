@@ -10,4 +10,10 @@
 
 ## Verification results
 
-_To be filled in at verification._
+2026-12-05:
+
+- AC1, AC4: pull request runs of #15 report clippy, tests, release build and installer build; the run uploads `notch-<version>.exe` and `notch-setup-<version>.exe` as artifacts.
+- AC2: the first run of #15 failed on a clippy warning (`chunks_exact_to_as_chunks`), fixed in the next commit.
+- AC6: release v0.1.0 holds `notch-0.1.0.exe`, `notch-setup-0.1.0.exe` and their `.sha256` files; `sha256sum -c` passes on the downloaded files.
+- AC8: the first v0.1.0 run failed in the `release` job (release already created by hand), and published no files. That case is now handled (AC9, #18).
+- Still to check: a failing unit test (AC3); a tag whose version differs from `Cargo.toml` (AC5, v0.1.0 matched it); a non-`vX.Y.Z` tag (AC7); a release created by hand after #18 (AC9).
