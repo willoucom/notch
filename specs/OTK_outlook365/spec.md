@@ -1,6 +1,6 @@
 # OTK — Outlook 365 component
 
-Depends on: CMP (components and settings panel), CLK (clock)
+Depends on: CMP (components and settings panel), CLK (clock), MBX (mailbox display)
 
 ## Goal
 
@@ -24,33 +24,15 @@ Show the unread mail of the user's Microsoft 365 work mailbox in the island: an 
 - An immediate check also happens when the component is enabled, when the computer resumes from sleep and when the network comes back.
 - Changes made elsewhere (message read in Outlook, deleted, moved) appear at the next check.
 
-### Collapsed island
+### Display
 
-- An envelope icon (Windows "Mail" glyph) followed by the number of unread messages in the Inbox, on the right of the collapsed island; the clock stays centered.
-- More than 99 unread messages show as `99+`.
-- No unread message: nothing is shown for the Outlook 365 component.
+The counter, the list, the new mail notification, the "Notify on new mail" option and the error states are the mailbox display of spec MBX, with:
 
-### Expanded island
-
-- The list of the **5 most recent unread messages** of the Inbox, newest first. Each row shows the sender name, the subject on one line (cut with an ellipsis when too long) and the received time (`HH:MM` today, `dd/MM` before).
-- The clock stays visible above the list.
-- The expanded island grows in height to fit the list.
-- Clicking a row opens that message in Outlook on the web in the default browser. The click does not mark it as read by itself; Outlook does when it opens.
-- No unread message: the list shows "No unread mail".
-
-### New mail notification
-
-- When a check finds an unread message that was not there at the previous check, the island expands for 5 seconds and shows its sender and subject, then collapses (it stays expanded while the mouse is over it).
-- Several new messages at once: the most recent one is shown, followed by "and N more".
-- The first check after launch, after enabling the component or after a sign-in does not notify: messages already there are not new.
-- The notification never takes focus.
-- A "Notify on new mail" option, under the Outlook 365 component in the settings panel, turns notifications on or off; on by default; its state persists across restarts.
-
-### Errors
-
-- Sign-in needed or refused: the icon is shown dimmed without a counter; the expanded island shows "Sign in to see your mail", and clicking it starts the sign-in again.
-- Administrator approval required by the user's organization: the icon is shown dimmed without a counter; the expanded island shows "Your organization requires an administrator to approve Notch", and clicking it starts the sign-in again.
-- Network unavailable or service error: the last known counter and list stay shown, the icon dimmed; normal display resumes at the next successful check.
+- icon: an envelope (Windows "Mail" glyph);
+- empty list: "No unread mail";
+- sign-in needed or refused: "Sign in to see your mail";
+- administrator approval required by the user's organization: "Your organization requires an administrator to approve Notch";
+- a message opens in Outlook on the web, which marks it as read when it opens.
 
 ### Disabled
 
@@ -84,4 +66,5 @@ Show the unread mail of the user's Microsoft 365 work mailbox in the island: an 
 ## Impact on existing specs
 
 - **SKL**: the expanded island no longer has a fixed 420 × 110 DIP size; its height follows its content (here, the mail list).
+- **MBX**: the display of the unread mail, first described here, is shared with the other mail components; its behavior is unchanged.
 - **CMP**: the settings panel shows options under a component ("Notify on new mail" under Outlook 365), enabled only when the component is enabled; option states persist like component states.

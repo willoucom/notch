@@ -11,6 +11,7 @@
 pub mod clock;
 pub mod fonts;
 pub mod list;
+pub mod mailbox;
 pub mod outlook365;
 pub mod outlook365_calendar;
 #[cfg(debug_assertions)]
@@ -199,6 +200,11 @@ pub trait Component {
     }
 
     fn on_option(&mut self, _option: usize, _value: bool) -> Response {
+        Response::NONE
+    }
+
+    /// The island collapsed after a notification.
+    fn on_peek_end(&mut self) -> Response {
         Response::NONE
     }
 }
@@ -398,13 +404,14 @@ impl Components {
     /// The island collapsed after a notification. Returns true when a body
     /// went away (the surface can shrink).
     pub fn end_peek(&mut self) -> bool {
+        let relayout = self.each(|component| component.on_peek_end()).relayout;
         #[cfg(debug_assertions)]
         {
-            self.simulation.take().is_some()
+            self.simulation.take().is_some() || relayout
         }
         #[cfg(not(debug_assertions))]
         {
-            false
+            relayout
         }
     }
 
