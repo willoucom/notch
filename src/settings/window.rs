@@ -315,11 +315,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         WM_NCDESTROY => {
-            if let Some(panel) = PANEL.with(|panel| panel.borrow_mut().take()) {
-                if !panel.font.is_invalid() {
-                    unsafe {
-                        let _ = DeleteObject(panel.font.into());
-                    }
+            if let Some(panel) = PANEL.with(|panel| panel.borrow_mut().take())
+                && !panel.font.is_invalid()
+            {
+                unsafe {
+                    let _ = DeleteObject(panel.font.into());
                 }
             }
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

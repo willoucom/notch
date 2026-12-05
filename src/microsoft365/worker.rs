@@ -160,13 +160,16 @@ impl Drop for Worker {
     }
 }
 
+/// Fetches and posts a job's data; returns false once the component is gone.
+type RunJob = Box<dyn Fn(&Client, &str, bool) -> Result<bool, GraphError> + Send>;
+
 /// A job on the thread.
 struct Entry {
     scope: &'static str,
     period: Duration,
     owner: isize,
     /// Fetches and posts the data; returns false once the component is gone.
-    run: Box<dyn Fn(&Client, &str, bool) -> Result<bool, GraphError> + Send>,
+    run: RunJob,
     /// Posts a problem; returns false once the component is gone.
     problem: Box<dyn Fn(Problem) -> bool + Send>,
     auth: Option<Auth>,

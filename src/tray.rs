@@ -135,9 +135,9 @@ fn draw_icon(dpi: u32) -> Result<HICON> {
     let mut pixels = renderer.pixels().to_vec();
     for px in pixels.chunks_exact_mut(4) {
         let alpha = px[3] as u32;
-        if alpha != 0 {
-            for channel in &mut px[..3] {
-                *channel = ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8;
+        for channel in &mut px[..3] {
+            if let Some(straight) = (*channel as u32 * 255 + alpha / 2).checked_div(alpha) {
+                *channel = straight.min(255) as u8;
             }
         }
     }
@@ -145,7 +145,7 @@ fn draw_icon(dpi: u32) -> Result<HICON> {
     unsafe {
         let color = CreateBitmap(size, size, 1, 32, Some(pixels.as_ptr().cast()));
         // All-zero AND mask: the color bitmap's alpha does the job. Rows are word-aligned.
-        let mask_bits = vec![0u8; ((size as usize + 15) / 16) * 2 * size as usize];
+        let mask_bits = vec![0u8; (size as usize).div_ceil(16) * 2 * size as usize];
         let mask = CreateBitmap(size, size, 1, 1, Some(mask_bits.as_ptr().cast()));
         let info = ICONINFO {
             fIcon: true.into(),
