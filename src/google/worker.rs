@@ -82,7 +82,7 @@ pub struct Worker {
 impl Worker {
     /// `post` hands an update to the component and returns false once it is
     /// gone. `sign_in`: enabled by the user, so with no kept sign-in the
-    /// browser opens at once (spec AC1).
+    /// browser opens at once (GML AC1).
     pub fn start<T: Clone + Send + 'static>(
         post: impl Fn(Update<T>) -> bool + Send + 'static,
         sign_in: bool,
@@ -187,9 +187,7 @@ fn run<T: Clone>(
                     let expiry = Instant::now() + new.tokens.expires_in;
                     let mut account = Account::new(new.address.clone(), new.refresh);
                     account.access = Some((new.tokens.access, expiry));
-                    accounts.retain(|other| other.address != new.address);
-                    let at = accounts.partition_point(|other| other.address < new.address);
-                    accounts.insert(at, account);
+                    insert(&mut accounts, account);
                     signed_in = Some(new.address);
                     alone = Problem::NeedsSignIn;
                     post(Update::Accounts(addresses(&accounts)));
@@ -211,6 +209,14 @@ fn run<T: Clone>(
     }
     drop(client);
     unsafe { RoUninitialize() };
+}
+
+/// Puts a signed-in account in its place, sorted by address; an account
+/// signed in again replaces itself.
+fn insert<T>(accounts: &mut Vec<Account<T>>, account: Account<T>) {
+    accounts.retain(|other| other.address != account.address);
+    let at = accounts.partition_point(|other| other.address < account.address);
+    accounts.insert(at, account);
 }
 
 /// One round: every account in turn.
@@ -308,4 +314,24 @@ fn internet_available() -> bool {
     NetworkInformation::GetInternetConnectionProfile()
         .and_then(|profile| profile.GetNetworkConnectivityLevel())
         .is_ok_and(|level| level == NetworkConnectivityLevel::InternetAccess)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn addresses(accounts: &[Account<()>]) -> Vec<&str> {
+        accounts.iter().map(|account| account.address.as_str()).collect()
+    }
+
+    #[test]
+    fn account_signed_in_again_is_listed_once() {
+        // GML AC19; the list stays sorted by address (GML AC17).
+        let mut accounts: Vec<Account<()>> = Vec::new();
+        insert(&mut accounts, Account::new("b@x".into(), "1".into()));
+        insert(&mut accounts, Account::new("a@x".into(), "2".into()));
+        insert(&mut accounts, Account::new("b@x".into(), "3".into()));
+        assert_eq!(addresses(&accounts), ["a@x", "b@x"]);
+        assert_eq!(accounts[1].refresh, "3");
+    }
 }
