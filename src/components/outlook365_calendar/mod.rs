@@ -123,14 +123,7 @@ impl Outlook365Calendar {
         let now = time::now();
         let mut response = Response::NONE;
 
-        let shown: Vec<(usize, bool)> = self
-            .events
-            .iter()
-            .enumerate()
-            .filter(|(_, event)| event.end > now)
-            .take(SHOWN)
-            .map(|(index, event)| (index, event.start <= now))
-            .collect();
+        let shown = upcoming(&self.events, now);
         if shown != self.shown {
             self.shown = shown;
             self.rows.clear();
@@ -216,14 +209,10 @@ impl Outlook365Calendar {
         let s = frame.scale;
         let body = frame.body;
         self.prepare(body.right - body.left);
-        let info = match self.status {
-            Status::Waiting => return,
-            Status::NeedsSignIn => Some(("Sign in to see your calendar", true)),
-            Status::AdminApproval => Some(("Your organization requires an administrator to approve Notch", true)),
-            Status::Ready if self.shown.is_empty() => Some(("No upcoming events", false)),
-            Status::Ready => None,
-        };
-        if let Some((message, sign_in)) = info {
+        if self.status == Status::Waiting {
+            return;
+        }
+        if let Some((message, sign_in)) = info(self.status, self.shown.is_empty()) {
             let rect = list::row(&body, 0, ROW_HEIGHT, s);
             if sign_in {
                 self.targets.add(target, rect, Target::SignIn, s, brushes);
@@ -334,6 +323,28 @@ impl Drop for Outlook365Calendar {
     }
 }
 
+/// Listed events: index in `events`, in progress.
+fn upcoming(events: &[Event], now: u64) -> Vec<(usize, bool)> {
+    events
+        .iter()
+        .enumerate()
+        .filter(|(_, event)| event.end > now)
+        .take(SHOWN)
+        .map(|(index, event)| (index, event.start <= now))
+        .collect()
+}
+
+/// The text shown in place of the list, and whether a click on it signs in.
+fn info(status: Status, nothing_listed: bool) -> Option<(&'static str, bool)> {
+    match status {
+        Status::Waiting => None,
+        Status::NeedsSignIn => Some(("Sign in to see your calendar", true)),
+        Status::AdminApproval => Some(("Your organization requires an administrator to approve Notch", true)),
+        Status::Ready if nothing_listed => Some(("No upcoming events", false)),
+        Status::Ready => None,
+    }
+}
+
 /// An event about to start takes precedence over one in progress.
 fn indicator(events: &[Event], now: u64) -> Option<Indicator> {
     let soon = events.iter().filter(|e| e.start > now && e.start - now <= SOON).map(|e| e.start).min();
@@ -393,16 +404,31 @@ mod tests {
 
     #[test]
     fn indicator_rules() {
-        // AC6: starts in 10 minutes.
+        // OTC AC6: starts in 10 minutes.
         assert_eq!(indicator(&[event(10, 40)], NOW), Some(Indicator::Soon(10)));
         // Rounded up: 9 min 30 s left shows 10 min.
         assert_eq!(indicator(&[event(10, 40)], NOW + 30 * time::SECOND), Some(Indicator::Soon(10)));
-        // AC7: in progress, nothing within 15 minutes.
+        // OTC AC7: in progress, nothing within 15 minutes.
         assert_eq!(indicator(&[event(-5, 25), event(20, 30)], NOW), Some(Indicator::Now));
         // About to start takes precedence over in progress.
         assert_eq!(indicator(&[event(-5, 25), event(3, 30)], NOW), Some(Indicator::Soon(3)));
-        // AC8: nothing soon, nothing in progress.
+        // OTC AC8: nothing soon, nothing in progress.
         assert_eq!(indicator(&[event(-30, -1), event(16, 30)], NOW), None);
+    }
+
+    #[test]
+    fn lists_three_next_events() {
+        // OTC AC3, AC4: the ended event is left out, the one in progress comes first, 3 at most.
+        let events = [event(-60, -30), event(-5, 25), event(10, 40), event(60, 90), event(120, 150), event(180, 210)];
+        assert_eq!(upcoming(&events, NOW), [(1, true), (2, false), (3, false)]);
+    }
+
+    #[test]
+    fn no_upcoming_events() {
+        // OTC AC11.
+        assert!(upcoming(&[event(-60, -30)], NOW).is_empty());
+        assert_eq!(info(Status::Ready, true), Some(("No upcoming events", false)));
+        assert_eq!(info(Status::Ready, false), None);
     }
 
     #[test]
