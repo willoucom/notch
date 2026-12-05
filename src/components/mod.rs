@@ -15,6 +15,8 @@ pub mod mailbox;
 pub mod outlook365;
 pub mod outlook365_calendar;
 #[cfg(debug_assertions)]
+pub mod simulated_mailbox;
+#[cfg(debug_assertions)]
 pub mod simulation;
 
 use std::any::Any;
@@ -245,6 +247,13 @@ pub struct Components {
     /// Debug builds: the simulated new mail card while it is shown (spec SKL, AC16).
     #[cfg(debug_assertions)]
     simulation: Option<simulation::Simulation>,
+    /// Debug builds: the simulated mailboxes, after the registered components
+    /// (spec SKL, AC30 to AC34). Empty without `--simulate-mail`.
+    #[cfg(debug_assertions)]
+    extra: Vec<simulated_mailbox::SimulatedMailbox>,
+    /// Debug builds: last step of the mail scenario played.
+    #[cfg(debug_assertions)]
+    mail_step: u32,
 }
 
 impl Components {
@@ -255,7 +264,27 @@ impl Components {
             generations: vec![0; REGISTRY.len()],
             #[cfg(debug_assertions)]
             simulation: None,
+            #[cfg(debug_assertions)]
+            extra: Vec::new(),
+            #[cfg(debug_assertions)]
+            mail_step: 0,
         }
+    }
+
+    /// Every component instance: the registered ones, then (debug builds) the
+    /// simulated mailboxes.
+    fn all(&self) -> impl Iterator<Item = &dyn Component> + '_ {
+        let all = self.slots.iter().flatten().map(|component| component.as_ref());
+        #[cfg(debug_assertions)]
+        let all = all.chain(self.extra.iter().map(|component| component as &dyn Component));
+        all
+    }
+
+    fn all_mut(&mut self) -> impl Iterator<Item = &mut (dyn Component + 'static)> + '_ {
+        let all = self.slots.iter_mut().flatten().map(|component| component.as_mut());
+        #[cfg(debug_assertions)]
+        let all = all.chain(self.extra.iter_mut().map(|component| component as &mut dyn Component));
+        all
     }
 
     pub fn states(&self) -> Vec<bool> {
@@ -313,10 +342,7 @@ impl Components {
     }
 
     fn each(&mut self, mut f: impl FnMut(&mut dyn Component) -> Response) -> Response {
-        self.slots
-            .iter_mut()
-            .flatten()
-            .fold(Response::NONE, |response, component| response.merge(f(component.as_mut())))
+        self.all_mut().fold(Response::NONE, |response, component| response.merge(f(component)))
     }
 
     pub fn on_event(&mut self, event: SystemEvent) -> Response {
@@ -346,8 +372,7 @@ impl Components {
 
     /// Sum of the body heights and the spacing between them, in DIPs.
     pub fn body_height(&self, peeking: bool) -> f32 {
-        let heights =
-            self.slots.iter().flatten().map(|component| component.body_height(peeking)).chain(self.simulated_height(peeking));
+        let heights = self.all().map(|component| component.body_height(peeking)).chain(self.simulated_height(peeking));
         let (total, count) = heights.filter(|h| *h > 0.0).fold((0.0, 0), |(total, count), h| (total + h, count + 1));
         total + BODY_SPACING * (count.max(1) - 1) as f32
     }
@@ -360,7 +385,7 @@ impl Components {
         let mut left = frame.row.left + padding * s;
         let mut right = frame.row.right - padding * s;
         let mut top = frame.body.top;
-        for component in self.slots.iter_mut().flatten() {
+        for component in self.all_mut() {
             let width = component.row_width() * s;
             let slot = match component.row_side() {
                 Side::Left => D2D_RECT_F { left, right: left + width, ..frame.row },
@@ -399,6 +424,22 @@ impl Components {
             }
             Err(_) => Response::NONE,
         }
+    }
+
+    /// Debug builds: plays the next step of the simulated mail scenario,
+    /// creating the simulated mailboxes at the first one (spec SKL, AC30, AC31).
+    /// Returns the step's response and whether it was the last one.
+    #[cfg(debug_assertions)]
+    pub fn simulate_mail_step(&mut self, scale: f32) -> (Response, bool) {
+        if self.mail_step == 0 {
+            match simulated_mailbox::SimulatedMailbox::pair(scale) {
+                Ok(pair) => self.extra = pair,
+                Err(_) => return (Response::NONE, true),
+            }
+        }
+        self.mail_step += 1;
+        let response = simulated_mailbox::play(self.mail_step, &mut self.extra);
+        (response, self.mail_step >= simulated_mailbox::STEPS)
     }
 
     /// The island collapsed after a notification. Returns true when a body

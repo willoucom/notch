@@ -13,5 +13,7 @@ mod tray;
 fn main() -> windows::core::Result<()> {
     // Only used by scripts/measure.ps1.
     let measure_toggle = std::env::args().any(|arg| arg == "--measure-toggle");
-    island::run(measure_toggle)
+    // Debug builds only (spec SKL, AC30); release builds ignore it.
+    let simulate_mail = std::env::args().any(|arg| arg == "--simulate-mail");
+    island::run(measure_toggle, simulate_mail)
 }
