@@ -72,10 +72,10 @@ thread_local! {
 
 fn with_app(f: impl FnOnce(&mut App)) {
     APP.with(|cell| {
-        if let Ok(mut guard) = cell.try_borrow_mut() {
-            if let Some(app) = guard.as_mut() {
-                f(app);
-            }
+        if let Ok(mut guard) = cell.try_borrow_mut()
+            && let Some(app) = guard.as_mut()
+        {
+            f(app);
         }
     });
 }

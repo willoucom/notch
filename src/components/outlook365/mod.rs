@@ -215,11 +215,11 @@ impl Outlook365 {
                 })
                 .collect();
         }
-        if self.card.is_none() {
-            if let Some(notice) = &self.notice {
-                let more = if notice.more > 0 { format!("and {} more", notice.more) } else { String::new() };
-                self.card = self.text.lines(&notice.sender, &more, &notice.subject, width).ok();
-            }
+        if self.card.is_none()
+            && let Some(notice) = &self.notice
+        {
+            let more = if notice.more > 0 { format!("and {} more", notice.more) } else { String::new() };
+            self.card = self.text.lines(&notice.sender, &more, &notice.subject, width).ok();
         }
     }
 
