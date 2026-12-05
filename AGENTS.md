@@ -11,12 +11,13 @@ Everything in the repository is in English: code, comments, specs, docs, scripts
 No feature code without a spec approved by the user.
 
 1. Read `specs/principles.md`: these rules take precedence over everything else.
-2. For a new feature, create `specs/CODE_name/` by copying `specs/_template/`: `name` is the feature's full id (for a component, its id) and `CODE` a code of 3 uppercase letters (e.g. `OTC_outlook365_calendar`), absent from `specs/` on `origin/main`. When two branches chose the same code, the one merged second renames its code.
-3. Write `spec.md` (the *what*: observable behavior and acceptance criteria numbered AC1, AC2… in Given / When / Then form, no technical details), then **wait for approval**.
-4. Write `design.md` (the *how*: modules, system APIs, impact on the P2 budgets, justification of every new dependency), then **wait for approval**.
-5. Write `tasks.md`: ordered tasks, each linked to the ACs it covers.
-6. Implement task by task, checking them off in `tasks.md`.
-7. Check every AC; for budgets, run `scripts/measure.ps1` on a release build and record the figures in the "Verification results" section of `tasks.md`. Set the spec status to **delivered**.
+2. Before writing any spec, read every `spec.md` in `specs/` on `origin/main` and decide whether the request extends an existing spec or needs a new one. Extend when the request changes or adds behavior to what an existing spec already covers (same window, same component, same settings), even if that spec is delivered; create a new spec only for a feature that stands on its own. Propose the choice to the user, naming the closest specs and why, and wait for the answer before writing anything. Example: minimizing the island to a line (issue #16) changes the island's shapes and states, so it extends SKL rather than creating a new spec. To extend a spec, follow "Extending a spec" below and skip step 3.
+3. For a new feature, create `specs/CODE_name/` by copying `specs/_template/`: `name` is the feature's full id (for a component, its id) and `CODE` a code of 3 uppercase letters (e.g. `OTC_outlook365_calendar`), absent from `specs/` on `origin/main`. When two branches chose the same code, the one merged second renames its code.
+4. Write `spec.md` (the *what*: observable behavior and acceptance criteria numbered AC1, AC2… in Given / When / Then form, no technical details), then **wait for approval**.
+5. Write `design.md` (the *how*: modules, system APIs, impact on the P2 budgets, justification of every new dependency), then **wait for approval**.
+6. Write `tasks.md`: ordered tasks, each linked to the ACs it covers.
+7. Implement task by task, checking them off in `tasks.md`.
+8. Check every AC; for budgets, run `scripts/measure.ps1` on a release build and record the figures in the "Verification results" section of `tasks.md`. Set the spec status to **delivered**.
 
 Rules:
 
@@ -26,6 +27,16 @@ Rules:
 - Commit messages are prefixed with the spec code: `[OTC] …`.
 - Specs and code comments refer to a spec by its code: `spec OTK`, `OTK AC2`.
 - A component tied to a specific service is named after that service, not after the generic function (`outlook365`, not `mail`): the same id is used for the spec folder, the module, the settings keys and the docs.
+
+### Extending a spec
+
+An extension goes through the same steps as a new spec (spec, approval, design, approval, tasks, implementation, verification), inside the existing folder:
+
+- The code does not change: commits stay prefixed with the spec's code (`[SKL] …`) and the folder keeps its name.
+- `spec.md`: the status goes back to **draft**, then **approved**, with the revision in parentheses (`Status: **draft** (revision 2026-12-05: minimize to a line)`); once verified it becomes **delivered** again (`Status: **delivered** (revised 2026-12-05: minimize to a line)`). Behavior is added or changed in place. New acceptance criteria continue the numbering (AC12, AC13…); existing ones are never renumbered. A criterion that no longer holds stays in the list, reworded as "Replaced by …" (see SKL AC11).
+- `design.md`: the sections concerned are updated in place; the reason for each change is stated.
+- `tasks.md`: new tasks go under a `## Revision YYYY-MM-DD: summary` heading after the existing ones and continue the numbering (T9, T10…). Previous verification results are kept; the new ones are added below, dated.
+- Other specs affected by the extension are listed in its "Impact on existing specs" section, as for a new spec.
 
 ## Branches and pull requests
 
