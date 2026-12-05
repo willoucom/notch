@@ -56,3 +56,17 @@ pub fn foreground_on_primary() -> bool {
         !foreground.is_invalid() && foreground == primary
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_full_screen_notifications() {
+        // SKL AC25, AC26: an application opens, then leaves, full screen.
+        let full_screen = WPARAM(ABN_FULLSCREENAPP as usize);
+        assert_eq!(decode(full_screen, LPARAM(1)), Some(true));
+        assert_eq!(decode(full_screen, LPARAM(0)), Some(false));
+        assert_eq!(decode(WPARAM(ABN_POSCHANGED as usize), LPARAM(1)), None);
+    }
+}
