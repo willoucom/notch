@@ -29,7 +29,7 @@ Any failing step fails the job and the pull request check.
 
 - `needs: build`, runs only on a tag (`if: startsWith(github.ref, 'refs/tags/v')`), so a failed build publishes nothing (AC8).
 - `permissions: contents: write` on this job only; the rest of the workflow is read-only.
-- Runs on `ubuntu-latest` (no Windows tool needed, faster to start). `actions/download-artifact`, then one `<file>.sha256` per file written by `sha256sum` (so `sha256sum -c` works), then `gh release create vX.Y.Z` with the installer, the executable and both `.sha256` files, using `GITHUB_TOKEN` (AC6).
+- Runs on `ubuntu-latest` (no Windows tool needed, faster to start). `actions/download-artifact`, then one `<file>.sha256` per file written by `sha256sum` (so `sha256sum -c` works), then `gh release create vX.Y.Z` with the installer, the executable and both `.sha256` files, using `GITHUB_TOKEN` (AC6). If the release already exists (created by hand, AC9), `gh release upload --clobber` attaches the files to it instead, leaving its title and notes alone; `--clobber` also lets a re-run replace files from a previous attempt.
 
 ## Not done
 

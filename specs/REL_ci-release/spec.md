@@ -22,6 +22,7 @@ Every change is checked automatically on Windows before it is merged, and publis
 
 - Pushing a tag `vX.Y.Z` starts the same run, with version X.Y.Z taken from the tag instead of `Cargo.toml`: the executable and the installer carry X.Y.Z.
 - When that run succeeds, a GitHub Release named `vX.Y.Z` is published with three kinds of files: the installer, the executable, and a SHA-256 checksum for each.
+- A release can also be created by hand in GitHub's interface, which creates its tag and starts the same run: when the run succeeds, the files are attached to that release, whose title and notes are kept.
 - A tag that is not of the form `vX.Y.Z` publishes nothing.
 - If the run fails, no release is published.
 
@@ -35,3 +36,4 @@ Every change is checked automatically on Windows before it is merged, and publis
 - **AC6** — Given a successful tag run, then a GitHub Release `v0.2.0` exists with the installer, the executable and their SHA-256 checksums, and each checksum matches its downloaded file.
 - **AC7** — Given a tag that is not `vX.Y.Z` (e.g. `test`), when it is pushed, then no release is published.
 - **AC8** — Given a tag run where a step fails, then no release is published.
+- **AC9** — Given a release `v0.2.0` created by hand in GitHub's interface, when its run succeeds, then the installer, the executable and their SHA-256 checksums are attached to that release, and its title and notes are unchanged.
