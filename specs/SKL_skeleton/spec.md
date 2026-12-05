@@ -36,7 +36,7 @@ The island often covers other applications: the user can minimize it to a thin l
 
 ### Notifications while minimized
 
-- A notification (new mail, spec OTK) still shows while the island is minimized: the island appears for the notification, then goes back to the line.
+- A notification (spec NTF) still shows while the island is minimized: the island appears for the notification, then goes back to the line.
 - This holds over a full-screen application too.
 
 ### Full-screen applications
@@ -48,11 +48,11 @@ The island often covers other applications: the user can minimize it to a thin l
 
 ### Simulated notifications (debug builds)
 
-The island notification (OTK, "New mail notification") can only be seen with a Microsoft 365 work account and a mail arriving. Debug builds can simulate it, so that the scenarios that depend on it can be tested on any computer.
+The new mail notification (OTK, "New mail notification") can only be seen with a Microsoft 365 work account and a mail arriving. Debug builds can simulate it, so that the scenarios that depend on it can be tested on any computer.
 
 - In a debug build, the Settings / Quit menu (tray icon or island) has one more entry: **Simulate new mail**. Release builds do not have it.
 - Choosing it shows, 10 seconds later, a new mail notification with a sample sender and subject (`Notch (simulated)`, `Simulated new mail`). The delay leaves time to move the mouse away from the island, minimize it or bring a full-screen application to the front.
-- The simulated notification behaves like a real one (OTK AC8): the island expands for 5 seconds, stays expanded while the mouse is over it, then collapses; it never takes focus. When the mouse is over the island at that moment, it is not shown, as for a real one.
+- The simulated notification is an island notification like a real one (spec NTF): the island expands for 5 seconds, stays expanded while the mouse is over it, then collapses; it never takes focus. When the mouse is over the island at that moment, it waits until the mouse leaves, as a real one does.
 - It works without any Microsoft 365 account and whether the Outlook 365 component is enabled or not. It makes no network request, and changes neither the unread counter nor the mail list. Clicking it does nothing.
 - It ignores the "Notify on new mail" option: it is an explicit request.
 - Choosing the entry again before the notification shows restarts the 10-second delay; only one notification shows.
@@ -115,9 +115,11 @@ The mailbox display (spec MBX) with two mailboxes, their counters, lists, notifi
 - **INS**: the installer's "Start Notch at sign-in" task turns on the same start at sign-in (AC12).
 - **OTK**: unchanged. The simulated notification uses the same island notification as OTK AC8, without its mail check.
 - **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.
+- **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications.
 
 ## Changes
 
+- Notifications are shown by spec NTF (issue #28); a simulated notification that arrives while the mouse is over the island now waits until the mouse leaves instead of not showing.
 - 2026-12-05: minimizing to a line, by double-click or when an application goes full screen (AC19 to AC29, issue #16).
 - 2026-12-05: simulated notifications in debug builds (AC15 to AC18), to test the notification scenarios without a Microsoft 365 account (issue #19).
 - 2026-12-05: start at sign-in (AC12 to AC14, with CMP AC12 to AC16).

@@ -12,21 +12,21 @@ pub mod clock;
 pub mod fonts;
 pub mod list;
 pub mod mailbox;
+pub mod notifications;
 pub mod outlook365;
 pub mod outlook365_calendar;
 #[cfg(debug_assertions)]
 pub mod simulated_mailbox;
-#[cfg(debug_assertions)]
-pub mod simulation;
 
 use std::any::Any;
-use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::Result;
+
+use notifications::{CARD_HEIGHT, Notification, Notifications};
 
 /// Posted by a component (from any thread) to the island window:
 /// `wparam` = slot and generation, `lparam` = boxed payload.
@@ -52,8 +52,6 @@ pub struct Frame {
     pub body: D2D_RECT_F,
     /// The island shows its expanded shape.
     pub expanded: bool,
-    /// The island is expanded to show a notification.
-    pub peeking: bool,
     pub scale: f32,
 }
 
@@ -77,26 +75,25 @@ pub enum SystemEvent {
 }
 
 /// What the island must do after a component handled something.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct Response {
     pub redraw: bool,
     /// A body height or an indicator width changed (implies a redraw).
     pub relayout: bool,
-    /// Expand the island for this long to show a notification.
-    pub peek: Option<Duration>,
+    /// To show in the island (spec NTF). `Components` moves them to the
+    /// waiting line: a response returned to the island holds none.
+    pub notifications: Vec<Notification>,
 }
 
 impl Response {
-    pub const NONE: Self = Self { redraw: false, relayout: false, peek: None };
-    pub const REDRAW: Self = Self { redraw: true, ..Self::NONE };
-    pub const RELAYOUT: Self = Self { relayout: true, ..Self::NONE };
+    pub const NONE: Self = Self { redraw: false, relayout: false, notifications: Vec::new() };
+    // Spelled out: a constant cannot drop the rest of `NONE` (`..Self::NONE`).
+    pub const REDRAW: Self = Self { redraw: true, relayout: false, notifications: Vec::new() };
+    pub const RELAYOUT: Self = Self { redraw: false, relayout: true, notifications: Vec::new() };
 
-    pub fn merge(self, other: Self) -> Self {
-        Self {
-            redraw: self.redraw | other.redraw,
-            relayout: self.relayout | other.relayout,
-            peek: self.peek.max(other.peek),
-        }
+    pub fn merge(mut self, mut other: Self) -> Self {
+        self.notifications.append(&mut other.notifications);
+        Self { redraw: self.redraw | other.redraw, relayout: self.relayout | other.relayout, ..self }
     }
 }
 
@@ -173,7 +170,7 @@ pub trait Component {
     }
 
     /// Height of the body in the expanded island, in DIPs (0: none).
-    fn body_height(&self, _peeking: bool) -> f32 {
+    fn body_height(&self) -> f32 {
         0.0
     }
 
@@ -202,11 +199,6 @@ pub trait Component {
     }
 
     fn on_option(&mut self, _option: usize, _value: bool) -> Response {
-        Response::NONE
-    }
-
-    /// The island collapsed after a notification.
-    fn on_peek_end(&mut self) -> Response {
         Response::NONE
     }
 }
@@ -244,9 +236,7 @@ pub struct Components {
     /// Incremented at each creation, so that a message posted by a dropped
     /// instance never reaches a later one.
     generations: Vec<u16>,
-    /// Debug builds: the simulated new mail card while it is shown (spec SKL, AC16).
-    #[cfg(debug_assertions)]
-    simulation: Option<simulation::Simulation>,
+    notifications: Notifications,
     /// Debug builds: the simulated mailboxes, after the registered components
     /// (spec SKL, AC30 to AC34). Empty without `--simulate-mail`.
     #[cfg(debug_assertions)]
@@ -262,8 +252,7 @@ impl Components {
             slots: REGISTRY.iter().map(|_| None).collect(),
             options,
             generations: vec![0; REGISTRY.len()],
-            #[cfg(debug_assertions)]
-            simulation: None,
+            notifications: Notifications::default(),
             #[cfg(debug_assertions)]
             extra: Vec::new(),
             #[cfg(debug_assertions)]
@@ -318,6 +307,7 @@ impl Components {
             }
             (false, true) => {
                 *slot = None;
+                self.notifications.drop_sender(index);
                 Ok(true)
             }
             _ => Ok(false),
@@ -328,33 +318,56 @@ impl Components {
     /// `None` when the option does not exist.
     pub fn set_option(&mut self, index: usize, option: usize, value: bool) -> Option<Response> {
         *self.options.get_mut(index)?.get_mut(option)? = value;
-        Some(match self.slots[index].as_mut() {
+        let response = match self.slots[index].as_mut() {
             Some(component) => component.on_option(option, value),
             None => Response::NONE,
-        })
+        };
+        Some(self.notifications.take(Some(index), response))
     }
 
     /// Routes a `WM_TIMER`. `None` when the id belongs to no component.
     pub fn on_timer(&mut self, timer_id: usize) -> Option<Response> {
         let index = timer_id.checked_sub(TIMER_BASE)?;
-        let component = self.slots.get_mut(index)?.as_mut()?;
-        Some(component.on_timer())
+        let response = self.slots.get_mut(index)?.as_mut()?.on_timer();
+        Some(self.notifications.take(Some(index), response))
     }
 
+    /// Calls `f` on every component and moves their notifications to the
+    /// waiting line, tagged with their sender (spec NTF).
     fn each(&mut self, mut f: impl FnMut(&mut dyn Component) -> Response) -> Response {
-        self.all_mut().fold(Response::NONE, |response, component| response.merge(f(component)))
+        let mut response = Response::NONE;
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if let Some(component) = slot {
+                let own = f(component.as_mut());
+                response = response.merge(self.notifications.take(Some(index), own));
+            }
+        }
+        #[cfg(debug_assertions)]
+        for component in self.extra.iter_mut() {
+            let own = f(component);
+            response = response.merge(self.notifications.take(None, own));
+        }
+        response
     }
 
     pub fn on_event(&mut self, event: SystemEvent) -> Response {
+        if let SystemEvent::ScaleChanged(scale) = event {
+            self.notifications.rescale(scale);
+        }
         self.each(|component| component.on_event(event))
     }
 
+    /// While a notification is shown, the components' bodies are not drawn and
+    /// have no click target: only the card reacts.
     pub fn on_click(&mut self, point: Point) -> Response {
+        self.notifications.on_click(point);
         self.each(|component| component.on_click(point))
     }
 
     pub fn on_hover(&mut self, point: Option<Point>) -> Response {
-        self.each(|component| component.on_hover(point))
+        let mut response = self.each(|component| component.on_hover(point));
+        response.redraw |= self.notifications.on_hover(point);
+        response
     }
 
     /// Routes a `WM_COMPONENT` payload; dropped when its sender no longer exists.
@@ -364,17 +377,39 @@ impl Components {
         if self.generations.get(index) != Some(&generation) {
             return Response::NONE;
         }
-        match self.slots.get_mut(index).and_then(Option::as_mut) {
+        let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
             Some(component) => component.on_message(payload),
             None => Response::NONE,
-        }
+        };
+        self.notifications.take(Some(index), response)
     }
 
-    /// Sum of the body heights and the spacing between them, in DIPs.
-    pub fn body_height(&self, peeking: bool) -> f32 {
-        let heights = self.all().map(|component| component.body_height(peeking)).chain(self.simulated_height(peeking));
+    /// Body height in DIPs: the notification card when `notification` and one
+    /// is shown, otherwise the sum of the component bodies and the spacing
+    /// between them.
+    pub fn body_height(&self, notification: bool) -> f32 {
+        if notification {
+            return if self.notifications.is_shown() { CARD_HEIGHT } else { 0.0 };
+        }
+        let heights = self.all().map(|component| component.body_height());
         let (total, count) = heights.filter(|h| *h > 0.0).fold((0.0, 0), |(total, count), h| (total + h, count + 1));
         total + BODY_SPACING * (count.max(1) - 1) as f32
+    }
+
+    pub fn notification_shown(&self) -> bool {
+        self.notifications.is_shown()
+    }
+
+    /// Shows the next waiting notification in place of the current one.
+    /// False when none waits.
+    pub fn show_next(&mut self) -> bool {
+        self.notifications.show_next()
+    }
+
+    /// The island collapsed. Returns true when a notification was shown (the
+    /// surface can shrink).
+    pub fn end_notification(&mut self) -> bool {
+        self.notifications.end()
     }
 
     /// Draws each component in its own slot and body slice. `frame` holds the
@@ -384,6 +419,7 @@ impl Components {
         let padding = if frame.expanded { SLOT_PADDING.1 } else { SLOT_PADDING.0 };
         let mut left = frame.row.left + padding * s;
         let mut right = frame.row.right - padding * s;
+        let shown = self.notifications.is_shown();
         let mut top = frame.body.top;
         for component in self.all_mut() {
             let width = component.row_width() * s;
@@ -397,7 +433,8 @@ impl Components {
                     Side::Right => right -= width + SLOT_GAP * s,
                 }
             }
-            let height = component.body_height(frame.peeking) * s;
+            // While a notification is shown, the card takes the body (NTF AC1).
+            let height = if shown { 0.0 } else { component.body_height() * s };
             let body = D2D_RECT_F { top, bottom: top + height, ..frame.body };
             if height > 0.0 {
                 top += height + BODY_SPACING * s;
@@ -405,25 +442,22 @@ impl Components {
             let own = Frame { slot, body, ..*frame };
             component.draw(target, &own);
         }
-        #[cfg(debug_assertions)]
-        if frame.peeking
-            && let Some(simulation) = self.simulation.as_mut()
-        {
-            let body = D2D_RECT_F { top, bottom: top + simulation.height() * s, ..frame.body };
-            simulation.draw(target, &body, s);
+        if shown {
+            let body = D2D_RECT_F { bottom: frame.body.top + CARD_HEIGHT * s, ..frame.body };
+            self.notifications.draw(target, &body, s);
         }
     }
 
-    /// Debug builds: shows a simulated new mail notification (spec SKL, AC16).
+    /// Debug builds: queues a simulated new mail notification (spec SKL, AC16).
     #[cfg(debug_assertions)]
-    pub fn simulate(&mut self, scale: f32) -> Response {
-        match simulation::Simulation::new(scale) {
-            Ok(simulation) => {
-                self.simulation = Some(simulation);
-                Response { peek: Some(simulation::PEEK), ..Response::NONE }
-            }
-            Err(_) => Response::NONE,
-        }
+    pub fn simulate(&mut self) {
+        let notification = Notification {
+            title: "Notch (simulated)".into(),
+            note: String::new(),
+            text: "Simulated new mail".into(),
+            click: None,
+        };
+        self.notifications.take(None, Response { notifications: vec![notification], ..Response::NONE });
     }
 
     /// Debug builds: plays the next step of the simulated mail scenario,
@@ -439,33 +473,6 @@ impl Components {
         }
         self.mail_step += 1;
         let response = simulated_mailbox::play(self.mail_step, &mut self.extra);
-        (response, self.mail_step >= simulated_mailbox::STEPS)
-    }
-
-    /// The island collapsed after a notification. Returns true when a body
-    /// went away (the surface can shrink).
-    pub fn end_peek(&mut self) -> bool {
-        let relayout = self.each(|component| component.on_peek_end()).relayout;
-        #[cfg(debug_assertions)]
-        {
-            self.simulation.take().is_some() || relayout
-        }
-        #[cfg(not(debug_assertions))]
-        {
-            relayout
-        }
-    }
-
-    /// Height of the simulated card's body while peeking, if any.
-    fn simulated_height(&self, peeking: bool) -> Option<f32> {
-        #[cfg(debug_assertions)]
-        {
-            self.simulation.as_ref().filter(|_| peeking).map(|simulation| simulation.height())
-        }
-        #[cfg(not(debug_assertions))]
-        {
-            let _ = peeking;
-            None
-        }
+        (self.notifications.take(None, response), self.mail_step >= simulated_mailbox::STEPS)
     }
 }

@@ -265,10 +265,7 @@ impl Component for Outlook365Calendar {
         Side::Left
     }
 
-    fn body_height(&self, peeking: bool) -> f32 {
-        if peeking {
-            return 0.0;
-        }
+    fn body_height(&self) -> f32 {
         match self.status {
             Status::Waiting => 0.0,
             Status::NeedsSignIn | Status::AdminApproval => ROW_HEIGHT,

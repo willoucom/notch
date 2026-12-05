@@ -1,6 +1,6 @@
 # MBX — Mailbox display
 
-Depends on: CMP (components and settings panel), CLK (clock)
+Depends on: CMP (components and settings panel), CLK (clock), NTF (notifications)
 
 ## Goal
 
@@ -35,13 +35,12 @@ Everything else below is the same for every mail component.
 
 ### New mail notification
 
-- When a check finds an unread message that was not there at the previous check, the island expands for 5 seconds and shows its sender and subject, then collapses (it stays expanded while the mouse is over it).
+- When a check finds an unread message that was not there at the previous check, the component sends an island notification (spec NTF): the sender as title, the subject as text.
 - Several new messages at once in one mailbox: the most recent one is shown, followed by "and N more".
 - The first check after launch, after enabling the component or after a sign-in does not notify: messages already there are not new.
 - A notification shows only the mail that is new at that moment: a mailbox whose notification has already ended does not show it again when another mailbox notifies.
-- New mail in several mailboxes at the same time: one notification per mailbox, together, in the settings panel order.
+- New mail in several mailboxes at the same time: one notification per mailbox, shown one after the other (spec NTF), in order of arrival.
 - Clicking a notification opens its message, as a row of the list does.
-- The notification never takes focus.
 - A "Notify on new mail" option, under each mail component in the settings panel, turns its notifications on or off; on by default; its state persists across restarts.
 
 ### Errors
@@ -57,7 +56,7 @@ Everything else below is the same for every mail component.
 - **AC3** — Given no unread message, then nothing is shown for the component in the collapsed island and the expanded island shows its empty-list text.
 - **AC4** — Given 7 unread messages, when the island expands, then it shows the 5 most recent, newest first, with sender, subject on one line and received time, below the clock.
 - **AC5** — Given the expanded list, when a row is clicked, then that message opens in the service's web mail in the default browser.
-- **AC6** — Given notifications are on, when a new message arrives, then at the next check the island expands for 5 seconds with its sender and subject, then collapses, without taking focus.
+- **AC6** — Given notifications are on, when a new message arrives, then at the next check the island shows a notification (NTF AC1) with its sender and subject.
 - **AC7** — Given 2 new messages arrive in one mailbox between two checks, then the notification shows the most recent one and "and 1 more".
 - **AC8** — Given unread messages exist when the application starts, then no notification is shown for them.
 - **AC9** — Given "Notify on new mail" is unchecked under a component, when a new message arrives in its mailbox, then its counter and list update but the island does not expand; the option state survives a restart.
@@ -65,7 +64,7 @@ Everything else below is the same for every mail component.
 - **AC11** — Given the network is cut, then the last counter and list stay shown with a dimmed icon.
 - **AC12** — Given two mail components with unread messages, then both counters are on the right in the settings panel order, and both lists are in the expanded island in the same order, with the same layout; only the icons and the texts differ.
 - **AC13** — Given a notification of one mailbox has ended, when another mailbox gets a new message, then the island shows only the new message.
-- **AC14** — Given two mailboxes get a new message between the same two checks, then the island shows both notifications together, in the settings panel order.
+- **AC14** — Replaced by NTF AC5: the notifications of two mailboxes that get a new message between the same two checks show one after the other, in order of arrival.
 - **AC15** — Given Outlook 365 alone is enabled, then it looks and behaves exactly as before this spec (OTK AC2 to AC12 hold).
 
 ## Impact on existing specs
@@ -73,3 +72,8 @@ Everything else below is the same for every mail component.
 - **OTK**: its "Collapsed island", "Expanded island", "New mail notification" and "Errors" sections become this display, with the envelope icon and its own texts ("No unread mail", "Sign in to see your mail", "Your organization requires an administrator to approve Notch"). No behavior changes for the user; OTK's criteria stay as they are.
 - **OTC**: none. Its list keeps its own rows; it follows the settings panel order with the mail lists, as OTC AC13 already says.
 - **SKL**: none. The simulated notification (SKL AC15 to AC18) keeps looking like a mail notification.
+- **NTF**: the new mail notification is an NTF notification: NTF shows it (AC6), and shows the notifications of several mailboxes one after the other (AC14).
+
+## Changes
+
+- New mail notifications are shown by spec NTF (issue #28): AC6 refers to NTF AC1, and AC14 is replaced by NTF AC5.

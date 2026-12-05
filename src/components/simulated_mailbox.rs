@@ -20,13 +20,20 @@ const LABELS_A: Labels = Labels {
     empty: "No unread mail (Simulated A)",
     sign_in: "Sign in to see Simulated A",
     admin_approval: "Simulated A needs an administrator",
+    open: print_click,
 };
 const LABELS_B: Labels = Labels {
     glyph: 0xE715,
     empty: "No unread mail (Simulated B)",
     sign_in: "Sign in to see Simulated B",
     admin_approval: "Simulated B needs an administrator",
+    open: print_click,
 };
+
+/// Opens nothing: the console shows which message was clicked (spec SKL, AC32).
+fn print_click(link: &str) {
+    println!("Simulated click: {link}");
+}
 
 pub struct SimulatedMailbox {
     name: &'static str,
@@ -101,8 +108,8 @@ impl Component for SimulatedMailbox {
         self.mailbox.row_width()
     }
 
-    fn body_height(&self, peeking: bool) -> f32 {
-        self.mailbox.body_height(peeking)
+    fn body_height(&self) -> f32 {
+        self.mailbox.body_height()
     }
 
     fn on_event(&mut self, event: SystemEvent) -> Response {
@@ -114,7 +121,7 @@ impl Component for SimulatedMailbox {
 
     fn on_click(&mut self, point: Point) -> Response {
         match self.mailbox.on_click(point) {
-            Click::Open(link) => println!("Simulated click: {link}"),
+            Click::Open(link) => print_click(&link),
             Click::SignIn => println!("Simulated click: sign in (Simulated {})", self.name),
             Click::None => {}
         }
@@ -123,9 +130,5 @@ impl Component for SimulatedMailbox {
 
     fn on_hover(&mut self, point: Option<Point>) -> Response {
         self.mailbox.on_hover(point)
-    }
-
-    fn on_peek_end(&mut self) -> Response {
-        self.mailbox.end_peek()
     }
 }

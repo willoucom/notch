@@ -16,18 +16,18 @@ D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user se
 | `src/components/outlook365/worker.rs` | Worker thread: token, HTTP, JSON, network events; posts results to the UI thread. |
 | `src/components/outlook365/auth.rs` | WAM token acquisition (silent and interactive). |
 | `src/components/outlook365/graph.rs` | Graph `$batch` request (WinHTTP) and response parsing (`Windows.Data.Json`). |
-| `src/components/mod.rs` | Layout regions, options, clicks, hover, component messages, notifications. |
-| `src/island.rs` | Variable expanded height, notification "peek", click and hover routing. |
+| `src/components/mod.rs` | Layout regions, options, clicks, hover, component messages. |
+| `src/island.rs` | Variable expanded height, click and hover routing. |
 | `src/settings/store.rs`, `src/settings/window.rs` | Component options (`outlook365.notify`). |
 
 ## Component framework changes (CMP)
 
-- **Layout regions**: `Frame` replaces `pill` with `row` (the top strip of the shape, `COLLAPSED.height` high; in the collapsed island it is the whole shape), `slot` (the component's indicator area in the row), `body` (the component's slice below the row, laid out for the fully expanded shape and clipped by the island while it grows), `progress` (0 collapsed → 1 expanded), `peeking` and `scale`. The clock draws centered in `row`: with no body content this is the whole shape, as in CLK; with a mail list, the clock stays on top (spec OTK).
-- **Expanded height**: `fn body_height(&self, peeking: bool) -> f32` (DIP, default 0; while peeking, only a component with a notification has a body). The expanded shape height = row + sum of body heights + padding, with a minimum of 110 DIP (SKL). The island recomputes its surface size when a body height changes.
+- **Layout regions**: `Frame` replaces `pill` with `row` (the top strip of the shape, `COLLAPSED.height` high; in the collapsed island it is the whole shape), `slot` (the component's indicator area in the row), `body` (the component's slice below the row, laid out for the fully expanded shape and clipped by the island while it grows), `expanded` and `scale`. The clock draws centered in `row`: with no body content this is the whole shape, as in CLK; with a mail list, the clock stays on top (spec OTK).
+- **Expanded height**: `fn body_height(&self) -> f32` (DIP, default 0; while a notification is shown, the island counts the card instead, spec NTF). The expanded shape height = row + sum of body heights + padding, with a minimum of 110 DIP (SKL). The island recomputes its surface size when a body height changes.
 - **Collapsed slots**: `fn row_width(&self) -> f32` for right-aligned indicators; the island lays them out from the right edge of the row.
 - **Input**: `fn on_click(&mut self, point) -> Response` and `fn on_hover(&mut self, point: Option<Point>) -> Response`, in physical pixels, routed by the island from `WM_LBUTTONUP` / `WM_MOUSEMOVE` / `WM_MOUSELEAVE`.
 - **Component messages**: `Host::poster` (`Poster`, window handle and slot as integers, so it can be sent to another thread) posts `WM_COMPONENT` (`WM_APP + 2`) with the slot index, a creation generation and the boxed payload to the island window; the island hands it to the slot's `on_message`, or drops it when the slot is empty or holds a later instance (component disabled meanwhile).
-- **Response**: handlers (including `on_timer` and `on_event`) return `Response { redraw, relayout, peek: Option<Duration> }`. `peek` asks the island to expand for that duration ("peek" state, island timer id 2), then collapse unless the mouse is over it. While peeking, `Frame::peeking` is true so the component draws its notification instead of its list.
+- **Response**: handlers (including `on_timer` and `on_event`) return `Response { redraw, relayout, notifications }`. `notifications` are shown by the island (spec NTF, "Sending").
 - **Default state**: `Descriptor::enabled_by_default` (clock: true; Outlook 365: false, it signs in). `Host::by_user` tells a component enabled from the settings panel from one restored at launch (only the former opens the sign-in dialog by itself).
 - **Options**: `Descriptor::options: &'static [OptionDescriptor { id, name, default }]`. The store keeps `<component>.<option>=0|1` keys; option states are a few booleans held by the manager whether the component is enabled or not. `create` receives them in `Host::options`; changes reach the component through `on_option(id, value)`.
 - **Settings panel**: one indented checkbox per option under its component, disabled while the component is unchecked.
@@ -62,9 +62,9 @@ D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user se
 
 ## Display
 
-New message detection, the counter, the list and the notification card moved to `src/components/mailbox.rs` (spec MBX), so that every mail component shares them. `Outlook365` gives its labels (envelope glyph U+E715, its three texts), turns the `Message` values of `inbox.rs` into `mailbox::Mail` and maps the worker's problems.
+New message detection, the counter and the list moved to `src/components/mailbox.rs` (spec MBX), so that every mail component shares them; the notification card is spec NTF's. `Outlook365` gives its labels (envelope glyph U+E715, its three texts, `open_link`), turns the `Message` values of `inbox.rs` into `mailbox::Mail` and maps the worker's problems.
 
-- Click on a row or on the notification: `Mailbox` returns the link; `microsoft365::open_link` opens it with `ShellExecuteW("open", webLink)` on a short-lived thread (it dispatches window messages while it runs, which would reach the island in the middle of the click), after checking that the link is `https://` on an `outlook.office.com` / `outlook.office365.com` host.
+- Click on a row: `Mailbox` returns the link; click on the notification: its closure calls `Labels::open` with the link. Either way, `microsoft365::open_link` opens it with `ShellExecuteW("open", webLink)` on a short-lived thread (it dispatches window messages while it runs, which would reach the island in the middle of the click), after checking that the link is `https://` on an `outlook.office.com` / `outlook.office365.com` host.
 
 ## Settings
 
