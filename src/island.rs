@@ -5,7 +5,6 @@
 //! a component's timer only exists while that component is enabled.
 
 use std::cell::{Cell, RefCell};
-use std::time::Duration;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -43,8 +42,10 @@ const BODY_GAP: f32 = 4.0;
 const BODY_INSET: f32 = 20.0;
 /// Space below the bodies, in DIPs.
 const BODY_BOTTOM: f32 = 16.0;
-/// End of a notification "peek". Component timers use ids from 100 up.
+/// End of a notification's display time. Component timers use ids from 100 up.
 const PEEK_TIMER_ID: usize = 2;
+/// Display time of a notification (spec NTF, AC1).
+const PEEK_MS: u32 = 5_000;
 /// `--measure-toggle`: expands and collapses the island by itself.
 const MEASURE_TIMER_ID: usize = 3;
 /// Time between two shape changes of the measurement, as a hover in then out.
@@ -80,9 +81,7 @@ struct App {
     /// The button release that ends a double click, not handed to the components.
     skip_button_up: bool,
     tracking_mouse: bool,
-    /// Expanded to show a notification; cleared once collapsed again.
-    peeking: bool,
-    /// The peek duration is running.
+    /// The display time of the notification shown is running.
     peek_timer: bool,
     dpi: u32,
     scale: f32,
@@ -130,8 +129,8 @@ impl App {
     }
 
     /// Expanded shape height in DIPs, for the bodies shown in that state.
-    fn expanded_height(&self, peeking: bool) -> f32 {
-        let body = self.components.body_height(peeking);
+    fn expanded_height(&self, notification: bool) -> f32 {
+        let body = self.components.body_height(notification);
         if body > 0.0 {
             EXPANDED.height.max(COLLAPSED.height + BODY_GAP + body + BODY_BOTTOM)
         } else {
@@ -143,7 +142,8 @@ impl App {
         let s = self.scale;
         let max_w = self.canvas.cx as f32;
         let max_h = self.canvas.cy as f32;
-        let has_body = self.components.body_height(self.peeking) > 0.0;
+        let showing = self.components.notification_shown();
+        let has_body = self.components.body_height(showing) > 0.0;
         let line = !self.expanded && self.minimized();
         let geometry = if self.expanded {
             &EXPANDED
@@ -153,7 +153,7 @@ impl App {
             &COLLAPSED
         };
         let width = (geometry.width * s).min(max_w);
-        let height = if self.expanded { self.expanded_height(self.peeking) } else { geometry.height };
+        let height = if self.expanded { self.expanded_height(showing) } else { geometry.height };
         let height = (height * s).min(max_h);
         let radius = geometry.radius * s;
 
@@ -168,7 +168,7 @@ impl App {
         let body_left = (max_w - EXPANDED.width * s) / 2.0 + BODY_INSET * s;
         let body_top = (COLLAPSED.height + BODY_GAP) * s;
         let body = D2D_RECT_F { left: body_left, top: body_top, right: max_w - body_left, bottom: body_top };
-        let frame = Frame { row, slot: row, body, expanded: self.expanded, peeking: self.peeking, scale: s };
+        let frame = Frame { row, slot: row, body, expanded: self.expanded, scale: s };
 
         let Self { renderer, pill_brush, components, hwnd, origin, .. } = self;
         renderer.draw(|target| unsafe {
@@ -252,41 +252,46 @@ impl App {
     }
 
     fn apply(&mut self, response: Response) {
-        if let Some(duration) = response.peek {
-            self.peek(duration);
-        }
-        if response.relayout || response.peek.is_some() {
+        if response.relayout {
             self.relayout();
         } else if response.redraw {
             self.redraw();
         }
+        self.next();
     }
 
-    /// Expands to show a notification for `duration`, unless the mouse is
-    /// already over the island (the user sees it expanded).
-    fn peek(&mut self, duration: Duration) {
-        if self.tracking_mouse {
-            // Not shown: not shown later with another notification either
-            // (MBX AC13). During a peek, it joins the cards already shown.
-            if !self.peeking {
-                self.components.end_peek();
-            }
-            return;
+    /// Shows a waiting notification when the island is free: mouse away and
+    /// no display time running (spec NTF, AC1, AC4, AC5).
+    fn next(&mut self) {
+        if !self.tracking_mouse && !self.peek_timer {
+            self.show_next();
         }
-        self.peeking = true;
+    }
+
+    /// Shows the next waiting notification for its display time, in place of
+    /// the current one and without a collapse. False when none waits.
+    fn show_next(&mut self) -> bool {
+        if !self.components.show_next() {
+            return false;
+        }
         self.peek_timer = true;
         unsafe {
-            SetTimer(Some(self.hwnd), PEEK_TIMER_ID, duration.as_millis() as u32, None);
+            SetTimer(Some(self.hwnd), PEEK_TIMER_ID, PEEK_MS, None);
         }
-        self.set_expanded(true);
+        self.expanded = true;
+        self.relayout();
+        true
     }
 
-    fn end_peek_timer(&mut self) {
+    /// The notification shown ended: its display time is up or its sender
+    /// was disabled. With the mouse over the island it stays (AC3); otherwise
+    /// the next one shows, or the island collapses (AC1, AC5).
+    fn end_notification(&mut self) {
         self.peek_timer = false;
         unsafe {
             let _ = KillTimer(Some(self.hwnd), PEEK_TIMER_ID);
         }
-        if !self.tracking_mouse {
+        if !self.tracking_mouse && !self.show_next() {
             self.set_expanded(false);
         }
     }
@@ -303,17 +308,14 @@ impl App {
     }
 
     /// Debug builds: the simulation delay ended (one shot). Like a real
-    /// notification, nothing shows while the mouse is over the island.
+    /// notification, it waits while the mouse is over the island.
     #[cfg(debug_assertions)]
     fn simulate(&mut self) {
         unsafe {
             let _ = KillTimer(Some(self.hwnd), SIMULATE_TIMER_ID);
         }
-        if self.tracking_mouse {
-            return;
-        }
-        let response = self.components.simulate(self.scale);
-        self.apply(response);
+        self.components.simulate();
+        self.next();
     }
 
     /// Debug builds: the next step of the simulated mail scenario; the timer
@@ -336,12 +338,9 @@ impl App {
             return;
         }
         self.expanded = expanded;
-        if !expanded {
-            // The surface shrinks when a notification-only body went away.
-            if self.peeking && self.components.end_peek() {
-                let _ = self.layout();
-            }
-            self.peeking = false;
+        // The surface shrinks when the card went away.
+        if !expanded && self.components.end_notification() {
+            let _ = self.layout();
         }
         let _ = self.draw();
     }
@@ -352,12 +351,17 @@ impl App {
 pub fn set_component(index: usize, enabled: bool) -> bool {
     let mut actual = !enabled;
     with_app(|app| {
+        let showing = app.components.notification_shown();
         let changed = app.components.set_enabled(index, enabled, app.hwnd, app.scale, true).unwrap_or(false);
         let states = app.components.states();
         actual = states.get(index).copied().unwrap_or(false);
         if changed {
             let _ = settings::store::save(&states, app.components.options());
             app.relayout();
+        }
+        // The notification shown came from the disabled component (NTF AC7).
+        if showing && !app.components.notification_shown() {
+            app.end_notification();
         }
     });
     actual
@@ -464,7 +468,6 @@ pub fn run(measure_toggle: bool, simulate_mail: bool) -> Result<()> {
             held_click: None,
             skip_button_up: false,
             tracking_mouse: false,
-            peeking: false,
             peek_timer: false,
             dpi: 96,
             scale: 1.0,
@@ -533,9 +536,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_MOUSELEAVE => {
             with_app(|app| {
                 app.tracking_mouse = false;
+                // Shows a waiting notification without a collapse (NTF AC4).
                 let response = app.components.on_hover(None);
                 app.apply(response);
-                // A running notification keeps the island expanded until its end.
+                // A notification shown keeps the island expanded until its end.
                 if !app.peek_timer {
                     app.set_expanded(false);
                 }
@@ -590,7 +594,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let expanded = !app.expanded;
                     app.set_expanded(expanded);
                 } else if id == PEEK_TIMER_ID {
-                    app.end_peek_timer();
+                    app.end_notification();
                 } else if id == CLICK_TIMER_ID {
                     app.release_click();
                 } else if let Some(response) = app.components.on_timer(id) {

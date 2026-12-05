@@ -49,7 +49,7 @@ The counter, the list, the new mail notification, the "Notify on new mail" optio
 - **AC5** — Given 7 unread messages, when the island expands, then it shows the 5 most recent, newest first, with sender, subject on one line and received time, below the clock.
 - **AC6** — Given the expanded list, when a row is clicked, then that message opens in Outlook on the web in the default browser.
 - **AC7** — Given a message is read in Outlook on the web, then the counter and the list reflect it within 60 seconds.
-- **AC8** — Given notifications are on, when a new message arrives, then within 60 seconds the island expands for 5 seconds with its sender and subject, then collapses, without taking focus.
+- **AC8** — Given notifications are on, when a new message arrives, then within 60 seconds the island shows a notification (NTF AC1) with its sender and subject; when it is clicked, then that message opens in Outlook on the web.
 - **AC9** — Given 2 new messages arrive between two checks, then the notification shows the most recent one and "and 1 more".
 - **AC10** — Given unread messages exist when the application starts, then no notification is shown for them.
 - **AC11** — Given "Notify on new mail" is unchecked, when a new message arrives, then the counter and list update but the island does not expand; the option state survives a restart.
@@ -68,3 +68,7 @@ The counter, the list, the new mail notification, the "Notify on new mail" optio
 - **SKL**: the expanded island no longer has a fixed 420 × 110 DIP size; its height follows its content (here, the mail list).
 - **MBX**: the display of the unread mail, first described here, is shared with the other mail components; its behavior is unchanged.
 - **CMP**: the settings panel shows options under a component ("Notify on new mail" under Outlook 365), enabled only when the component is enabled; option states persist like component states.
+
+## Changes
+
+- The new mail notification is an island notification (spec NTF, issue #28): AC8 refers to NTF for its display and says that clicking it opens the message.

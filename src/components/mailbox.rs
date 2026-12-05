@@ -1,9 +1,7 @@
 //! Mailbox display shared by the mail components (spec MBX): unread counter
 //! in the row, latest unread messages in the body, island notification on new
-//! mail. Each component gives its icon, its texts and its messages; the
-//! display depends on no service.
-
-use std::time::Duration;
+//! mail (spec NTF). Each component gives its icon, its texts and its messages;
+//! the display depends on no service.
 
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
@@ -12,11 +10,8 @@ use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
 use windows::core::Result;
 
 use super::list::{self, Brushes, Lines, ROW_HEIGHT, Targets, Text};
+use super::notifications::Notification;
 use super::{Frame, Point, Response};
-
-const PEEK: Duration = Duration::from_secs(5);
-/// Notification card height in DIPs (also used by the simulated card, spec SKL).
-pub(crate) const CARD_HEIGHT: f32 = 44.0;
 
 /// What differs from one mail component to another (spec MBX, "What each
 /// mail component provides").
@@ -26,6 +21,9 @@ pub struct Labels {
     pub empty: &'static str,
     pub sign_in: &'static str,
     pub admin_approval: &'static str,
+    /// Opens a message link, with the component's own link check; called by
+    /// a click on a notification.
+    pub open: fn(&str),
 }
 
 /// One unread message.
@@ -67,7 +65,6 @@ enum Status {
 #[derive(Clone, Copy)]
 enum Target {
     Open(usize),
-    Notice,
     SignIn,
 }
 
@@ -76,13 +73,6 @@ struct Seen {
     newest: u64,
     ids: Vec<String>,
     unread: u32,
-}
-
-struct Notice {
-    sender: String,
-    subject: String,
-    more: u32,
-    link: String,
 }
 
 pub struct Mailbox {
@@ -99,12 +89,10 @@ pub struct Mailbox {
     times: Vec<String>,
     /// `None`: the next update only records the state (no notification).
     seen: Option<Seen>,
-    notice: Option<Notice>,
     /// Width of the counter text, in DIPs.
     count_width: f32,
-    /// Text layouts of the rows and of the notification, built for `layout_width`.
+    /// Text layouts of the rows, built for `layout_width`.
     rows: Vec<(usize, Lines)>,
-    card: Option<Lines>,
     layout_width: f32,
     targets: Targets<Target>,
 }
@@ -122,10 +110,8 @@ impl Mailbox {
             messages: Vec::new(),
             times: Vec::new(),
             seen: None,
-            notice: None,
             count_width: 0.0,
             rows: Vec::new(),
-            card: None,
             layout_width: 0.0,
             targets: Targets::new(),
         })
@@ -141,14 +127,15 @@ impl Mailbox {
         if signed_in {
             self.seen = None;
         }
-        let notice = match &self.seen {
+        let notification = match &self.seen {
             Some(seen) if self.notify => detect(seen, unread, &latest).map(|(index, more)| {
                 let message = &latest[index];
-                Notice {
-                    sender: message.sender.clone(),
-                    subject: message.subject.clone(),
-                    more,
-                    link: message.link.clone(),
+                let (open, link) = (self.labels.open, message.link.clone());
+                Notification {
+                    title: message.sender.clone(),
+                    note: if more > 0 { format!("and {more} more") } else { String::new() },
+                    text: message.subject.clone(),
+                    click: Some(Box::new(move || open(&link))),
                 }
             }),
             _ => None,
@@ -170,13 +157,7 @@ impl Mailbox {
         self.targets.reset_hover();
         self.count_width = self.text.label_width(&count_text(self.unread));
 
-        let mut response = Response::RELAYOUT;
-        if notice.is_some() {
-            self.notice = notice;
-            self.card = None;
-            response.peek = Some(PEEK);
-        }
-        response
+        Response { notifications: notification.into_iter().collect(), ..Response::RELAYOUT }
     }
 
     pub fn problem(&mut self, problem: Problem) -> Response {
@@ -194,22 +175,9 @@ impl Mailbox {
                 self.times.clear();
                 self.rows.clear();
                 self.seen = None;
-                self.notice = None;
-                self.card = None;
                 self.targets.reset_hover();
                 Response::RELAYOUT
             }
-        }
-    }
-
-    /// The island collapsed after a notification: the notification is over
-    /// and is not shown again with another one (MBX AC13).
-    pub fn end_peek(&mut self) -> Response {
-        if self.notice.take().is_some() {
-            self.card = None;
-            Response::RELAYOUT
-        } else {
-            Response::NONE
         }
     }
 
@@ -236,10 +204,7 @@ impl Mailbox {
         }
     }
 
-    pub fn body_height(&self, peeking: bool) -> f32 {
-        if peeking {
-            return if self.notice.is_some() { CARD_HEIGHT } else { 0.0 };
-        }
+    pub fn body_height(&self) -> f32 {
         match self.status {
             Status::Waiting => 0.0,
             Status::NeedsSignIn | Status::AdminApproval => ROW_HEIGHT,
@@ -268,7 +233,6 @@ impl Mailbox {
             Some(Target::Open(index)) => {
                 self.messages.get(index).map_or(Click::None, |message| Click::Open(message.link.clone()))
             }
-            Some(Target::Notice) => self.notice.as_ref().map_or(Click::None, |notice| Click::Open(notice.link.clone())),
             Some(Target::SignIn) => Click::SignIn,
             None => Click::None,
         }
@@ -283,7 +247,6 @@ impl Mailbox {
         if width != self.layout_width {
             self.layout_width = width;
             self.rows.clear();
-            self.card = None;
         }
         if self.rows.is_empty() && !self.messages.is_empty() {
             self.rows = self
@@ -296,12 +259,6 @@ impl Mailbox {
                 })
                 .collect();
         }
-        if self.card.is_none()
-            && let Some(notice) = &self.notice
-        {
-            let more = if notice.more > 0 { format!("and {} more", notice.more) } else { String::new() };
-            self.card = self.text.lines(&notice.sender, &more, &notice.subject, width).ok();
-        }
     }
 
     fn draw_body(&mut self, target: &ID2D1RenderTarget, frame: &Frame, brushes: &Brushes) {
@@ -309,14 +266,6 @@ impl Mailbox {
         let body = frame.body;
         self.prepare(body.right - body.left);
 
-        if frame.peeking {
-            let rect = list::row(&body, 0, CARD_HEIGHT, s);
-            self.targets.add(target, rect, Target::Notice, s, brushes);
-            if let Some(card) = &self.card {
-                self.text.draw_lines(target, card, &rect, brushes);
-            }
-            return;
-        }
         let info = match self.status {
             Status::Waiting => return,
             Status::NeedsSignIn => Some((self.labels.sign_in, true)),
@@ -405,20 +354,23 @@ mod tests {
         }
     }
 
-    const LABELS: Labels = Labels { glyph: 0xE715, empty: "empty", sign_in: "sign in", admin_approval: "approval" };
+    fn ignore(_: &str) {}
+
+    const LABELS: Labels =
+        Labels { glyph: 0xE715, empty: "empty", sign_in: "sign in", admin_approval: "approval", open: ignore };
 
     #[test]
-    fn notification_ends_with_the_peek() {
+    fn new_mail_sends_one_notification() {
         let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
         mailbox.update(1, vec![message("a", time(4, 9, 0))], false);
-        let response = mailbox.update(2, vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0))], false);
-        assert_eq!(response.peek, Some(PEEK));
-        assert_eq!(mailbox.body_height(true), CARD_HEIGHT);
+        let latest = vec![message("c", time(4, 11, 0)), message("b", time(4, 10, 0)), message("a", time(4, 9, 0))];
+        let response = mailbox.update(3, latest.clone(), false);
+        assert_eq!(response.notifications.len(), 1);
+        assert_eq!(response.notifications[0].note, "and 1 more");
+        assert!(response.notifications[0].click.is_some());
 
-        // MBX AC13: once ended, the card is not shown with another mailbox's notification.
-        assert!(mailbox.end_peek().relayout);
-        assert_eq!(mailbox.body_height(true), 0.0);
-        assert!(!mailbox.end_peek().relayout);
+        // MBX AC13: a notification is sent once; the next check sends none.
+        assert!(mailbox.update(3, latest, false).notifications.is_empty());
     }
 
     #[test]
@@ -428,22 +380,23 @@ mod tests {
         mailbox.update(1, vec![message("a", time(4, 9, 0))], false);
         let response = mailbox.update(2, vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0))], false);
         assert!(response.relayout);
-        assert_eq!(response.peek, None);
-        assert_eq!(mailbox.body_height(false), 2.0 * ROW_HEIGHT);
+        assert!(response.notifications.is_empty());
+        assert_eq!(mailbox.body_height(), 2.0 * ROW_HEIGHT);
     }
 
     #[test]
     fn mailboxes_share_one_layout() {
         // MBX AC12: only the icon and the texts differ.
-        let other = Labels { glyph: 0xE8A8, empty: "other empty", sign_in: "other sign in", admin_approval: "other" };
+        let other =
+            Labels { glyph: 0xE8A8, empty: "other empty", sign_in: "other sign in", admin_approval: "other", open: ignore };
         let mut first = Mailbox::new(LABELS, 1.0, true).unwrap();
         let mut second = Mailbox::new(other, 1.0, true).unwrap();
         let latest = vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0))];
         first.update(12, latest.clone(), false);
         second.update(12, latest, false);
         assert_eq!(first.row_width(), second.row_width());
-        assert_eq!(first.body_height(false), second.body_height(false));
-        assert_eq!(first.body_height(false), 2.0 * ROW_HEIGHT);
+        assert_eq!(first.body_height(), second.body_height());
+        assert_eq!(first.body_height(), 2.0 * ROW_HEIGHT);
     }
 
     #[test]

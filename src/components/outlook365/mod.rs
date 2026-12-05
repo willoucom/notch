@@ -42,6 +42,7 @@ const LABELS: Labels = Labels {
     empty: "No unread mail",
     sign_in: "Sign in to see your mail",
     admin_approval: "Your organization requires an administrator to approve Notch",
+    open: open_link,
 };
 
 struct Outlook365 {
@@ -69,8 +70,8 @@ impl Component for Outlook365 {
         self.mailbox.row_width()
     }
 
-    fn body_height(&self, peeking: bool) -> f32 {
-        self.mailbox.body_height(peeking)
+    fn body_height(&self) -> f32 {
+        self.mailbox.body_height()
     }
 
     fn on_event(&mut self, event: SystemEvent) -> Response {
@@ -123,9 +124,5 @@ impl Component for Outlook365 {
             self.mailbox.set_notify(value);
         }
         Response::NONE
-    }
-
-    fn on_peek_end(&mut self) -> Response {
-        self.mailbox.end_peek()
     }
 }
