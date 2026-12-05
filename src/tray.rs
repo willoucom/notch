@@ -133,7 +133,7 @@ fn draw_icon(dpi: u32) -> Result<HICON> {
 
     // Icons take straight (non-premultiplied) alpha.
     let mut pixels = renderer.pixels().to_vec();
-    for px in pixels.chunks_exact_mut(4) {
+    for px in pixels.as_chunks_mut::<4>().0 {
         let alpha = px[3] as u32;
         for channel in &mut px[..3] {
             if let Some(straight) = (*channel as u32 * 255 + alpha / 2).checked_div(alpha) {
