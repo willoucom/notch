@@ -23,6 +23,10 @@
 - [x] T21 — Build in debug and release, `cargo clippy`, fix findings
 - [x] T22 — Check AC19 to AC28 by hand
 - [x] T23 — Check AC29 with `scripts/measure.ps1`, record the results below
+- [x] T24 — `src/components/simulated_mailbox.rs`: `SimulatedMailbox`; `Components::extra`, walked after the registered components (AC32, AC34)
+- [x] T25 — `--simulate-mail` argument, `SIMULATE_MAIL_TIMER_ID`, the five-step scenario, debug builds only (AC30, AC31, AC33)
+- [x] T26 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, fix findings
+- [x] T27 — Play the scenario with screen captures, check AC30 to AC34, record the results below
 
 ## Verification results
 
@@ -136,3 +140,15 @@
 | CPU at rest | 0 % | <= 0 % | OK (AC29) |
 | Private memory at rest | 5.8 MB | < 10 MB | OK (AC29) |
 | Private working set at rest | 3.91 MB | < 8 MB | OK (AC29) |
+
+### Simulated mailboxes (T27)
+
+2026-12-05, debug build started with `--simulate-mail` by a script: screenshots of the top of the primary monitor at each step, cursor moved over the island and clicked by `SetCursorPos` and `mouse_event`, console redirected to a file:
+
+| Criterion | Observed | Result |
+| --- | --- | --- |
+| AC30 | Collapsed island: clock, `99+` (B) and `3` (A); no notification; console: `Simulation step 1` | OK |
+| AC31 | Console: steps 1 to 5, 10 seconds apart; island as described for each step (results of spec MBX, T5) | OK |
+| AC32 | Click on A's first row: nothing opens, console `Simulated click: simulated:A/3`; click on B's sign-in text: console `Simulated click: sign in (Simulated B)` | OK |
+| AC33 | Release build started with `--simulate-mail`: no simulated mailbox 3 and 13 seconds after launch | OK |
+| AC34 | `settings.ini` identical before and after (`Get-FileHash`) | OK |

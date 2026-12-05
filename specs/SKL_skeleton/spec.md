@@ -57,6 +57,21 @@ The island notification (OTK, "New mail notification") can only be seen with a M
 - It ignores the "Notify on new mail" option: it is an explicit request.
 - Choosing the entry again before the notification shows restarts the 10-second delay; only one notification shows.
 
+### Simulated mailboxes (debug builds)
+
+The mailbox display (spec MBX) with two mailboxes, their counters, lists, notifications and error states can only be seen with real accounts. Debug builds can simulate two mailboxes and play a fixed scenario through them, so that the display can be checked on any computer, without anyone at the keyboard.
+
+- A debug build started with `--simulate-mail` shows two simulated mailboxes, "Simulated A" and "Simulated B", with the mailbox display of spec MBX. Release builds ignore the argument.
+- They need no account and make no network request. They are not listed in the settings panel and are not saved in the settings; the other components keep their settings.
+- Their notifications are always on. Clicking a row or a notification opens nothing; the console shows which message was clicked.
+- The scenario plays by itself, each step 10 seconds after the previous one, and the console shows each step as it starts:
+  1. Launch: A has 3 unread messages, B has 120; no notification.
+  2. A gets 1 new message and B gets 2, at the same time.
+  3. A gets 1 new message (B's earlier notification has ended).
+  4. A has no unread message left; B's checks fail as if the network were cut.
+  5. B needs a sign-in.
+- After the last step, the mailboxes stay as they are until Notch quits.
+
 ## Acceptance criteria
 
 - **AC1** — Given the application is running, when nothing happens, then the collapsed island is visible at the top center of the primary monitor.
@@ -88,12 +103,18 @@ The island notification (OTK, "New mail notification") can only be seen with a M
 - **AC27** — Given the island minimized by double-click, when an application goes full screen then leaves the foreground, then the island stays minimized.
 - **AC28** — Given an application full screen on another monitor than the island's, then the island stays in its normal state.
 - **AC29** — Given the island minimized, by double-click or by a full-screen application, at rest for 10 s, then `scripts/measure.ps1` meets every P2 budget.
+- **AC30** — Given a debug build started with `--simulate-mail`, then the collapsed island shows the counters `3` and `99+` of the two simulated mailboxes, no notification is shown, and the console shows step 1.
+- **AC31** — Given the simulated scenario, then each step starts 10 seconds after the previous one, the console shows it, and the island shows what the step describes, as spec MBX defines it.
+- **AC32** — Given the simulated mailboxes, when a row or a notification is clicked, then nothing opens and the console shows the clicked message.
+- **AC33** — Given a release build started with `--simulate-mail`, then no simulated mailbox is shown.
+- **AC34** — Given a debug build started with `--simulate-mail`, when Notch quits, then the settings file is unchanged by the simulation.
 
 ## Impact on existing specs
 
 - **CMP**: the settings panel has the "Start at sign-in" checkbox (CMP AC12 to AC16). In debug builds only, the menu has a third entry, "Simulate new mail" (CMP AC2 holds for release builds).
 - **INS**: the installer's "Start Notch at sign-in" task turns on the same start at sign-in (AC12).
 - **OTK**: unchanged. The simulated notification uses the same island notification as OTK AC8, without its mail check.
+- **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.
 
 ## Changes
 

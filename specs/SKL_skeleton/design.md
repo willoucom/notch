@@ -10,6 +10,7 @@
 | `src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
 | `src/autostart.rs` | Start at sign-in: the only place that knows how it is stored (AC12 to AC14). |
 | `src/components/simulation.rs` | Debug builds only: the simulated new mail card (AC15 to AC18). |
+| `src/components/simulated_mailbox.rs` | Debug builds only: the two simulated mailboxes and their scenario (AC30 to AC34). |
 
 ## Window
 
@@ -61,6 +62,24 @@ So that the notification scenarios can be tested without a Microsoft 365 account
 - Card: `Simulation`, a small struct owned by `Components` as `Option<Simulation>`, not a registered component: it has no settings entry, no option and no worker. It draws the fixed sender and subject with the OTK card layout (`list::Text::lines`, 44 DIP high) and has no click target. `Components::body_height(true)` and `Components::draw` add its slice after the components' bodies while peeking, so `App::layout` sizes the surface for it.
 - It does not read the "Notify on new mail" option, does not touch the Outlook 365 component and makes no request (AC16).
 - End: when the island collapses after a peek, `App::set_expanded(false)` calls `Components::end_peek()`, which drops the `Simulation` with its text formats and brushes (AC18).
+
+## Simulated mailboxes (debug builds, AC30 to AC34)
+
+So that the mailbox display (spec MBX) can be checked without an account and without anyone at the keyboard.
+
+- Everything below is behind `#[cfg(debug_assertions)]`, except reading the argument: `main.rs` passes `--simulate-mail` to `island::run`, and release builds ignore it (AC33).
+- `src/components/simulated_mailbox.rs`: `SimulatedMailbox`, a `Component` holding a `Mailbox` (spec MBX) with the labels of "Simulated A" or "Simulated B" and notifications on. A click prints the clicked message's link (`simulated:A/2`) or `sign in` to the console and opens nothing (AC32).
+- Not registered: `Components` gets `extra: Vec<Box<dyn Component>>`, filled with the two simulated mailboxes at launch with `--simulate-mail`. `draw`, `body_height`, `each` (events, clicks, hover, `end_peek`) go through the registered components then `extra`, so the simulated indicators and lists come after the real ones. The settings store only knows `REGISTRY`: nothing is saved (AC34).
+- Scenario: `SetTimer(SIMULATE_MAIL_TIMER_ID = 6, 10 000 ms)` on the island window, below the component timer ids (100 and up). Each tick plays the next step on the two mailboxes through `Mailbox::update` and `Mailbox::problem`, prints `Simulation step N: …`, and returns their merged `Response` to `App::apply`, as a component update would. The timer is killed after step 5 (AC31).
+- Messages: fixed senders and subjects; received time: the UTC time of the step, so that a new message is newer than the ones already seen.
+
+| Step | Simulated A | Simulated B |
+| --- | --- | --- |
+| 1 | 3 unread | 120 unread, 5 listed |
+| 2 | 1 new (4 unread) | 2 new (122 unread) |
+| 3 | 1 new (5 unread) | unchanged |
+| 4 | no unread | `Problem::Unavailable` |
+| 5 | unchanged | `Problem::NeedsSignIn` |
 
 ## DPI and displays
 
@@ -136,3 +155,4 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 - Shape switch: one software render per hover in or out.
 - Single dependency: `windows` (only the enabled features are linked).
 - Simulated notifications: nothing in release builds. In debug builds, one timer only during the 10-second delay and one during the 5-second peek; the card is dropped when the island collapses, so nothing is left at rest (AC18). The P2 budgets are measured on the release build as usual (`specs/principles.md`). No new dependency.
+- Simulated mailboxes: nothing in release builds. In debug builds without `--simulate-mail`, an empty `extra` list. With it, two mailboxes and a 10-second timer that stops after the last step.

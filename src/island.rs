@@ -56,6 +56,11 @@ const SIMULATE_TIMER_ID: usize = 4;
 const SIMULATE_DELAY_MS: u32 = 10_000;
 /// End of the double-click time after a click held back.
 const CLICK_TIMER_ID: usize = 5;
+/// Debug builds: steps of the simulated mail scenario (spec SKL, AC31).
+#[cfg(debug_assertions)]
+const SIMULATE_MAIL_TIMER_ID: usize = 6;
+#[cfg(debug_assertions)]
+const SIMULATE_MAIL_STEP_MS: u32 = 10_000;
 
 struct App {
     hwnd: HWND,
@@ -311,6 +316,19 @@ impl App {
         self.apply(response);
     }
 
+    /// Debug builds: the next step of the simulated mail scenario; the timer
+    /// stops after the last one.
+    #[cfg(debug_assertions)]
+    fn simulate_mail_step(&mut self) {
+        let (response, last) = self.components.simulate_mail_step(self.scale);
+        if last {
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), SIMULATE_MAIL_TIMER_ID);
+            }
+        }
+        self.apply(response);
+    }
+
     /// Switches the shape in a single frame (SKL: no animation). A notification
     /// shown while expanded ends with the collapse.
     fn set_expanded(&mut self, expanded: bool) {
@@ -393,7 +411,9 @@ fn point(lparam: LPARAM) -> Point {
 
 /// `measure_toggle`: expand and collapse every 700 ms, for
 /// `scripts/measure.ps1`, which then needs no control of the mouse.
-pub fn run(measure_toggle: bool) -> Result<()> {
+/// `simulate_mail`: debug builds play the simulated mail scenario (spec SKL,
+/// AC30); release builds ignore it (AC33).
+pub fn run(measure_toggle: bool, simulate_mail: bool) -> Result<()> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         let class_name = w!("NotchIsland");
@@ -468,6 +488,13 @@ pub fn run(measure_toggle: bool) -> Result<()> {
         if measure_toggle {
             SetTimer(Some(hwnd), MEASURE_TIMER_ID, MEASURE_HALF_CYCLE_MS, None);
         }
+        #[cfg(debug_assertions)]
+        if simulate_mail {
+            with_app(App::simulate_mail_step);
+            SetTimer(Some(hwnd), SIMULATE_MAIL_TIMER_ID, SIMULATE_MAIL_STEP_MS, None);
+        }
+        #[cfg(not(debug_assertions))]
+        let _ = simulate_mail;
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -552,6 +579,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 #[cfg(debug_assertions)]
                 if id == SIMULATE_TIMER_ID {
                     app.simulate();
+                    return;
+                }
+                #[cfg(debug_assertions)]
+                if id == SIMULATE_MAIL_TIMER_ID {
+                    app.simulate_mail_step();
                     return;
                 }
                 if id == MEASURE_TIMER_ID {
