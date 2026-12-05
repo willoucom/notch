@@ -20,6 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
 use crate::components::{self, Components, Frame, Point, Response, SystemEvent, WM_COMPONENT};
+use crate::fullscreen::{self, AppBar, WM_APPBAR};
 use crate::render::Renderer;
 use crate::settings;
 use crate::tray::{self, MenuCommand, Tray};
@@ -34,6 +35,8 @@ struct Geometry {
 const COLLAPSED: Geometry = Geometry { width: 200.0, height: 32.0, radius: 14.0 };
 /// `height` is the minimum: the expanded shape grows to fit the component bodies.
 const EXPANDED: Geometry = Geometry { width: 420.0, height: 110.0, radius: 28.0 };
+/// Collapsed shape of the minimized island.
+const LINE: Geometry = Geometry { width: 200.0, height: 4.0, radius: 0.0 };
 /// Space between the row and the bodies, in DIPs.
 const BODY_GAP: f32 = 4.0;
 /// Horizontal inset of the bodies in the expanded shape, in DIPs.
@@ -51,6 +54,8 @@ const MEASURE_HALF_CYCLE_MS: u32 = 700;
 const SIMULATE_TIMER_ID: usize = 4;
 #[cfg(debug_assertions)]
 const SIMULATE_DELAY_MS: u32 = 10_000;
+/// End of the double-click time after a click held back.
+const CLICK_TIMER_ID: usize = 5;
 
 struct App {
     hwnd: HWND,
@@ -58,7 +63,17 @@ struct App {
     pill_brush: ID2D1SolidColorBrush,
     components: Components,
     tray: Option<Tray>,
+    appbar: Option<AppBar>,
     expanded: bool,
+    /// Minimized by a double click.
+    minimized_by_user: bool,
+    /// Minimized because an application is full screen on the island's monitor.
+    minimized_by_fullscreen: bool,
+    /// A click held back until the double-click time ends, so that the first
+    /// click of a double click does not reach the components.
+    held_click: Option<Point>,
+    /// The button release that ends a double click, not handed to the components.
+    skip_button_up: bool,
     tracking_mouse: bool,
     /// Expanded to show a notification; cleared once collapsed again.
     peeking: bool,
@@ -124,11 +139,18 @@ impl App {
         let max_w = self.canvas.cx as f32;
         let max_h = self.canvas.cy as f32;
         let has_body = self.components.body_height(self.peeking) > 0.0;
-        let shape = if self.expanded { &EXPANDED } else { &COLLAPSED };
-        let width = (shape.width * s).min(max_w);
-        let height = if self.expanded { self.expanded_height(self.peeking) } else { COLLAPSED.height };
+        let line = !self.expanded && self.minimized();
+        let geometry = if self.expanded {
+            &EXPANDED
+        } else if line {
+            &LINE
+        } else {
+            &COLLAPSED
+        };
+        let width = (geometry.width * s).min(max_w);
+        let height = if self.expanded { self.expanded_height(self.peeking) } else { geometry.height };
         let height = (height * s).min(max_h);
-        let radius = shape.radius * s;
+        let radius = geometry.radius * s;
 
         // Stuck to the top edge: the top of the rounded rectangle sits off-screen,
         // only the bottom corners stay visible.
@@ -146,15 +168,75 @@ impl App {
         let Self { renderer, pill_brush, components, hwnd, origin, .. } = self;
         renderer.draw(|target| unsafe {
             target.FillRoundedRectangle(&shape, &*pill_brush);
-            target.PushAxisAlignedClip(&visible, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            components.draw(target, &frame);
-            target.PopAxisAlignedClip();
+            if !line {
+                target.PushAxisAlignedClip(&visible, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                components.draw(target, &frame);
+                target.PopAxisAlignedClip();
+            }
         })?;
         renderer.present(*hwnd, *origin)
     }
 
     fn redraw(&mut self) {
         let _ = self.draw();
+    }
+
+    fn minimized(&self) -> bool {
+        self.minimized_by_user || self.minimized_by_fullscreen
+    }
+
+    /// Double click: minimizes the island in its normal state, restores it
+    /// when shown from the line, also over a full-screen application.
+    fn toggle_minimized(&mut self) {
+        if self.minimized() {
+            self.minimized_by_user = false;
+            self.minimized_by_fullscreen = false;
+        } else {
+            self.minimized_by_user = true;
+            // The line shows at once, even with the mouse still over the window.
+            if self.expanded {
+                self.set_expanded(false);
+                return;
+            }
+        }
+        self.redraw();
+    }
+
+    /// A full-screen application opened or closed (`ABN_FULLSCREENAPP`).
+    fn set_fullscreen(&mut self, opening: bool) {
+        let minimized = opening && fullscreen::foreground_on_primary();
+        if minimized != self.minimized_by_fullscreen {
+            self.minimized_by_fullscreen = minimized;
+            self.redraw();
+        }
+    }
+
+    /// Holds a click back for the double-click time.
+    fn hold_click(&mut self, point: Point) {
+        self.held_click = Some(point);
+        unsafe {
+            SetTimer(Some(self.hwnd), CLICK_TIMER_ID, GetDoubleClickTime(), None);
+        }
+    }
+
+    /// No second click came: the held click reaches the components.
+    fn release_click(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), CLICK_TIMER_ID);
+        }
+        if let Some(point) = self.held_click.take() {
+            let response = self.components.on_click(point);
+            self.apply(response);
+        }
+    }
+
+    fn double_click(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), CLICK_TIMER_ID);
+        }
+        self.held_click = None;
+        self.skip_button_up = true;
+        self.toggle_minimized();
     }
 
     /// Resizes the surface for the current body heights, then redraws.
@@ -312,6 +394,7 @@ pub fn run(measure_toggle: bool) -> Result<()> {
         let class_name = w!("NotchIsland");
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             hInstance: instance.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
@@ -349,7 +432,12 @@ pub fn run(measure_toggle: bool) -> Result<()> {
             pill_brush,
             components: Components::new(saved.options),
             tray: None,
+            appbar: None,
             expanded: false,
+            minimized_by_user: false,
+            minimized_by_fullscreen: false,
+            held_click: None,
+            skip_button_up: false,
             tracking_mouse: false,
             peeking: false,
             peek_timer: false,
@@ -366,6 +454,7 @@ pub fn run(measure_toggle: bool) -> Result<()> {
         }
         app.layout()?;
         app.tray = Tray::new(hwnd, app.dpi).ok();
+        app.appbar = Some(AppBar::new(hwnd));
         app.draw()?;
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         TASKBAR_CREATED.set(tray::taskbar_created_message());
@@ -423,9 +512,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_LBUTTONUP => {
             with_app(|app| {
-                let response = app.components.on_click(point(lparam));
-                app.apply(response);
+                if app.skip_button_up {
+                    app.skip_button_up = false;
+                } else {
+                    app.hold_click(point(lparam));
+                }
             });
+            LRESULT(0)
+        }
+        WM_LBUTTONDBLCLK => {
+            with_app(App::double_click);
+            LRESULT(0)
+        }
+        WM_APPBAR => {
+            if let Some(opening) = fullscreen::decode(wparam, lparam) {
+                with_app(|app| app.set_fullscreen(opening));
+            }
             LRESULT(0)
         }
         WM_COMPONENT => {
@@ -452,6 +554,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     app.set_expanded(expanded);
                 } else if id == PEEK_TIMER_ID {
                     app.end_peek_timer();
+                } else if id == CLICK_TIMER_ID {
+                    app.release_click();
                 } else if let Some(response) = app.components.on_timer(id) {
                     app.apply(response);
                 }
@@ -492,7 +596,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_DESTROY => {
-            with_app(|app| app.tray = None);
+            with_app(|app| {
+                app.tray = None;
+                app.appbar = None;
+            });
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }
@@ -500,6 +607,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             with_app(|app| {
                 if let Some(tray) = &app.tray {
                     tray.add();
+                }
+                if let Some(appbar) = &app.appbar {
+                    appbar.register();
                 }
             });
             LRESULT(0)
