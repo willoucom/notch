@@ -261,6 +261,11 @@ impl App {
     /// already over the island (the user sees it expanded).
     fn peek(&mut self, duration: Duration) {
         if self.tracking_mouse {
+            // Not shown: not shown later with another notification either
+            // (MBX AC13). During a peek, it joins the cards already shown.
+            if !self.peeking {
+                self.components.end_peek();
+            }
             return;
         }
         self.peeking = true;

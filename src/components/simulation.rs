@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
 use windows::core::Result;
 
 use super::list::{self, Brushes, Lines, Text};
-use super::outlook365::CARD_HEIGHT;
+use super::mailbox::CARD_HEIGHT;
 
 const SENDER: &str = "Notch (simulated)";
 const SUBJECT: &str = "Simulated new mail";

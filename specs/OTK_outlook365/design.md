@@ -12,7 +12,7 @@ D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user se
 
 | File | Role |
 | --- | --- |
-| `src/components/outlook365/mod.rs` | `Outlook365` component: state, layout, drawing, clicks, notifications. |
+| `src/components/outlook365/mod.rs` | `Outlook365` component: its worker and its labels; display delegated to `mailbox.rs` (spec MBX). |
 | `src/components/outlook365/worker.rs` | Worker thread: token, HTTP, JSON, network events; posts results to the UI thread. |
 | `src/components/outlook365/auth.rs` | WAM token acquisition (silent and interactive). |
 | `src/components/outlook365/graph.rs` | Graph `$batch` request (WinHTTP) and response parsing (`Windows.Data.Json`). |
@@ -60,21 +60,11 @@ D1, D2 and D3 were approved on 2026-12-04 (D2 revised the same day: zero user se
 - `receivedDateTime` (UTC) → local with `SystemTimeToTzSpecificLocalTime`; displayed `HH:MM` when today, `dd/MM` otherwise.
 - HTTP 401 → token dropped, one silent retry, then `NeedsSignIn`. 429 / 5xx → `ServiceError`, `Retry-After` honored for the next check.
 
-## New message detection
+## Display
 
-- The component keeps the newest `receivedDateTime` seen and the ids of the displayed messages.
-- New messages = unread messages received after the newest seen; their count is `max(new in the list, unread count increase)` for "and N more".
-- The first successful update after creation or after a sign-in only records the state (spec AC10).
-- Notification on → `Response { peek: Some(5 s) }`.
+New message detection, the counter, the list and the notification card moved to `src/components/mailbox.rs` (spec MBX), so that every mail component shares them. `Outlook365` gives its labels (envelope glyph U+E715, its three texts), turns the `Message` values of `inbox.rs` into `mailbox::Mail` and maps the worker's problems.
 
-## Drawing
-
-- Collapsed indicator: envelope glyph U+E715 from "Segoe Fluent Icons" (Windows 11; "Segoe MDL2 Assets" when missing, checked with `FindFamilyName`), then the count. Dimmed (50 % opacity) in error states. Hidden when the count is 0.
-- Expanded list: 5 rows of 40 DIP: sender (semibold) and time on the first line, subject on the second, `DWRITE_TRIMMING` with an ellipsis sign. Text layouts (`IDWriteTextLayout`) are built when data or scale change, not per frame.
-- Hovered row: subtle highlight. The list is drawn only in the expanded shape.
-- Notification card while peeking: sender, subject and "and N more".
-- Click on a row: `ShellExecuteW("open", webLink)` on a short-lived thread (it dispatches window messages while it runs, which would reach the island in the middle of the click), after checking that the link is `https://` on an `outlook.office.com` / `outlook.office365.com` host.
-- Its own isolated DirectWrite factory, as the clock.
+- Click on a row or on the notification: `Mailbox` returns the link; `microsoft365::open_link` opens it with `ShellExecuteW("open", webLink)` on a short-lived thread (it dispatches window messages while it runs, which would reach the island in the middle of the click), after checking that the link is `https://` on an `outlook.office.com` / `outlook.office365.com` host.
 
 ## Settings
 
