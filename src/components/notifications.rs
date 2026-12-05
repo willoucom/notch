@@ -1,5 +1,5 @@
 //! Island notifications (spec NTF): the waiting line and the card shown.
-//! One card draws every notification, whatever its sender (AC10).
+//! One card draws every notification, whatever its sender (NTF AC10).
 
 use std::collections::VecDeque;
 
@@ -17,7 +17,7 @@ pub struct Notification {
     /// Shown on the right of the title; empty for none.
     pub note: String,
     pub text: String,
-    /// What a click on the card does; `None`: nothing (AC6).
+    /// What a click on the card does; `None`: nothing (NTF AC6).
     pub click: Option<Box<dyn Fn()>>,
 }
 
@@ -25,7 +25,7 @@ pub struct Notification {
 pub type Sender = Option<usize>;
 
 /// The notification on screen and its drawing resources, created at its
-/// first draw and released with it (AC11).
+/// first draw and released with it (NTF AC11).
 struct Shown {
     sender: Sender,
     notification: Notification,
@@ -64,7 +64,7 @@ impl Shown {
 
 #[derive(Default)]
 pub struct Notifications {
-    /// In order of arrival (AC5).
+    /// In order of arrival (NTF AC5).
     waiting: VecDeque<(Sender, Notification)>,
     shown: Option<Shown>,
 }
@@ -103,7 +103,7 @@ impl Notifications {
         self.shown.take().is_some()
     }
 
-    /// Drops the notifications of a disabled component, waiting or shown (AC7).
+    /// Drops the notifications of a disabled component, waiting or shown (NTF AC7).
     pub fn drop_sender(&mut self, index: usize) {
         self.waiting.retain(|(sender, _)| *sender != Some(index));
         if self.shown.as_ref().is_some_and(|shown| shown.sender == Some(index)) {
