@@ -25,6 +25,7 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
     // Enabling it signs in: only on the user's request.
     enabled_by_default: false,
     options: &[OptionDescriptor { id: "notify", name: "Notify on new mail", default: true }],
+    accounts: false,
     create: Outlook365::create,
 };
 /// Index of the "notify" option.
@@ -88,7 +89,7 @@ impl Component for Outlook365 {
     fn on_click(&mut self, point: Point) -> Response {
         match self.mailbox.on_click(point) {
             Click::Open(link) => open_link(&link),
-            Click::SignIn => self.worker.send(Command::SignIn),
+            Click::SignIn(_) => self.worker.send(Command::SignIn),
             Click::None => {}
         }
         Response::NONE

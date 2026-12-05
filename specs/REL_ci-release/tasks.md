@@ -9,6 +9,8 @@
 - [x] T7 — Release created by hand: attach the files to it (AC9)
 - [x] T8 — Verification on the `v0.1.0` tag (AC6)
 - [x] T9 — Verification on test releases, deleted afterwards: a tag whose version differs from `Cargo.toml` (AC5), a release created by hand (AC9)
+- [x] T10 — `ci.yml`, for spec GML (design D6): download and check SOPS v3.13.3, `SOPS_AGE_KEY` in the `build` job's environment (AC1, AC4)
+- [x] T11 — Verification on the pull request of spec GML: the run decrypts `secrets/google.enc.env` (no `build.rs` warning) and stays green; record the result below (AC1, AC4)
 
 ## Verification results
 
@@ -20,3 +22,4 @@
 - AC8, checked in `.github/workflows/ci.yml`: the `release` job, the only one that publishes, has `needs: build` and `if: github.ref_type == 'tag'`; any failed step of `build` (clippy, tests, release build, installer) skips it.
 - AC5, AC6: tag `v0.0.1` pushed while `Cargo.toml` said 0.1.0; the run succeeded and published release `v0.0.1` with `notch-0.0.1.exe`, `notch-setup-0.0.1.exe` and their `.sha256` files; `sha256sum -c` passed; the installer's ProductVersion and FileVersion were 0.0.1. Release and tag deleted afterwards.
 - AC9: release `v0.0.2` created through the GitHub API with a test title and notes, which created its tag and started the run; once it succeeded, `notch-0.0.2.exe`, `notch-setup-0.0.2.exe` and their `.sha256` files were attached, `sha256sum -c` passed, and the title and notes were unchanged. Release and tag deleted afterwards.
+- AC1, AC4, spec GML: the pull request run of the Gmail component downloaded SOPS, matched it against the release checksum, decrypted `secrets/google.enc.env` (no `build.rs` warning in clippy, tests or release build) and succeeded; the uploaded `notch-<version>.exe` holds the Google client ID.

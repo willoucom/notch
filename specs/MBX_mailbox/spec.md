@@ -49,6 +49,16 @@ Everything else below is the same for every mail component.
 - Administrator approval required: the icon is shown dimmed without a counter; the expanded island shows the component's approval text, and clicking it starts the sign-in again.
 - Network unavailable or service error: the last known counter and list stay shown, the icon dimmed; normal display resumes at the next successful check.
 
+### Several accounts
+
+A mail component may be signed in to several accounts of its service (spec GML). Its mailbox is then all of them together; with one account, nothing below applies and the display is the one above.
+
+- The counter is the sum of the unread messages of the Inbox of every account.
+- The list holds the 5 most recent unread messages of all the accounts together, newest first. Each row also shows the address of its account, dimmed, on the sender's line, cut with an ellipsis when too long.
+- The new mail notification ends its text with the address of the account of the message shown, after the subject. The component's accounts count as one mailbox: several new messages at once show the most recent one, followed by "and N more".
+- A message opens in the service's web mail in its own account.
+- An account that needs a sign-in or an administrator approval: the icon is dimmed; the counter sums the other accounts; at the top of the list, one row per such account shows the component's sign-in or approval text, followed by the account's address. Clicking it starts the sign-in again for that account. The other accounts are not affected.
+
 ## Acceptance criteria
 
 - **AC1** — Given a mail component with 3 unread messages, then the collapsed island shows its icon and `3` on the right, and the clock stays centered.
@@ -66,6 +76,12 @@ Everything else below is the same for every mail component.
 - **AC13** — Given a notification of one mailbox has ended, when another mailbox gets a new message, then the island shows only the new message.
 - **AC14** — Replaced by NTF AC5: the notifications of two mailboxes that get a new message between the same two checks show one after the other, in order of arrival.
 - **AC15** — Given Outlook 365 alone is enabled, then it looks and behaves exactly as before this spec (OTK AC2 to AC12 hold).
+- **AC16** — Given a mail component signed in to two accounts with 2 and 3 unread messages, then the collapsed island shows its icon and `5`.
+- **AC17** — Given two accounts with 7 unread messages together, when the island expands, then it shows the 5 most recent of both, newest first, each row with its account's address dimmed on the sender's line.
+- **AC18** — Given a mail component signed in to one account, then no row and no notification shows an account address (AC1 to AC15 hold).
+- **AC19** — Given two accounts and notifications on, when a new message arrives in one of them, then the notification shows its sender, its subject and the address of its account.
+- **AC20** — Given two accounts, when a row is clicked, then its message opens in the service's web mail in its own account.
+- **AC21** — Given two accounts, one of which needs a sign-in and the other has 3 unread messages, then the icon is dimmed with `3`, and the expanded island shows at the top the component's sign-in text followed by the first account's address, then the 3 messages; when that row is clicked, then the sign-in starts again for that account only.
 
 ## Impact on existing specs
 
@@ -77,3 +93,4 @@ Everything else below is the same for every mail component.
 ## Changes
 
 - New mail notifications are shown by spec NTF (issue #28): AC6 refers to NTF AC1, and AC14 is replaced by NTF AC5.
+- A mail component may be signed in to several accounts (spec GML, issue #8): section "Several accounts", AC16 to AC21. Outlook 365 signs in to one account: nothing changes for it.

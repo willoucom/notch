@@ -78,6 +78,19 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 - The panel lives on the UI thread; it shares the island's message loop.
 - "Start at sign-in" (AC12 to AC16): a `BS_AUTOCHECKBOX` below the component list, separated from it by one empty row. Its state is read with `autostart::is_enabled()` (spec SKL) each time the panel opens, so a change made by the installer or by Windows Settings shows up (AC14, AC15). `BN_CLICKED` calls `autostart::set_enabled`; if the write fails, the box is set back to the real state. Two registry reads on opening, one or two writes per click; nothing while the panel is closed.
 
+## Accounts in the settings panel (AC17 to AC19)
+
+Added for spec GML, whose component signs in to several accounts.
+
+- `Descriptor` gains `accounts: bool`: the component signs in to several accounts. Only Gmail sets it.
+- `Component` gains three methods, with empty defaults: `accounts(&self) -> Vec<String>` (addresses, in the component's order), `add_account(&mut self) -> Response`, `remove_account(&mut self, address: &str) -> Response`. `Components` routes them by index, as `set_option`.
+- `Response` gains `accounts: bool`: the component's account list changed (a sign-in ended, an account was removed). The island then calls `settings::window::set_accounts` with the accounts of every component (`Components::accounts`); it does nothing when the panel is closed.
+- Panel, under the component's checkbox and options, while the component is checked: one row per account, a static text (`STATIC`, `SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS`, local constants: the `windows` crate puts them in `Win32_System_SystemServices`, a feature Notch does not otherwise need) with the address and a `BS_PUSHBUTTON` "Remove" on the right; then a `BS_PUSHBUTTON` "Add account". Rows are indented like options. Every "Add account" button has the id `ADD_ID`, every "Remove" button `REMOVE_ID`, below the component ids; the panel finds the component and the address from the button's window handle, so the number of accounts has no limit.
+- `settings::window::open` also receives the accounts of every component, read when the panel opens.
+- `set_accounts` destroys the account rows of each checked component whose list changed and creates them again, then calls `layout`, which resizes the window to its new number of rows (AC18). Unchecking the component removes its rows the same way; checking it adds the "Add account" button, and its accounts follow once the component has read them.
+- "Add account" → `island::add_account(index)`; "Remove" → `island::remove_account(index, address)`, which applies the component's `Response` at once (AC19).
+- `layout` lays out lines of one or two controls: a checkbox (indented for an option), an account (address and "Remove"), an "Add account" button.
+
 ## Application manifest
 
 - `app.manifest` declares Common Controls v6 (themed checkboxes) and `PerMonitorV2` DPI awareness.
@@ -92,5 +105,5 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 ## Budget impact
 
 - At rest, all components disabled, panel closed: no timer, no thread, no polling; nothing beyond the tray icon and menu infrastructure, which a build without components also has (AC10).
-- Panel open: a few child windows and one font; released on close. The first opening loads Common Controls once; it stays loaded, so later openings cost nothing more (AC11).
+- Panel open: a few child windows and one font; released on close. Two child windows per account and one "Add account" button per checked component with accounts. The first opening loads Common Controls once; it stays loaded, so later openings cost nothing more (AC11).
 - No new crate. Extra `windows` features: `Win32_UI_Shell`, `Win32_UI_Controls` (which also exports `WM_MOUSELEAVE`: the local constant of SKL is removed).

@@ -257,6 +257,9 @@ impl App {
         } else if response.redraw {
             self.redraw();
         }
+        if response.accounts {
+            settings::window::set_accounts(&self.components.accounts());
+        }
         self.next();
     }
 
@@ -380,14 +383,31 @@ pub fn set_option(index: usize, option: usize, value: bool) -> bool {
     actual
 }
 
+/// "Add account" in the settings panel (spec CMP, AC18).
+pub fn add_account(index: usize) {
+    with_app(|app| {
+        let response = app.components.add_account(index);
+        app.apply(response);
+    });
+}
+
+/// "Remove" in the settings panel (spec CMP, AC19).
+pub fn remove_account(index: usize, address: &str) {
+    with_app(|app| {
+        let response = app.components.remove_account(index, address);
+        app.apply(response);
+    });
+}
+
 fn open_settings() {
     let states = APP.with(|cell| {
-        cell.try_borrow()
-            .ok()
-            .and_then(|app| app.as_ref().map(|a| (a.components.states(), a.components.options().to_vec())))
+        cell.try_borrow().ok().and_then(|app| {
+            app.as_ref()
+                .map(|a| (a.components.states(), a.components.options().to_vec(), a.components.accounts()))
+        })
     });
-    if let Some((states, options)) = states {
-        settings::window::open(&states, &options);
+    if let Some((states, options, accounts)) = states {
+        settings::window::open(&states, &options, &accounts);
     }
 }
 

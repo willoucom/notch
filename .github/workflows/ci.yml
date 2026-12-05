@@ -18,6 +18,10 @@ jobs:
     defaults:
       run:
         shell: pwsh
+    env:
+      # build.rs decrypts the Google client ID and secret with it (spec GML,
+      # design D6). Without it, the build succeeds without the Gmail sign-in.
+      SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
     steps:
       - uses: actions/checkout@v6
 
@@ -47,6 +51,21 @@ jobs:
           rustup default stable
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: SOPS
+        run: |
+          $version = 'v3.13.3'
+          $base = "https://github.com/getsops/sops/releases/download/$version"
+          $exe = "sops-$version.amd64.exe"
+          $dir = Join-Path $env:RUNNER_TEMP sops
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest "$base/$exe" -OutFile "$dir\sops.exe"
+          Invoke-WebRequest "$base/sops-$version.checksums.txt" -OutFile "$dir\checksums.txt"
+          $expected = Get-Content "$dir\checksums.txt" |
+            Where-Object { $_ -match "^([0-9a-f]{64})\s+$([regex]::Escape($exe))$" } | ForEach-Object { $Matches[1] }
+          $actual = (Get-FileHash "$dir\sops.exe" -Algorithm SHA256).Hash.ToLower()
+          if (-not $expected -or $actual -ne $expected) { throw "sops.exe does not match the release checksum" }
+          $dir >> $env:GITHUB_PATH
 
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings

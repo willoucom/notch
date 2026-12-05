@@ -34,9 +34,12 @@ pub fn row(body: &D2D_RECT_F, index: usize, height: f32, scale: f32) -> D2D_RECT
     }
 }
 
-/// Two lines: `primary` with `aside` right-aligned, then `secondary`.
+/// Two lines: `primary`, then `account` if any, with `aside` right-aligned,
+/// then `secondary`.
 pub struct Lines {
     primary: IDWriteTextLayout,
+    /// Dimmed text after `primary`, at this offset from the left, in pixels.
+    account: Option<(f32, IDWriteTextLayout)>,
     aside: IDWriteTextLayout,
     secondary: IDWriteTextLayout,
 }
@@ -131,22 +134,35 @@ impl Text {
         width.unwrap_or(0.0) / self.scale
     }
 
-    /// Layouts of a two-line row `width` pixels wide.
-    pub fn lines(&self, primary: &str, aside: &str, secondary: &str, width: f32) -> Result<Lines> {
+    /// Layouts of a two-line row `width` pixels wide. `account`: dimmed text
+    /// after `primary` (spec MBX, "Several accounts"); `primary` keeps its
+    /// natural width up to half of the line, `account` takes the rest.
+    pub fn lines(&self, primary: &str, account: Option<&str>, aside: &str, secondary: &str, width: f32) -> Result<Lines> {
         let height = LINE_HEIGHT * self.scale;
         let layout = |text: &str, format: &IDWriteTextFormat, max: f32| {
             let wide: Vec<u16> = text.encode_utf16().collect();
             unsafe { self.factory.CreateTextLayout(&wide, format, max.max(0.0), height) }
         };
+        let width_of = |layout: &IDWriteTextLayout| -> Result<f32> {
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            unsafe { layout.GetMetrics(&mut metrics)? };
+            Ok(metrics.width)
+        };
         let aside = layout(aside, &self.formats.aside, width)?;
-        let mut metrics = DWRITE_TEXT_METRICS::default();
-        unsafe { aside.GetMetrics(&mut metrics)? };
-        let gap = if metrics.width > 0.0 { ASIDE_GAP * self.scale } else { 0.0 };
-        Ok(Lines {
-            primary: layout(primary, &self.formats.primary, width - metrics.width - gap)?,
-            aside,
-            secondary: layout(secondary, &self.formats.secondary, width)?,
-        })
+        let aside_width = width_of(&aside)?;
+        let gap = if aside_width > 0.0 { ASIDE_GAP * self.scale } else { 0.0 };
+        let available = width - aside_width - gap;
+        let primary = layout(primary, &self.formats.primary, available)?;
+        let account = match account {
+            Some(account) => {
+                let used = width_of(&primary)?.min(available / 2.0);
+                unsafe { primary.SetMaxWidth(used.max(0.0))? };
+                let offset = used + ASIDE_GAP * self.scale;
+                Some((offset, layout(account, &self.formats.secondary, available - offset)?))
+            }
+            None => None,
+        };
+        Ok(Lines { primary, account, aside, secondary: layout(secondary, &self.formats.secondary, width)? })
     }
 
     /// Glyph then optional label in `slot`, dimmed at half opacity.
@@ -185,6 +201,10 @@ impl Text {
         let second = Vector2 { X: rect.left, Y: top + LINE_HEIGHT * self.scale };
         unsafe {
             target.DrawTextLayout(first, &lines.primary, &brushes.white, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            if let Some((offset, account)) = &lines.account {
+                let at = Vector2 { X: rect.left + offset, Y: first.Y };
+                target.DrawTextLayout(at, account, &brushes.secondary, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            }
             target.DrawTextLayout(first, &lines.aside, &brushes.secondary, D2D1_DRAW_TEXT_OPTIONS_NONE);
             target.DrawTextLayout(second, &lines.secondary, &brushes.secondary, D2D1_DRAW_TEXT_OPTIONS_NONE);
         }

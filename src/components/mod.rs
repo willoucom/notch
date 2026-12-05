@@ -10,6 +10,7 @@
 
 pub mod clock;
 pub mod fonts;
+pub mod gmail;
 pub mod list;
 pub mod mailbox;
 pub mod notifications;
@@ -83,17 +84,24 @@ pub struct Response {
     /// To show in the island (spec NTF). `Components` moves them to the
     /// waiting line: a response returned to the island holds none.
     pub notifications: Vec<Notification>,
+    /// The component's account list changed (spec CMP, AC18 and AC19).
+    pub accounts: bool,
 }
 
 impl Response {
-    pub const NONE: Self = Self { redraw: false, relayout: false, notifications: Vec::new() };
+    pub const NONE: Self = Self { redraw: false, relayout: false, notifications: Vec::new(), accounts: false };
     // Spelled out: a constant cannot drop the rest of `NONE` (`..Self::NONE`).
-    pub const REDRAW: Self = Self { redraw: true, relayout: false, notifications: Vec::new() };
-    pub const RELAYOUT: Self = Self { redraw: false, relayout: true, notifications: Vec::new() };
+    pub const REDRAW: Self = Self { redraw: true, relayout: false, notifications: Vec::new(), accounts: false };
+    pub const RELAYOUT: Self = Self { redraw: false, relayout: true, notifications: Vec::new(), accounts: false };
 
     pub fn merge(mut self, mut other: Self) -> Self {
         self.notifications.append(&mut other.notifications);
-        Self { redraw: self.redraw | other.redraw, relayout: self.relayout | other.relayout, ..self }
+        Self {
+            redraw: self.redraw | other.redraw,
+            relayout: self.relayout | other.relayout,
+            accounts: self.accounts | other.accounts,
+            ..self
+        }
     }
 }
 
@@ -201,6 +209,26 @@ pub trait Component {
     fn on_option(&mut self, _option: usize, _value: bool) -> Response {
         Response::NONE
     }
+
+    /// The user disables the component; it is dropped right after. Not
+    /// called when Notch quits, which drops every component too.
+    fn on_disable(&mut self) {}
+
+    /// Addresses of the signed-in accounts, in the component's order
+    /// (`Descriptor::accounts`, spec CMP AC17).
+    fn accounts(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// "Add account" in the settings panel (CMP AC18).
+    fn add_account(&mut self) -> Response {
+        Response::NONE
+    }
+
+    /// "Remove" in the settings panel (CMP AC19).
+    fn remove_account(&mut self, _address: &str) -> Response {
+        Response::NONE
+    }
 }
 
 pub struct OptionDescriptor {
@@ -219,12 +247,15 @@ pub struct Descriptor {
     /// State when the settings file does not mention the component.
     pub enabled_by_default: bool,
     pub options: &'static [OptionDescriptor],
+    /// Signs in to several accounts, listed in the settings panel (CMP AC17).
+    pub accounts: bool,
     pub create: fn(Host) -> Result<Box<dyn Component>>,
 }
 
 /// Every component the application knows, in display order
 /// (indicators are laid out from the right edge in this order).
-pub static REGISTRY: &[Descriptor] = &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, outlook365_calendar::DESCRIPTOR];
+pub static REGISTRY: &[Descriptor] =
+    &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, gmail::DESCRIPTOR, outlook365_calendar::DESCRIPTOR];
 
 /// Timer ids below this value belong to the island itself.
 const TIMER_BASE: usize = 100;
@@ -306,6 +337,9 @@ impl Components {
                 Ok(true)
             }
             (false, true) => {
+                if let Some(component) = slot.as_mut() {
+                    component.on_disable();
+                }
                 *slot = None;
                 self.notifications.drop_sender(index);
                 Ok(true)
@@ -323,6 +357,27 @@ impl Components {
             None => Response::NONE,
         };
         Some(self.notifications.take(Some(index), response))
+    }
+
+    /// Accounts of every `REGISTRY` entry (empty when disabled).
+    pub fn accounts(&self) -> Vec<Vec<String>> {
+        self.slots.iter().map(|slot| slot.as_ref().map(|component| component.accounts()).unwrap_or_default()).collect()
+    }
+
+    pub fn add_account(&mut self, index: usize) -> Response {
+        let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
+            Some(component) => component.add_account(),
+            None => Response::NONE,
+        };
+        self.notifications.take(Some(index), response)
+    }
+
+    pub fn remove_account(&mut self, index: usize, address: &str) -> Response {
+        let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
+            Some(component) => component.remove_account(address),
+            None => Response::NONE,
+        };
+        self.notifications.take(Some(index), response)
     }
 
     /// Routes a `WM_TIMER`. `None` when the id belongs to no component.

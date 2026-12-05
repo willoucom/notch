@@ -25,6 +25,12 @@
 
 Any failing step fails the job and the pull request check.
 
+Added for spec GML (design D6), so that the released `notch.exe` can sign in to Gmail:
+
+- Before clippy, a step downloads `sops-v3.13.3.amd64.exe` from <https://github.com/getsops/sops/releases>, checks it against the checksums file of the same release, and puts it on the `PATH` as `sops.exe`.
+- The job's environment holds `SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}`, so that `build.rs` decrypts `secrets/google.enc.env` for clippy, the tests and the release build.
+- A run without the secret (for instance a pull request from a fork, if GitHub does not pass secrets to it) still succeeds: `build.rs` then builds with empty values and prints a warning.
+
 ## Job `release`
 
 - `needs: build`, runs only on a tag (`if: github.ref_type == 'tag'`; only `vX.Y.Z` tags start a run, see Triggers), so a failed build publishes nothing (AC8).
@@ -39,7 +45,7 @@ Any failing step fails the job and the pull request check.
 
 ## Dependencies
 
-GitHub Actions only, none shipped: `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` (GitHub's own), `Swatinem/rust-cache` (third party, widely used, build speed only). Pinned to a major version.
+SOPS (spec GML, design D6), downloaded by the `build` job, none shipped. GitHub Actions, none shipped: `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` (GitHub's own), `Swatinem/rust-cache` (third party, widely used, build speed only). Pinned to a major version.
 
 ## Budget impact
 
