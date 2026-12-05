@@ -2,20 +2,20 @@
 
 ## Decisions
 
-D1 to D4 were approved on 2026-12-04; the spec's "Impact on principles" was updated for D3.
+D1 to D4 were approved; the spec's "Impact on principles" was updated for D3.
 
 - **D1 — Shared Microsoft 365 access** (worker and session part superseded by D6): the WAM sign-in, the WinHTTP client and the worker thread of OTK move to a shared module, `src/microsoft365/`, used by both Outlook 365 components. Each enabled component still has **its own** worker, token and HTTP session, so that each is created and dropped on its own (CMP: a disabled component costs nothing). Only code is shared.
 - **D2 — One token per component**: each component asks WAM for its own scope (`Mail.Read` or `Calendars.Read`). WAM keeps the account; the calendar's first request is not covered by the mail consent, so Windows shows its consent dialog once (spec AC1), then silent requests work for both.
 - **D3 — Collapsed indicator timer**: a one-shot timer armed for the next instant when the indicator changes (an event entering the 15-minute window, each minute change of `N min`, a start, an end). Between two such instants the thread sleeps; an event 2 hours away costs one timer that fires once.
 - **D4 — Memory risk**: OTK measured 8.16 MB of private memory with the mail component (budget < 10 MB). Most of its 2.5 MB comes from loading WinRT, WAM and WinHTTP once per process; a second component adds a thread, a session and a DirectWrite factory, expected below 1 MB. If AC14 fails, the fallback is one worker shared by both components, which comes back for a decision.
 
-## Lightening (decided 2026-12-04, after T8)
+## Lightening (decided after T8)
 
 T8 met the budgets with little margin (9.55 MB of private memory for < 10 MB, 1.91 % of CPU during animations for < 2 %). Measured 8 s after launch: the clock alone costs 0.9 MB, almost all of it its isolated DirectWrite factory; the calendar adds 1.8 MB to the mail component with no new module and 2 more threads (its own DirectWrite factory, worker thread, WinHTTP session and WAM objects).
 
 - **D5 — One DirectWrite factory**: the enabled components share one isolated DirectWrite factory, created with the first component that draws text and released with the last one (`components::fonts::factory()`, reference-counted). Every component disabled: no factory, CMP AC10 holds.
 - **D6 — One Microsoft 365 worker**: both Outlook 365 components share one worker thread, one WinHTTP session and one network handler (`microsoft365::worker`, reference-counted on the UI thread). Each component keeps its own scope, token, period, sign-in and updates, registered as a job of the shared worker. The worker starts with the first Outlook 365 component and stops with the last one. The Windows sign-in dialog blocks until the user closes it: it opens on a short-lived thread of its own, which ends when the dialog closes, so that the other component's checks go on meanwhile; the checks of the job signing in wait for the dialog.
-- **D7 — Lighter fade-in**: the bodies are drawn only in the second half of the expansion (opacity 0 at 50 % of the spring, 1 at 100 %), so fewer frames lay out text during an animation. *Superseded on 2026-12-04*: the animation is removed (SKL), the bodies are drawn only in the expanded shape.
+- **D7 — Lighter fade-in**: the bodies are drawn only in the second half of the expansion (opacity 0 at 50 % of the spring, 1 at 100 %), so fewer frames lay out text during an animation. *Superseded*: the animation is removed (SKL), the bodies are drawn only in the expanded shape.
 
 ## Modules
 

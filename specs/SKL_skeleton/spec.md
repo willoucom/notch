@@ -120,7 +120,7 @@ The mailbox display (spec MBX) with two mailboxes, their counters, lists, notifi
 ## Changes
 
 - Notifications are shown by spec NTF (issue #28); a simulated notification that arrives while the mouse is over the island now waits until the mouse leaves instead of not showing.
-- 2026-12-05: minimizing to a line, by double-click or when an application goes full screen (AC19 to AC29, issue #16).
-- 2026-12-05: simulated notifications in debug builds (AC15 to AC18), to test the notification scenarios without a Microsoft 365 account (issue #19).
-- 2026-12-05: start at sign-in (AC12 to AC14, with CMP AC12 to AC16).
-- 2026-12-04: the spring animation is removed. Each frame costs 1.5 to 2.5 ms of CPU whatever its content, and an animation draws about 15 of them: 3 to 5 % of one core while expanding and collapsing, over the P2 budget (measurements in `specs/OTC_outlook365_calendar/tasks.md`).
+- Minimizing to a line, by double-click or when an application goes full screen (AC19 to AC29, issue #16).
+- Simulated notifications in debug builds (AC15 to AC18), to test the notification scenarios without a Microsoft 365 account (issue #19).
+- Start at sign-in (AC12 to AC14, with CMP AC12 to AC16).
+- The spring animation is removed. Each frame costs 1.5 to 2.5 ms of CPU whatever its content, and an animation draws about 15 of them: 3 to 5 % of one core while expanding and collapsing, over the P2 budget (measurements in `specs/OTC_outlook365_calendar/tasks.md`).

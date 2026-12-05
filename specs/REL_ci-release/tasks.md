@@ -12,8 +12,6 @@
 
 ## Verification results
 
-2026-12-05:
-
 - AC1, AC4: pull request runs of #15 report clippy, tests, release build and installer build; the run uploads `notch-<version>.exe` and `notch-setup-<version>.exe` as artifacts.
 - AC2: the first run of #15 failed on a clippy warning (`chunks_exact_to_as_chunks`).
 - AC3: draft pull request #23, closed without merging, added a deliberately failing unit test; the `Unit tests` step failed (`12 passed; 1 failed`) and so did the check.

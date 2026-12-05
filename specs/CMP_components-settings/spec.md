@@ -53,8 +53,8 @@ The island's content is made of components that the user turns on or off. A turn
 
 ## Impact on existing specs
 
-- Amended by **OTK** (approved 2026-12-04): component options, and components that sign in start disabled (AC9).
-- Amended by **OTC** (approved 2026-12-04): Outlook 365 calendar also starts disabled (AC9).
+- Amended by **OTK** (approved): component options, and components that sign in start disabled (AC9).
+- Amended by **OTC** (approved): Outlook 365 calendar also starts disabled (AC9).
 - Start at sign-in (AC12 to AC16): the behavior itself is in **SKL** (SKL AC12 to AC14); **INS** turns on the same start at sign-in (AC14).
 
 - Replaces **SKL AC11** (right-click on the island quits): right-clicking the island now opens the menu (AC2), and quitting goes through the menu (AC3). Spec SKL is updated accordingly at implementation time.

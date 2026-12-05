@@ -14,7 +14,7 @@
 
 ## Verification results
 
-2026-12-04, release build (172 KB), driven by window messages (tray left click sent to the island, `BM_CLICK` on the checkbox, `WM_CLOSE` on the panel):
+Release build (172 KB), driven by window messages (tray left click sent to the island, `BM_CLICK` on the checkbox, `WM_CLOSE` on the panel):
 
 | Check | Result |
 | --- | --- |
@@ -36,10 +36,10 @@ Memory at rest (private / working set / private working set):
 
 - AC10 OK: clock disabled vs no component at all, 4.93 vs 4.89 MB private and 3.59 vs 3.49 MB private working set (noise).
 - AC11 OK: the first opening loads Common Controls once (+0.34 MB private); cycles 2 to 5 add nothing.
-- AC10 and AC11 were reworded on 2026-12-04 (user decision): the first wording compared against the skeleton, which has no tray icon, and against the memory before the first opening.
-- Visual and interaction checks (AC1 to AC9) done by the user on 2026-12-04: OK.
+- AC10 and AC11 were reworded (user decision): the first wording compared against the skeleton, which has no tray icon, and against the memory before the first opening.
+- Visual and interaction checks (AC1 to AC9) done by the user: OK.
 
-2026-12-05, start at sign-in, checked by hand on Windows by the user (T11):
+Start at sign-in, checked by hand on Windows by the user (T11):
 
 | Criterion | Result |
 | --- | --- |

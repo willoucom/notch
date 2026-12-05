@@ -14,7 +14,7 @@
 
 ## Verification results
 
-2026-12-04, `examples/outlook365_probe.rs`, Notch registered in the author's personal directory (multitenant), work account of another organization (the author's employer):
+`examples/outlook365_probe.rs`, Notch registered in the author's personal directory (multitenant), work account of another organization (the author's employer):
 
 | Step | Result |
 | --- | --- |
@@ -27,11 +27,11 @@ The design risk (WAM from an unpackaged Win32 process) is cleared.
 
 ### Manual checks (T10)
 
-2026-12-04, release build, by the author: enabling from the settings panel, sign-in dialog, counter, list, row opening in Outlook on the web and new mail notification work as specified.
+Release build, by the author: enabling from the settings panel, sign-in dialog, counter, list, row opening in Outlook on the web and new mail notification work as specified.
 
 ### Budgets (T11)
 
-2026-12-04, release build, Outlook 365 and clock enabled, `scripts/measure.ps1 -IdleSeconds 120` (the script now applies the periodic-check budget from 120 s):
+Release build, Outlook 365 and clock enabled, `scripts/measure.ps1 -IdleSeconds 120` (the script now applies the periodic-check budget from 120 s):
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |

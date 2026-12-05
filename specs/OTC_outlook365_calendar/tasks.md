@@ -13,7 +13,7 @@
 
 ### Probe (T2)
 
-2026-12-04, `examples/outlook365_probe.rs`, same work account as OTK:
+`examples/outlook365_probe.rs`, same work account as OTK:
 
 | Step | Result |
 | --- | --- |
@@ -25,11 +25,11 @@
 
 ### Manual checks (T7)
 
-2026-12-04, release build, by the author: enabling from the settings panel, event list below the mail list, row opening in Outlook on the web, `N min` then `now` indicator on the left of the collapsed island, filtering of all-day, cancelled and declined events work as specified.
+Release build, by the author: enabling from the settings panel, event list below the mail list, row opening in Outlook on the web, `N min` then `now` indicator on the left of the collapsed island, filtering of all-day, cancelled and declined events work as specified.
 
 ### Budgets (T8)
 
-2026-12-04, release build, clock, Outlook 365 and Outlook 365 calendar enabled, `scripts/measure.ps1 -IdleSeconds 120`:
+Release build, clock, Outlook 365 and Outlook 365 calendar enabled, `scripts/measure.ps1 -IdleSeconds 120`:
 
 | Measure | Value | Budget | Result |
 | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ The calendar adds about 1.6 MB of private memory on top of the mail component, m
 
 ### Lightening (D5, D6, D7)
 
-2026-12-04, release build, private memory 10 s after launch:
+Release build, private memory 10 s after launch:
 
 | Settings | Before | After D5 + D6 | Threads after | TCP connections after |
 | --- | --- | --- | --- | --- |
@@ -61,7 +61,7 @@ The calendar adds about 1.6 MB of private memory on top of the mail component, m
 
 `scripts/measure.ps1 -IdleSeconds 120`, clock, mail and calendar enabled: CPU at rest 0.01 %, private memory 8.23 MB, private working set 6.15 MB: OK.
 
-Manual check of the shared worker (AC2), 2026-12-04, release build, by the author: with both Outlook 365 components enabled, disabling then enabling one of them leaves the other updating, and the one enabled again comes back without a sign-in dialog.
+Manual check of the shared worker (AC2), release build, by the author: with both Outlook 365 components enabled, disabling then enabling one of them leaves the other updating, and the one enabled again comes back without a sign-in dialog.
 
 CPU during animations: **over budget**. `scripts/measure.ps1` now drives the animation with `notch.exe --measure-animation` (the island expands and collapses by itself every 700 ms, the mouse is not moved) and keeps the median of 3 runs of 10 s. With every component enabled (`-IdleSeconds 120`): 3.44 / 2.65 / 3.9 %, median **3.44 %** for a budget of < 2 %. Earlier runs with the clock alone gave 1.17 % and 2.21 % (0.59 % in SKL).
 
@@ -69,4 +69,4 @@ Diagnosis (temporary per-frame timing, removed afterwards): a frame costs about 
 
 Control run (temporary code, removed afterwards): same process, same toggle every 700 ms, the island either animated or switched in one frame, CPU time measured over 20 s, 3 interleaved rounds. Animated: 3.12 / 3.82 / 5.23 %, about 21 frames per second (about 15 frames per transition). Instant: 0.23 / 0.31 / 0.55 %, 1.4 frames per second. The CPU cost of a frame is the same (1.5 to 2.5 ms of CPU time) in both cases: the difference is the number of frames.
 
-Decision (2026-12-04, approved): the animation is removed (SKL spec and principles updated). `--measure-animation` becomes `--measure-toggle`. `scripts/measure.ps1 -IdleSeconds 120`, clock, mail and calendar enabled: CPU at rest 0.01 % (< 0.1 %), private memory 7.93 MB (< 10 MB), private working set 5.77 MB (< 8 MB), CPU expanding and collapsing every 700 ms 0.16 / 0.16 / 0 %, median **0.16 %** (< 2 %): every budget OK.
+Decision (approved): the animation is removed (SKL spec and principles updated). `--measure-animation` becomes `--measure-toggle`. `scripts/measure.ps1 -IdleSeconds 120`, clock, mail and calendar enabled: CPU at rest 0.01 % (< 0.1 %), private memory 7.93 MB (< 10 MB), private working set 5.77 MB (< 8 MB), CPU expanding and collapsing every 700 ms 0.16 / 0.16 / 0 %, median **0.16 %** (< 2 %): every budget OK.
