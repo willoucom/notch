@@ -54,6 +54,22 @@ cargo build --release
 cargo run --release
 ```
 
+## 4. Build the installer
+
+The installer (spec INS) is built with Inno Setup 6:
+
+```powershell
+winget install JRSoftware.InnoSetup
+```
+
+Then, from the repository root:
+
+```powershell
+./installer/build.ps1
+```
+
+The script builds the release executable, then writes `dist\notch-setup-<version>.exe`, where `<version>` is the `version` of `Cargo.toml`. `-Version X.Y.Z` overrides it.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -61,3 +77,4 @@ cargo run --release
 | `error: linker 'link.exe' not found` | Build Tools missing or without the C++ workload | Section 2, then check with `vswhere` |
 | `cargo` not found right after installing | `PATH` not reloaded | Reopen the terminal |
 | `winget install` of the Build Tools does nothing | Existing installation | `setup.exe modify` (section 2) |
+| `Inno Setup 6 (ISCC.exe) not found` | Inno Setup missing | `winget install JRSoftware.InnoSetup` (section 4) |
