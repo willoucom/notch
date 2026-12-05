@@ -26,6 +26,8 @@ Rules:
 - Bug fixes that do not change the expected behavior need no new spec, but cite the AC concerned.
 - Commit messages follow Conventional Commits 1.0.0 (<https://www.conventionalcommits.org/en/v1.0.0/>), with the spec code as scope: `feat(OTC): …`, `fix(INS): …`. A change tied to no spec has no scope (`docs: …`).
 - Specs and code comments refer to a spec by its code: `spec OTK`, `OTK AC2`.
+- An acceptance criterion whose logic runs without a window, a network or a measurement has a unit test; the test cites it with the spec code (`// OTK AC5: …`).
+- The "Verification results" section of `tasks.md` names, for each AC, the test that covers it or how it was checked by hand.
 - A component tied to a specific service is named after that service, not after the generic function (`outlook365`, not `mail`): the same id is used for the spec folder, the module, the settings keys and the docs.
 
 ### Extending a spec
