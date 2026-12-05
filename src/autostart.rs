@@ -100,4 +100,9 @@ mod tests {
         assert!(!approved(Some(0x03)));
         assert!(!approved(Some(0x07)));
     }
+
+    #[test]
+    fn deliberately_failing() {
+        assert!(!approved(None));
+    }
 }
