@@ -21,6 +21,9 @@ const ICON_ID: u32 = 1;
 pub enum MenuCommand {
     Settings,
     Quit,
+    /// Debug builds: "Simulate new mail" (spec SKL, AC23).
+    #[cfg(debug_assertions)]
+    SimulateMail,
 }
 
 pub struct Tray {
@@ -93,6 +96,8 @@ pub fn show_menu(hwnd: HWND) -> Option<MenuCommand> {
         let menu = CreatePopupMenu().ok()?;
         let _ = AppendMenuW(menu, MF_STRING, 1, w!("Settings…"));
         let _ = AppendMenuW(menu, MF_STRING, 2, w!("Quit"));
+        #[cfg(debug_assertions)]
+        let _ = AppendMenuW(menu, MF_STRING, 3, w!("Simulate new mail"));
         let mut cursor = POINT::default();
         let _ = GetCursorPos(&mut cursor);
         // Without the foreground, the menu would not close when clicking elsewhere.
@@ -103,6 +108,8 @@ pub fn show_menu(hwnd: HWND) -> Option<MenuCommand> {
         match command.0 {
             1 => Some(MenuCommand::Settings),
             2 => Some(MenuCommand::Quit),
+            #[cfg(debug_assertions)]
+            3 => Some(MenuCommand::SimulateMail),
             _ => None,
         }
     }

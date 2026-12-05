@@ -40,8 +40,8 @@ const JOB: Job<Inbox> = Job {
 const PEEK: Duration = Duration::from_secs(5);
 /// Windows "Mail" glyph.
 const GLYPH: u16 = 0xE715;
-/// Notification card height in DIPs.
-const CARD_HEIGHT: f32 = 44.0;
+/// Notification card height in DIPs (also used by the simulated card, spec SKL).
+pub(crate) const CARD_HEIGHT: f32 = 44.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Status {

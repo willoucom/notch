@@ -13,6 +13,8 @@ pub mod fonts;
 pub mod list;
 pub mod outlook365;
 pub mod outlook365_calendar;
+#[cfg(debug_assertions)]
+pub mod simulation;
 
 use std::any::Any;
 use std::time::Duration;
@@ -234,6 +236,9 @@ pub struct Components {
     /// Incremented at each creation, so that a message posted by a dropped
     /// instance never reaches a later one.
     generations: Vec<u16>,
+    /// Debug builds: the simulated new mail card while it is shown (spec SKL, AC24).
+    #[cfg(debug_assertions)]
+    simulation: Option<simulation::Simulation>,
 }
 
 impl Components {
@@ -242,6 +247,8 @@ impl Components {
             slots: REGISTRY.iter().map(|_| None).collect(),
             options,
             generations: vec![0; REGISTRY.len()],
+            #[cfg(debug_assertions)]
+            simulation: None,
         }
     }
 
@@ -333,7 +340,8 @@ impl Components {
 
     /// Sum of the body heights and the spacing between them, in DIPs.
     pub fn body_height(&self, peeking: bool) -> f32 {
-        let heights = self.slots.iter().flatten().map(|component| component.body_height(peeking));
+        let heights =
+            self.slots.iter().flatten().map(|component| component.body_height(peeking)).chain(self.simulated_height(peeking));
         let (total, count) = heights.filter(|h| *h > 0.0).fold((0.0, 0), |(total, count), h| (total + h, count + 1));
         total + BODY_SPACING * (count.max(1) - 1) as f32
     }
@@ -365,6 +373,51 @@ impl Components {
             }
             let own = Frame { slot, body, ..*frame };
             component.draw(target, &own);
+        }
+        #[cfg(debug_assertions)]
+        if frame.peeking
+            && let Some(simulation) = self.simulation.as_mut()
+        {
+            let body = D2D_RECT_F { top, bottom: top + simulation.height() * s, ..frame.body };
+            simulation.draw(target, &body, s);
+        }
+    }
+
+    /// Debug builds: shows a simulated new mail notification (spec SKL, AC24).
+    #[cfg(debug_assertions)]
+    pub fn simulate(&mut self, scale: f32) -> Response {
+        match simulation::Simulation::new(scale) {
+            Ok(simulation) => {
+                self.simulation = Some(simulation);
+                Response { peek: Some(simulation::PEEK), ..Response::NONE }
+            }
+            Err(_) => Response::NONE,
+        }
+    }
+
+    /// The island collapsed after a notification. Returns true when a body
+    /// went away (the surface can shrink).
+    pub fn end_peek(&mut self) -> bool {
+        #[cfg(debug_assertions)]
+        {
+            self.simulation.take().is_some()
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            false
+        }
+    }
+
+    /// Height of the simulated card's body while peeking, if any.
+    fn simulated_height(&self, peeking: bool) -> Option<f32> {
+        #[cfg(debug_assertions)]
+        {
+            self.simulation.as_ref().filter(|_| peeking).map(|simulation| simulation.height())
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = peeking;
+            None
         }
     }
 }

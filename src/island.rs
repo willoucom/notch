@@ -46,6 +46,11 @@ const PEEK_TIMER_ID: usize = 2;
 const MEASURE_TIMER_ID: usize = 3;
 /// Time between two shape changes of the measurement, as a hover in then out.
 const MEASURE_HALF_CYCLE_MS: u32 = 700;
+/// Debug builds: delay of a simulated new mail notification (spec SKL, AC24).
+#[cfg(debug_assertions)]
+const SIMULATE_TIMER_ID: usize = 4;
+#[cfg(debug_assertions)]
+const SIMULATE_DELAY_MS: u32 = 10_000;
 
 struct App {
     hwnd: HWND,
@@ -205,6 +210,20 @@ impl App {
         let _ = self.draw();
     }
 
+    /// Debug builds: the simulation delay ended (one shot). Like a real
+    /// notification, nothing shows while the mouse is over the island.
+    #[cfg(debug_assertions)]
+    fn simulate(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), SIMULATE_TIMER_ID);
+        }
+        if self.tracking_mouse {
+            return;
+        }
+        let response = self.components.simulate(self.scale);
+        self.apply(response);
+    }
+
     /// Switches the shape in a single frame (SKL: no animation). A notification
     /// shown while expanded ends with the collapse.
     fn set_expanded(&mut self, expanded: bool) {
@@ -213,6 +232,10 @@ impl App {
         }
         self.expanded = expanded;
         if !expanded {
+            // The surface shrinks when a notification-only body went away.
+            if self.peeking && self.components.end_peek() {
+                let _ = self.layout();
+            }
             self.peeking = false;
         }
         let _ = self.draw();
@@ -266,6 +289,11 @@ fn show_menu(hwnd: HWND) {
         Some(MenuCommand::Settings) => open_settings(),
         Some(MenuCommand::Quit) => unsafe {
             let _ = DestroyWindow(hwnd);
+        },
+        // Choosing it again replaces the timer: the delay restarts.
+        #[cfg(debug_assertions)]
+        Some(MenuCommand::SimulateMail) => unsafe {
+            SetTimer(Some(hwnd), SIMULATE_TIMER_ID, SIMULATE_DELAY_MS, None);
         },
         None => {}
     }
@@ -414,6 +442,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TIMER => {
             let id = wparam.0;
             with_app(|app| {
+                #[cfg(debug_assertions)]
+                if id == SIMULATE_TIMER_ID {
+                    app.simulate();
+                    return;
+                }
                 if id == MEASURE_TIMER_ID {
                     let expanded = !app.expanded;
                     app.set_expanded(expanded);
