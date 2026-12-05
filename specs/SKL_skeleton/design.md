@@ -53,6 +53,64 @@ Added by the revision of 2026-12-05 (issue #19), so that the notification scenar
 
 - A single `App` in a `thread_local` `RefCell`, borrowed with `try_borrow_mut`: a message received during a borrow is ignored instead of panicking.
 
+## Minimizing to a line (AC12 to AC22)
+
+Added by the revision of 2026-12-05 (issue #16): the island often covers other applications.
+
+### Decisions
+
+- **D1 — Single click and double click**: with `CS_DBLCLKS`, Windows sends the first click of a double click as an ordinary click before `WM_LBUTTONDBLCLK`. On a mail or event row, that first click would open the link before the island minimizes. The island therefore holds a single click back for `GetDoubleClickTime()` (one-shot timer `CLICK_TIMER_ID`) and hands it to the components only when no second click came. A click on a row opens its link that much later.
+- **D2 — Full-screen detection**: the island registers as an application desktop toolbar (`SHAppBarMessage(ABM_NEW)`) without reserving any screen space (no `ABM_SETPOS`), only to receive `ABN_FULLSCREENAPP`, which the shell sends when a full-screen application opens or closes. No hook, no timer: nothing runs between two notifications (P2).
+
+### Risk checked first (task T9)
+
+The behavior of `ABN_FULLSCREENAPP` is checked on a prototype before the rest is built:
+
+- sent for a borderless and for an exclusive full-screen application;
+- sent with `FALSE` when that application leaves the foreground (Alt+Tab), not only when it closes;
+- on two monitors, whether it says which monitor is concerned.
+
+The island is a topmost window drawn by the desktop compositor: over an exclusive full-screen application, which bypasses the compositor, a notification may not be visible (AC17). If T9 shows a failure, implementation stops and the design comes back for a decision. Results: `tasks.md`, "Full-screen probe (T9)".
+
+### Minimized state
+
+- `minimized_by_user: bool`: set by a double click on the island in its normal state; cleared by a double click on the island shown from the line.
+- `minimized_by_fullscreen: bool`: set by `ABN_FULLSCREENAPP(TRUE)` when the foreground window (`GetForegroundWindow`) is on the island's monitor (`MonitorFromWindow` compared to the primary monitor, AC21); cleared by `ABN_FULLSCREENAPP(FALSE)` and by a double click on the island shown from the line (spec: it stays in its normal state until an application goes full screen again).
+- The island is minimized when either flag is set. Neither is saved: Notch starts in its normal state (AC15).
+
+### Shape
+
+- A third geometry, `LINE`: 200 × 4 DIP, radius 0, drawn with the same pill brush. The collapsed shape is `LINE` instead of `COLLAPSED` while minimized; the expanded shape is unchanged.
+- Components are not drawn in the line.
+- The surface keeps its size: only its content changes, as for the other shapes. Zero-alpha pixels outside the line let clicks through (AC6 holds for the line).
+- Hover and notifications need no new code: hovering the line expands the island (`WM_MOUSEMOVE`), leaving it collapses it to the line (`WM_MOUSELEAVE`), and a notification peek collapses it to the line at its end (AC13, AC16).
+- After a double click that minimizes, the island collapses to the line at once even though the mouse is still over the window; it expands again only when the mouse leaves then comes back (AC12). The collapse goes through `App::set_expanded(false)`, so a notification shown at that moment ends as usual (`Components::end_peek`).
+
+### Messages
+
+| Message | Handling |
+| --- | --- |
+| `WM_LBUTTONUP` | Holds the click back: stores its point, starts `CLICK_TIMER_ID` (D1). Ignored right after a `WM_LBUTTONDBLCLK`. |
+| `WM_LBUTTONDBLCLK` | Kills `CLICK_TIMER_ID`, drops the held click, switches the minimized state. |
+| `WM_TIMER(CLICK_TIMER_ID)` | Kills the timer, hands the held click to the components. |
+| `WM_APPBAR` (`WM_APP + 3`), `ABN_FULLSCREENAPP` | Sets or clears `minimized_by_fullscreen`, redraws. |
+| `TaskbarCreated` | Registers the appbar again, as the tray icon (Explorer restart). |
+| `WM_DESTROY` | `ABM_REMOVE`. |
+
+### Files changed
+
+| File | Change |
+| --- | --- |
+| `src/island.rs` | `CS_DBLCLKS`, `LINE` geometry, minimized state, held click, `WM_APPBAR` handling. |
+| `src/fullscreen.rs` | Appbar registration (`ABM_NEW`, `ABM_REMOVE`) and decoding of `ABN_FULLSCREENAPP`. |
+
+### Budget impact of minimizing
+
+- At rest: unchanged. The appbar registration costs no CPU; `ABN_FULLSCREENAPP` arrives only when a full-screen application opens or closes.
+- `CLICK_TIMER_ID` only exists between a click and the end of the double-click time, then stops by itself (P2).
+- The line is one render per switch, as the other shapes.
+- No new dependency: `SHAppBarMessage` is in the already enabled `Win32_UI_Shell` feature.
+
 ## Budget impact
 
 - At rest: no timer, no rendering, thread blocked in `GetMessageW`.

@@ -3,6 +3,7 @@
 
 mod autostart;
 mod components;
+mod fullscreen;
 mod island;
 mod microsoft365;
 mod render;
