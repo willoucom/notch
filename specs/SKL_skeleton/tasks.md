@@ -9,6 +9,16 @@
 - [x] T7 — Check AC1 to AC8 and AC11 by hand
 - [x] T8 — Check AC9 and AC10 with `scripts/measure.ps1`, record the results below
 
+## Revision 2026-12-05: simulated notifications in debug builds
+
+T9 to T14 are reserved for minimizing to a line (issue #16), written on another branch.
+
+- [x] T15 — "Simulate new mail" menu entry and `MenuCommand::SimulateMail`, debug builds only (AC23)
+- [x] T16 — `src/components/simulation.rs`: the simulated card; `Components::simulate` and `Components::end_peek` (AC24)
+- [x] T17 — Island: 10-second one-shot timer, peek unless the mouse is over the island, `end_peek` on collapse (AC24, AC25)
+- [x] T18 — Build in debug and release, `cargo clippy`, fix findings
+- [x] T19 — Check AC23 to AC25 by hand on Windows, record the results below
+
 ## Verification results
 
 2026-12-04, release build (127 KB), `scripts/measure.ps1 -NoAnimation`:
@@ -34,3 +44,11 @@
 | --- | --- |
 | AC1 to AC8 | OK |
 | AC11 | Covered by CMP AC2 and CMP AC3 (spec CMP delivered on 2026-12-04) |
+
+2026-12-05, revision "simulated notifications", debug build of commit 0c90fc0 checked by hand on Windows by the user (T19):
+
+| Criterion | Result |
+| --- | --- |
+| AC23 | OK |
+| AC24 | OK |
+| AC25 | OK |
