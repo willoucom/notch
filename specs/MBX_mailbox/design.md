@@ -23,6 +23,23 @@ What it does, unchanged from the current Outlook 365 code:
 - `on_click(point) -> Click { Open(String), SignIn, None }`: the mailbox does not open links itself; each component opens them with its own link check (`microsoft365::open_link` for Outlook 365: Outlook on the web hosts only).
 - `received` is converted to local time with `SystemTimeToTzSpecificLocalTime`, called directly, so that `mailbox.rs` does not import `microsoft365::time`. Ordering and detection keep using UTC.
 
+## Several accounts (AC16 to AC21)
+
+Added for spec GML, whose component signs in to several accounts. The state that was one per mailbox becomes one per account; Outlook 365 has a single account and keeps its calls.
+
+- `Mailbox` holds `accounts: Vec<Account>`, `Account { address, status, stale, unread, messages, seen }`: what was the mailbox's own state (status, last known data, `Seen`) for one account.
+- `update_all(accounts: Vec<(String, std::result::Result<(u32, Vec<Mail>), Problem>)>, signed_in: Option<&str>) -> Response`: one round of a component's checks, every account at once, in the component's order. Accounts missing from the round are dropped (removed in the settings panel). `Unavailable` keeps the account's last data, dimmed, as before.
+- `update(unread, latest, signed_in)` and `problem(problem)` stay, for a component with one account: they call `update_all` with one account whose address is empty. Outlook 365 does not change.
+- Display, computed when an update arrives, not per frame:
+  - counter: the sum of the unread counts of the accounts in the `Ready` status;
+  - list: the messages of every `Ready` account merged by received time, newest first, the first 5 kept;
+  - one sign-in or approval row per account in error, above the messages, its text followed by the address; with a single account (empty address), the row is the one of today;
+  - icon dimmed when an account is in error or stale; no indicator while every account is `Waiting`.
+- Row with an account (more than one account): `list::Text::lines` gets an optional `account` text, drawn with the `secondary` brush after the sender on the first line, and cut first with an ellipsis: the sender's layout takes its natural width up to half of the line, the account the rest (AC17).
+- Notification: detection runs per account (`detect` on each account's `Seen`); the most recent new message of all accounts is shown, "and N more" counts the new messages of every account (spec "count as one mailbox"). Its text is `"<subject> · <address>"` with more than one account (AC19).
+- Each merged row keeps the address of its account, shown on the row. The link is built by the component and already names the account (GML: `authuser=<address>`): a click opens the message in its own account (AC20) with no change to `Click::Open`.
+- `Click::SignIn` becomes `Click::SignIn(String)`: the address of the account to sign in again, empty for a single account or for a component with no account.
+
 ## Drawing
 
 Moved unchanged from `specs/OTK_outlook365/design.md`:
@@ -48,5 +65,6 @@ Changed by spec NTF: the mailbox no longer draws a notification card.
 ## Budget impact
 
 - Same objects as today, moved from `Outlook365` to `Mailbox`: no CPU or memory change at rest.
+- Several accounts: the messages of each account are kept (5 at most per account) to merge them at the next round; the text layouts stay those of the 5 rows shown, plus one per account in error.
 - The notification card belongs to spec NTF, which releases it when the notification ends.
 - No new dependency, no new `windows` feature.

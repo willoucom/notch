@@ -2,6 +2,10 @@
 //! in the row, latest unread messages in the body, island notification on new
 //! mail (spec NTF). Each component gives its icon, its texts and its messages;
 //! the display depends on no service.
+//!
+//! A component may be signed in to several accounts (spec MBX, "Several
+//! accounts"): the state is kept per account and merged for the display. A
+//! component with one account uses an empty address.
 
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
@@ -12,6 +16,9 @@ use windows::core::Result;
 use super::list::{self, Brushes, Lines, ROW_HEIGHT, Targets, Text};
 use super::notifications::Notification;
 use super::{Frame, Point, Response};
+
+/// Rows of the expanded list (spec MBX).
+const LISTED: usize = 5;
 
 /// What differs from one mail component to another (spec MBX, "What each
 /// mail component provides").
@@ -46,10 +53,16 @@ pub enum Problem {
     Unavailable,
 }
 
+/// The result of one account's check: unread count and latest unread
+/// messages, newest first, or a problem.
+pub type Check = std::result::Result<(u32, Vec<Mail>), Problem>;
+
 /// What a click asks the component to do.
 pub enum Click {
     Open(String),
-    SignIn,
+    /// Sign in again the account with this address (empty: the component's
+    /// only account, or a new one).
+    SignIn(String),
     None,
 }
 
@@ -62,10 +75,16 @@ enum Status {
     AdminApproval,
 }
 
+impl Status {
+    fn is_problem(self) -> bool {
+        matches!(self, Status::NeedsSignIn | Status::AdminApproval)
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Target {
     Open(usize),
-    SignIn,
+    SignIn(usize),
 }
 
 /// What the previous checks saw, to tell new messages apart.
@@ -75,24 +94,45 @@ struct Seen {
     unread: u32,
 }
 
-pub struct Mailbox {
-    labels: Labels,
-    text: Text,
-    brushes: Option<Brushes>,
-    notify: bool,
+struct Account {
+    address: String,
     status: Status,
     /// The last check failed (network or service): data is the last known.
     stale: bool,
     unread: u32,
     /// Newest first.
     messages: Vec<Mail>,
-    times: Vec<String>,
     /// `None`: the next update only records the state (no notification).
     seen: Option<Seen>,
+}
+
+impl Account {
+    fn new(address: String) -> Self {
+        Self { address, status: Status::Waiting, stale: false, unread: 0, messages: Vec::new(), seen: None }
+    }
+}
+
+/// A row of the expanded list.
+enum Row {
+    /// An account that needs a sign-in or an administrator approval.
+    Problem { address: String, text: String },
+    /// `account`: the address shown on the row, with several accounts.
+    Message { mail: Mail, account: Option<String>, time: String },
+}
+
+pub struct Mailbox {
+    labels: Labels,
+    text: Text,
+    brushes: Option<Brushes>,
+    notify: bool,
+    accounts: Vec<Account>,
+    /// Sum of the unread counts of the ready accounts.
+    unread: u32,
+    rows: Vec<Row>,
     /// Width of the counter text, in DIPs.
     count_width: f32,
-    /// Text layouts of the rows, built for `layout_width`.
-    rows: Vec<(usize, Lines)>,
+    /// Text layouts of the message rows, by row, built for `layout_width`.
+    layouts: Vec<Option<Lines>>,
     layout_width: f32,
     targets: Targets<Target>,
 }
@@ -104,14 +144,11 @@ impl Mailbox {
             text: Text::new(scale)?,
             brushes: None,
             notify,
-            status: Status::Waiting,
-            stale: false,
+            accounts: Vec::new(),
             unread: 0,
-            messages: Vec::new(),
-            times: Vec::new(),
-            seen: None,
-            count_width: 0.0,
             rows: Vec::new(),
+            count_width: 0.0,
+            layouts: Vec::new(),
             layout_width: 0.0,
             targets: Targets::new(),
         })
@@ -121,64 +158,120 @@ impl Mailbox {
         self.notify = notify;
     }
 
-    /// `latest`: newest first. `signed_in`: the check followed an explicit
-    /// sign-in, so it only records the state.
+    /// A component with one account. `latest`: newest first. `signed_in`: the
+    /// check followed an explicit sign-in, so it only records the state.
     pub fn update(&mut self, unread: u32, latest: Vec<Mail>, signed_in: bool) -> Response {
-        if signed_in {
-            self.seen = None;
-        }
-        let notification = match &self.seen {
-            Some(seen) if self.notify => detect(seen, unread, &latest).map(|(index, more)| {
-                let message = &latest[index];
-                let (open, link) = (self.labels.open, message.link.clone());
-                Notification {
-                    title: message.sender.clone(),
-                    note: if more > 0 { format!("and {more} more") } else { String::new() },
-                    text: message.subject.clone(),
-                    click: Some(Box::new(move || open(&link))),
+        self.update_all(vec![(String::new(), Ok((unread, latest)))], signed_in.then_some(""))
+    }
+
+    /// A component with one account.
+    pub fn problem(&mut self, problem: Problem) -> Response {
+        self.update_all(vec![(String::new(), Err(problem))], None)
+    }
+
+    /// One round of checks: every account, in the component's order. An
+    /// account missing from the round is dropped. `signed_in`: the account
+    /// that has just signed in, whose messages already there do not notify.
+    pub fn update_all(&mut self, round: Vec<(String, Check)>, signed_in: Option<&str>) -> Response {
+        let mut previous = std::mem::take(&mut self.accounts);
+        // Per account with new mail: its most recent new message and the number of new ones.
+        let mut new_mail: Vec<(Mail, String, u32)> = Vec::new();
+        for (address, check) in round {
+            let mut account = match previous.iter().position(|account| account.address == address) {
+                Some(index) => previous.swap_remove(index),
+                None => Account::new(address),
+            };
+            if signed_in == Some(account.address.as_str()) {
+                account.seen = None;
+            }
+            match check {
+                Ok((unread, latest)) => {
+                    if let Some(seen) = account.seen.as_ref().filter(|_| self.notify)
+                        && let Some((index, more)) = detect(seen, unread, &latest)
+                    {
+                        new_mail.push((latest[index].clone(), account.address.clone(), more + 1));
+                    }
+                    let newest = latest.iter().map(|m| key(&m.received)).max().unwrap_or(0);
+                    account.seen = Some(Seen {
+                        newest: account.seen.as_ref().map_or(newest, |seen| seen.newest.max(newest)),
+                        ids: latest.iter().map(|m| m.id.clone()).collect(),
+                        unread,
+                    });
+                    account.messages = latest;
+                    account.unread = unread;
+                    account.status = Status::Ready;
+                    account.stale = false;
                 }
-            }),
-            _ => None,
-        };
-        let newest = latest.iter().map(|m| key(&m.received)).max().unwrap_or(0);
-        self.seen = Some(Seen {
-            newest: self.seen.as_ref().map_or(newest, |seen| seen.newest.max(newest)),
-            ids: latest.iter().map(|m| m.id.clone()).collect(),
-            unread,
-        });
-
-        let today = unsafe { GetLocalTime() };
-        self.times = latest.iter().map(|m| received_text(&local(&m.received), &today)).collect();
-        self.messages = latest;
-        self.unread = unread;
-        self.status = Status::Ready;
-        self.stale = false;
-        self.rows.clear();
-        self.targets.reset_hover();
-        self.count_width = self.text.label_width(&count_text(self.unread));
-
+                Err(Problem::Unavailable) => account.stale = account.status == Status::Ready,
+                Err(problem) => {
+                    account.status = if problem == Problem::NeedsSignIn { Status::NeedsSignIn } else { Status::AdminApproval };
+                    account.stale = false;
+                    account.unread = 0;
+                    account.messages.clear();
+                    account.seen = None;
+                }
+            }
+            self.accounts.push(account);
+        }
+        let notification = self.notification(new_mail);
+        self.rebuild();
         Response { notifications: notification.into_iter().collect(), ..Response::RELAYOUT }
     }
 
-    pub fn problem(&mut self, problem: Problem) -> Response {
-        match problem {
-            Problem::Unavailable if self.status == Status::Ready => {
-                self.stale = true;
-                Response::REDRAW
-            }
-            Problem::Unavailable => Response::NONE,
-            Problem::NeedsSignIn | Problem::AdminApproval => {
-                self.status = if problem == Problem::NeedsSignIn { Status::NeedsSignIn } else { Status::AdminApproval };
-                self.stale = false;
-                self.unread = 0;
-                self.messages.clear();
-                self.times.clear();
-                self.rows.clear();
-                self.seen = None;
-                self.targets.reset_hover();
-                Response::RELAYOUT
-            }
-        }
+    /// The most recent new message of all the accounts; "and N more" counts
+    /// the new messages of every account (spec MBX, "count as one mailbox").
+    fn notification(&self, new_mail: Vec<(Mail, String, u32)>) -> Option<Notification> {
+        let total: u32 = new_mail.iter().map(|(_, _, count)| count).sum();
+        let (message, address, _) = new_mail.into_iter().max_by_key(|(mail, _, _)| key(&mail.received))?;
+        let (open, link) = (self.labels.open, message.link);
+        let text = match self.shown(&address) {
+            Some(address) => format!("{} · {address}", message.subject),
+            None => message.subject,
+        };
+        Some(Notification {
+            title: message.sender,
+            note: if total > 1 { format!("and {} more", total - 1) } else { String::new() },
+            text,
+            click: Some(Box::new(move || open(&link))),
+        })
+    }
+
+    /// The address to show for an account: only with several accounts.
+    fn shown(&self, address: &str) -> Option<String> {
+        (self.accounts.len() > 1).then(|| address.to_string())
+    }
+
+    /// Counter and rows from the accounts.
+    fn rebuild(&mut self) {
+        let today = unsafe { GetLocalTime() };
+        let mut rows: Vec<Row> = self
+            .accounts
+            .iter()
+            .filter(|account| account.status.is_problem())
+            .map(|account| {
+                let label =
+                    if account.status == Status::NeedsSignIn { self.labels.sign_in } else { self.labels.admin_approval };
+                let text = match self.shown(&account.address) {
+                    Some(address) => format!("{label} · {address}"),
+                    None => label.to_string(),
+                };
+                Row::Problem { address: account.address.clone(), text }
+            })
+            .collect();
+        let ready = || self.accounts.iter().filter(|account| account.status == Status::Ready);
+        let mut messages: Vec<(&Mail, &str)> =
+            ready().flat_map(|account| account.messages.iter().map(|mail| (mail, account.address.as_str()))).collect();
+        messages.sort_by_key(|(mail, _)| std::cmp::Reverse(key(&mail.received)));
+        rows.extend(messages.into_iter().take(LISTED).map(|(mail, address)| Row::Message {
+            mail: mail.clone(),
+            account: self.shown(address),
+            time: received_text(&local(&mail.received), &today),
+        }));
+        self.unread = ready().map(|account| account.unread).sum();
+        self.rows = rows;
+        self.layouts.clear();
+        self.targets.reset_hover();
+        self.count_width = self.text.label_width(&count_text(self.unread));
     }
 
     pub fn rescale(&mut self, scale: f32) -> Response {
@@ -188,12 +281,18 @@ impl Mailbox {
         Response::RELAYOUT
     }
 
+    fn any(&self, status: impl Fn(Status) -> bool) -> bool {
+        self.accounts.iter().any(|account| status(account.status))
+    }
+
     /// `None`: no indicator; `Some(with_count)` otherwise.
     fn indicator(&self) -> Option<bool> {
-        match self.status {
-            Status::Waiting => None,
-            Status::NeedsSignIn | Status::AdminApproval => Some(false),
-            Status::Ready => (self.unread > 0).then_some(true),
+        if self.unread > 0 {
+            Some(true)
+        } else if self.any(Status::is_problem) {
+            Some(false)
+        } else {
+            None
         }
     }
 
@@ -205,11 +304,11 @@ impl Mailbox {
     }
 
     pub fn body_height(&self) -> f32 {
-        match self.status {
-            Status::Waiting => 0.0,
-            Status::NeedsSignIn | Status::AdminApproval => ROW_HEIGHT,
-            Status::Ready => ROW_HEIGHT * self.messages.len().max(1) as f32,
-        }
+        let rows = match self.rows.len() {
+            0 if self.any(|status| status == Status::Ready) => 1,
+            rows => rows,
+        };
+        ROW_HEIGHT * rows as f32
     }
 
     pub fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame) {
@@ -218,7 +317,7 @@ impl Mailbox {
         }
         let Some(brushes) = self.brushes.clone() else { return };
         if let Some(with_count) = self.indicator() {
-            let dim = self.stale || self.status != Status::Ready;
+            let dim = self.accounts.iter().any(|account| account.stale || account.status.is_problem());
             let count = with_count.then(|| count_text(self.unread));
             self.text.draw_indicator(target, &frame.slot, self.labels.glyph, count.as_deref(), dim, &brushes);
         }
@@ -229,11 +328,11 @@ impl Mailbox {
     }
 
     pub fn on_click(&mut self, point: Point) -> Click {
-        match self.targets.hit(point) {
-            Some(Target::Open(index)) => {
-                self.messages.get(index).map_or(Click::None, |message| Click::Open(message.link.clone()))
-            }
-            Some(Target::SignIn) => Click::SignIn,
+        match self.targets.hit(point).and_then(|target| match target {
+            Target::Open(row) | Target::SignIn(row) => self.rows.get(row),
+        }) {
+            Some(Row::Message { mail, .. }) => Click::Open(mail.link.clone()),
+            Some(Row::Problem { address, .. }) => Click::SignIn(address.clone()),
             None => Click::None,
         }
     }
@@ -246,16 +345,17 @@ impl Mailbox {
     fn prepare(&mut self, width: f32) {
         if width != self.layout_width {
             self.layout_width = width;
-            self.rows.clear();
+            self.layouts.clear();
         }
-        if self.rows.is_empty() && !self.messages.is_empty() {
-            self.rows = self
-                .messages
+        if self.layouts.is_empty() {
+            self.layouts = self
+                .rows
                 .iter()
-                .zip(&self.times)
-                .enumerate()
-                .filter_map(|(index, (message, time))| {
-                    self.text.lines(&message.sender, time, &message.subject, width).ok().map(|lines| (index, lines))
+                .map(|row| match row {
+                    Row::Message { mail, account, time } => {
+                        self.text.lines(&mail.sender, account.as_deref(), time, &mail.subject, width).ok()
+                    }
+                    Row::Problem { .. } => None,
                 })
                 .collect();
         }
@@ -265,27 +365,27 @@ impl Mailbox {
         let s = frame.scale;
         let body = frame.body;
         self.prepare(body.right - body.left);
-
-        let info = match self.status {
-            Status::Waiting => return,
-            Status::NeedsSignIn => Some((self.labels.sign_in, true)),
-            Status::AdminApproval => Some((self.labels.admin_approval, true)),
-            Status::Ready if self.messages.is_empty() => Some((self.labels.empty, false)),
-            Status::Ready => None,
-        };
-        if let Some((message, sign_in)) = info {
-            let rect = list::row(&body, 0, ROW_HEIGHT, s);
-            if sign_in {
-                self.targets.add(target, rect, Target::SignIn, s, brushes);
+        if self.rows.is_empty() {
+            if self.any(|status| status == Status::Ready) {
+                let rect = list::row(&body, 0, ROW_HEIGHT, s);
+                self.text.draw_info(target, &rect, self.labels.empty, &brushes.secondary);
             }
-            let brush = if sign_in { &brushes.white } else { &brushes.secondary };
-            self.text.draw_info(target, &rect, message, brush);
             return;
         }
-        for (row, (index, lines)) in self.rows.iter().enumerate() {
-            let rect = list::row(&body, row, ROW_HEIGHT, s);
-            self.targets.add(target, rect, Target::Open(*index), s, brushes);
-            self.text.draw_lines(target, lines, &rect, brushes);
+        for (index, row) in self.rows.iter().enumerate() {
+            let rect = list::row(&body, index, ROW_HEIGHT, s);
+            match row {
+                Row::Problem { text, .. } => {
+                    self.targets.add(target, rect, Target::SignIn(index), s, brushes);
+                    self.text.draw_info(target, &rect, text, &brushes.white);
+                }
+                Row::Message { .. } => {
+                    self.targets.add(target, rect, Target::Open(index), s, brushes);
+                    if let Some(Some(lines)) = self.layouts.get(index) {
+                        self.text.draw_lines(target, lines, &rect, brushes);
+                    }
+                }
+            }
         }
     }
 }
@@ -343,7 +443,7 @@ mod tests {
     }
 
     fn message(id: &str, received: SYSTEMTIME) -> Mail {
-        Mail { id: id.into(), sender: String::new(), subject: String::new(), received, link: String::new() }
+        Mail { id: id.into(), sender: String::new(), subject: id.into(), received, link: String::new() }
     }
 
     fn seen(unread: u32, latest: &[Mail]) -> Seen {
@@ -358,6 +458,22 @@ mod tests {
 
     const LABELS: Labels =
         Labels { glyph: 0xE715, empty: "empty", sign_in: "sign in", admin_approval: "approval", open: ignore };
+
+    fn ok(address: &str, unread: u32, latest: Vec<Mail>) -> (String, Check) {
+        (address.into(), Ok((unread, latest)))
+    }
+
+    /// Ids of the message rows, in display order.
+    fn listed(mailbox: &Mailbox) -> Vec<&str> {
+        mailbox
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Message { mail, .. } => Some(mail.id.as_str()),
+                Row::Problem { .. } => None,
+            })
+            .collect()
+    }
 
     #[test]
     fn new_mail_sends_one_notification() {
@@ -434,5 +550,92 @@ mod tests {
         // An old message marked unread again is not new mail.
         let older = vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0)), message("z", time(3, 8, 0))];
         assert!(detect(&seen, 3, &older).is_none());
+    }
+
+    #[test]
+    fn accounts_add_up() {
+        // MBX AC16, AC17: the counters add up; the 5 most recent of both, newest first, with their address.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        let first = vec![message("a2", time(4, 10, 0)), message("a1", time(4, 8, 0))];
+        let second = vec![
+            message("b5", time(4, 11, 0)),
+            message("b4", time(4, 9, 0)),
+            message("b3", time(4, 7, 0)),
+            message("b2", time(4, 6, 0)),
+            message("b1", time(4, 5, 0)),
+        ];
+        mailbox.update_all(vec![ok("a@x", 2, first), ok("b@x", 3, second)], None);
+        assert_eq!(mailbox.unread, 5);
+        assert_eq!(listed(&mailbox), ["b5", "a2", "b4", "a1", "b3"]);
+        assert!(mailbox.rows.iter().all(|row| matches!(row, Row::Message { account: Some(_), .. })));
+    }
+
+    #[test]
+    fn one_account_shows_no_address() {
+        // MBX AC18.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update_all(vec![ok("a@x", 1, vec![message("a", time(4, 9, 0))])], None);
+        let response = mailbox.update_all(
+            vec![ok("a@x", 2, vec![message("b", time(4, 10, 0)), message("a", time(4, 9, 0))])],
+            None,
+        );
+        assert!(mailbox.rows.iter().all(|row| matches!(row, Row::Message { account: None, .. })));
+        assert_eq!(response.notifications[0].text, "b");
+    }
+
+    #[test]
+    fn notification_across_accounts() {
+        // MBX AC19: the most recent new message of all accounts, its address, and the others counted.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update_all(vec![ok("a@x", 0, Vec::new()), ok("b@x", 0, Vec::new())], None);
+        let response = mailbox.update_all(
+            vec![ok("a@x", 1, vec![message("a", time(4, 9, 0))]), ok("b@x", 1, vec![message("b", time(4, 10, 0))])],
+            None,
+        );
+        assert_eq!(response.notifications.len(), 1);
+        assert_eq!(response.notifications[0].text, "b · b@x");
+        assert_eq!(response.notifications[0].note, "and 1 more");
+    }
+
+    #[test]
+    fn account_signed_in_does_not_notify() {
+        // MBX AC8, for the account that has just signed in.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update_all(vec![ok("a@x", 0, Vec::new())], None);
+        let response = mailbox
+            .update_all(vec![ok("a@x", 0, Vec::new()), ok("b@x", 1, vec![message("b", time(4, 10, 0))])], Some("b@x"));
+        assert!(response.notifications.is_empty());
+    }
+
+    #[test]
+    fn one_account_needs_sign_in() {
+        // MBX AC21: the other account's mail stays; its sign-in row comes first and signs in that account.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        let latest = vec![message("c", time(4, 11, 0)), message("b", time(4, 10, 0)), message("a", time(4, 9, 0))];
+        mailbox.update_all(vec![("a@x".into(), Err(Problem::NeedsSignIn)), ok("b@x", 3, latest)], None);
+        assert_eq!(mailbox.indicator(), Some(true));
+        assert_eq!(mailbox.unread, 3);
+        assert_eq!(mailbox.body_height(), 4.0 * ROW_HEIGHT);
+        match &mailbox.rows[0] {
+            Row::Problem { address, text } => {
+                assert_eq!(address, "a@x");
+                assert_eq!(text, "sign in · a@x");
+            }
+            Row::Message { .. } => panic!("the sign-in row comes first"),
+        }
+    }
+
+    #[test]
+    fn removed_account_leaves() {
+        // An account missing from the round is dropped (CMP AC19).
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update_all(
+            vec![ok("a@x", 1, vec![message("a", time(4, 9, 0))]), ok("b@x", 1, vec![message("b", time(4, 10, 0))])],
+            None,
+        );
+        mailbox.update_all(vec![ok("b@x", 1, vec![message("b", time(4, 10, 0))])], None);
+        assert_eq!(mailbox.unread, 1);
+        assert_eq!(listed(&mailbox), ["b"]);
+        assert!(mailbox.rows.iter().all(|row| matches!(row, Row::Message { account: None, .. })));
     }
 }

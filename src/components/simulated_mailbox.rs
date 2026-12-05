@@ -122,7 +122,7 @@ impl Component for SimulatedMailbox {
     fn on_click(&mut self, point: Point) -> Response {
         match self.mailbox.on_click(point) {
             Click::Open(link) => print_click(&link),
-            Click::SignIn => println!("Simulated click: sign in (Simulated {})", self.name),
+            Click::SignIn(_) => println!("Simulated click: sign in (Simulated {})", self.name),
             Click::None => {}
         }
         Response::NONE

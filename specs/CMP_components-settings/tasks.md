@@ -11,6 +11,8 @@
 - [x] T9 — Measure AC10 and AC11, record the results below
 - [x] T10 — Settings panel: "Start at sign-in" checkbox, read on open, write on click, revert on failure (AC12, AC13, AC14, AC15, AC16)
 - [x] T11 — Check AC12 to AC16 by hand, record the results below
+- [x] T12 — `Descriptor::accounts`, `Component::accounts` / `add_account` / `remove_account`, `Response::accounts`, their routing in `Components` and `island.rs`; settings panel: account rows with "Remove", "Add account", `set_accounts`, rows of one or two controls in `layout`. (AC17, AC18, AC19)
+- [x] T13 — Check AC9 and AC17 to AC19 by hand with the Gmail component, record the results below
 
 ## Verification results
 
@@ -48,3 +50,12 @@ Start at sign-in, checked by hand on Windows by the user (T11):
 | AC14 | OK, after installing with the "Start Notch at sign-in" task |
 | AC15 | OK |
 | AC16 | OK |
+
+Accounts in the settings panel (T13), checked by hand by the author with the Gmail component (spec GML) and two Google accounts:
+
+| Criterion | Result |
+| --- | --- |
+| AC9 | OK: with no saved setting for it, "Gmail" is unchecked |
+| AC17 | OK: both addresses listed under "Gmail", each with "Remove", then "Add account" |
+| AC18 | OK: the new account appears without reopening the panel |
+| AC19 | OK: the removed account leaves the list and the island at once, and stays signed out after a restart |

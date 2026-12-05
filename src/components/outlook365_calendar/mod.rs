@@ -30,6 +30,7 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
     // Enabling it signs in: only on the user's request.
     enabled_by_default: false,
     options: &[],
+    accounts: false,
     create: Outlook365Calendar::create,
 };
 
@@ -205,7 +206,7 @@ impl Outlook365Calendar {
                     let start = time::local(&time::system(event.start));
                     let end = time::local(&time::system(event.end));
                     let when = time_text(&start, &end, &today, in_progress);
-                    self.text.lines(&event.subject, &when, &event.location, width).ok().map(|lines| (index, lines))
+                    self.text.lines(&event.subject, None, &when, &event.location, width).ok().map(|lines| (index, lines))
                 })
                 .collect();
         }

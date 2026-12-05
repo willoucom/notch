@@ -50,7 +50,7 @@ impl Shown {
         let width = rect.right - rect.left;
         if card.is_none() || width != *layout_width {
             *layout_width = width;
-            *card = text.lines(&notification.title, &notification.note, &notification.text, width).ok();
+            *card = text.lines(&notification.title, None, &notification.note, &notification.text, width).ok();
         }
         targets.clear();
         if notification.click.is_some() {
