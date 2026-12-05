@@ -287,8 +287,8 @@ impl App {
     }
 
     /// The notification shown ended: its display time is up or its sender
-    /// was disabled. With the mouse over the island it stays (AC3); otherwise
-    /// the next one shows, or the island collapses (AC1, AC5).
+    /// was disabled. With the mouse over the island it stays (NTF AC3); otherwise
+    /// the next one shows, or the island collapses (NTF AC1, AC5).
     fn end_notification(&mut self) {
         self.peek_timer = false;
         unsafe {
