@@ -95,3 +95,63 @@ fn parse_messages(body: &JsonObject) -> Result<Vec<Message>, GraphError> {
     }
     Ok(messages)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(id: &str, from: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","subject":"Subject {id}","from":{from},
+                "receivedDateTime":"2026-12-04T09:05:33Z","webLink":"https://outlook.office365.com/{id}"}}"#
+        )
+    }
+
+    fn batch(unread: u32, messages: &[String]) -> String {
+        format!(
+            r#"{{"responses":[
+                {{"id":"latest","status":200,"body":{{"value":[{}]}}}},
+                {{"id":"count","status":200,"body":{{"unreadItemCount":{unread}}}}}]}}"#,
+            messages.join(",")
+        )
+    }
+
+    #[test]
+    fn parses_counter_and_messages() {
+        // OTK AC2, AC5: the counter, then sender, subject and received time of each message.
+        let inbox = parse_batch(&batch(
+            3,
+            &[
+                message("b", r#"{"emailAddress":{"name":"Ada","address":"ada@example.com"}}"#),
+                message("a", r#"{"emailAddress":{"name":"","address":"bob@example.com"}}"#),
+                message("z", "null"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(inbox.unread, 3);
+        let senders: Vec<&str> = inbox.latest.iter().map(|m| m.sender.as_str()).collect();
+        assert_eq!(senders, ["Ada", "bob@example.com", ""]);
+        let first = &inbox.latest[0];
+        assert_eq!((first.id.as_str(), first.subject.as_str()), ("b", "Subject b"));
+        assert_eq!((first.received.wHour, first.received.wMinute), (9, 5));
+        assert_eq!(first.web_link, "https://outlook.office365.com/b");
+    }
+
+    #[test]
+    fn keeps_five_messages() {
+        // OTK AC5: 7 unread messages, the 5 most recent are kept.
+        let messages: Vec<String> = (0..7).map(|i| message(&i.to_string(), "null")).collect();
+        let inbox = parse_batch(&batch(7, &messages)).unwrap();
+        let ids: Vec<&str> = inbox.latest.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["0", "1", "2", "3", "4"]);
+    }
+
+    #[test]
+    fn maps_failed_responses() {
+        let failed = |status: u32| format!(r#"{{"responses":[{{"id":"count","status":{status},"body":{{}}}}]}}"#);
+        assert!(matches!(parse_batch(&failed(401)), Err(GraphError::Unauthorized)));
+        assert!(matches!(parse_batch(&failed(429)), Err(GraphError::Throttled(None))));
+        assert!(matches!(parse_batch(&failed(500)), Err(GraphError::Status(500))));
+        assert!(matches!(parse_batch(&batch(1, &[]).replace("latest", "other")), Err(GraphError::Parse(_))));
+    }
+}
