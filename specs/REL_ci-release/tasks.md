@@ -5,6 +5,7 @@
 - [x] T3 — Job `release`: checksums and GitHub Release, tag only (AC6, AC7, AC8)
 - [x] T4 — Fix clippy findings revealed by the first run, if any
 - [x] T5 — `docs/installation.md`: publishing a release
+- [x] T7 — Release created by hand: attach the files to it (AC9)
 - [ ] T6 — Verification: a pull request run, a run with a deliberate clippy warning and a failing test (then reverted), a `v0.1.0` tag after merge (AC1–AC8)
 
 ## Verification results

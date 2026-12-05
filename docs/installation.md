@@ -81,6 +81,8 @@ git push origin vX.Y.Z
 
 The run builds with version X.Y.Z (taken from the tag, not from `Cargo.toml`) and publishes a GitHub Release with the installer, the executable and their SHA-256 checksums.
 
+Creating the release by hand in GitHub's interface (with a new `vX.Y.Z` tag) works too: the run attaches the files to it and keeps its title and notes.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
