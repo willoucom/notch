@@ -1,0 +1,45 @@
+# REL — Continuous integration and GitHub releases: design
+
+## Modules
+
+- `.github/workflows/ci.yml` (new): one workflow, two jobs.
+- `docs/installation.md`: a short "Publishing a release" section (push a `vX.Y.Z` tag).
+- Any clippy warning that the first run reveals is fixed in the same pull request (no behavior change, AGENTS.md bug-fix rule).
+
+## Triggers
+
+- `pull_request` to `main`, `push` to `main` (AC1).
+- `push` of tags matching `v[0-9]+.[0-9]+.[0-9]+` (GitHub filter pattern). Any other tag starts nothing, so it cannot publish (AC7).
+
+## Job `build` (`windows-latest`)
+
+1. `actions/checkout`.
+2. Tag run only: version = tag without the `v`; the `version` line of `[package]` in `Cargo.toml` is rewritten with it (in the runner's checkout only, never committed), so the compiled package version, the installer and the file names all say X.Y.Z (AC5).
+3. Toolchain: `rustup toolchain install stable --profile minimal --component clippy` (rustup is preinstalled on the runner).
+4. `Swatinem/rust-cache`: caches `~/.cargo` and `target` between runs. The release build uses fat LTO and one codegen unit, so the cache saves several minutes per run.
+5. `cargo clippy --all-targets -- -D warnings` (AC2).
+6. `cargo test` (AC3).
+7. Inno Setup: installed with `choco install innosetup` only if `ISCC.exe` is not already on the runner (the image's tool list changes over time).
+8. `installer/build.ps1` (spec INS), with `-Version` on a tag run: release build and installer.
+9. Copies `target\release\notch.exe` to `dist\notch-<version>.exe`, then `actions/upload-artifact` uploads `dist\` (AC4).
+
+Any failing step fails the job and the pull request check.
+
+## Job `release`
+
+- `needs: build`, runs only on a tag (`if: startsWith(github.ref, 'refs/tags/v')`), so a failed build publishes nothing (AC8).
+- `permissions: contents: write` on this job only; the rest of the workflow is read-only.
+- `actions/download-artifact`, then one `<file>.sha256` per file (`Get-FileHash -Algorithm SHA256`, in the `sha256sum` format `<hash>  <file name>` so `sha256sum -c` works), then `gh release create vX.Y.Z` with the installer, the executable and both `.sha256` files, using `GITHUB_TOKEN` (AC6).
+
+## Not done
+
+- `scripts/measure.ps1` does not run in CI: CPU figures on a shared runner are too noisy to be a gate. Budgets stay checked by hand per spec, as today.
+- `notch.exe` has no version resource (file properties): adding one needs a resource compiler in `build.rs`. The executable's version is in its file name and the installer's properties.
+
+## Dependencies
+
+GitHub Actions only, none shipped: `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` (GitHub's own), `Swatinem/rust-cache` (third party, widely used, build speed only). Pinned to a major version.
+
+## Budget impact
+
+None: no change to the shipped binary.
