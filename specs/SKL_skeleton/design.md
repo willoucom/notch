@@ -1,0 +1,138 @@
+# SKL — Skeleton: design
+
+## Modules
+
+| File | Role |
+| --- | --- |
+| `src/main.rs` | Entry point; `windows` subsystem in release (no console). |
+| `build.rs` + `app.manifest` | Per-Monitor V2 DPI awareness through the embedded manifest (spec CMP). |
+| `src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |
+| `src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
+| `src/autostart.rs` | Start at sign-in: the only place that knows how it is stored (AC12 to AC14). |
+| `src/components/simulation.rs` | Debug builds only: the simulated new mail card (AC15 to AC18). |
+
+## Window
+
+- Styles: `WS_POPUP` + `WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` (AC5, AC7).
+- `WM_MOUSEACTIVATE` returns `MA_NOACTIVATE` (AC5).
+- The window has a fixed size: the largest expanded shape. Only the content is redrawn; the window is never resized when the shape switches.
+- Per-pixel alpha layered window: Windows ignores zero-alpha pixels when hit-testing, which gives click-through outside the shape with no code (AC6).
+- `WM_MOUSELEAVE` comes from the `Win32_UI_Controls` feature. Without the import, the name would be a catch-all binding in the `match` and swallow every following message.
+
+## Rendering
+
+- `ID2D1DCRenderTarget` in **software** mode, bound to a top-down 32-bit premultiplied-alpha DIB. For a surface of about 500 × 150 px, CPU rendering costs less than waking the GPU and reading its memory back (P2).
+- The shape is a rounded rectangle whose top extends `radius` above the surface: only the bottom corners stay visible.
+- Presentation: `UpdateLayeredWindow` with `ULW_ALPHA`, which also sets the position.
+
+## Hover
+
+- Right click: opens the Settings / Quit menu (spec CMP).
+- Hover: `WM_MOUSEMOVE` arms `TrackMouseEvent(TME_LEAVE)` and expands; `WM_MOUSELEAVE` collapses. Each switch draws a single frame: no animation, no frame timer (AC2, AC3, AC4).
+- The spring animation was removed on 2026-12-04: a software Direct2D frame costs 1.5 to 2.5 ms of CPU whatever its size and content (mostly `EndDraw`), so its 15 frames per transition went over the P2 budget (`specs/OTC_outlook365_calendar/tasks.md`).
+- `notch.exe --measure-toggle` switches the shape every 700 ms by itself, for `scripts/measure.ps1` (AC10), which therefore never moves the mouse.
+
+## Start at sign-in (AC12 to AC14)
+
+Together with the settings panel checkbox (spec CMP) and the installer task (spec INS).
+
+- `src/autostart.rs`:
+  - `is_enabled() -> bool`: true when the `Run` value exists and Windows does not mark it as disabled (see below).
+  - `set_enabled(bool) -> windows::core::Result<()>`: writes or deletes the values.
+  - `VALUE_NAME = "Notch"`, shared with the installer script (spec INS), which writes the same value.
+- The state is not stored in `settings.ini`: Windows' own registry values are the only source of truth, so the panel, the installer and Windows Settings can never disagree.
+- `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, value `Notch` (`REG_SZ`): the quoted full path of the running executable, from `GetModuleFileNameW(None)`. Windows starts every program listed there at the user's sign-in. Per-user key: no elevation (CMP AC16).
+- `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`, value `Notch` (`REG_BINARY`): written by Windows Settings > Apps > Startup and Task Manager when the user turns a startup app off or on. An odd first byte (`03`, `07`) means disabled, an even one (`02`, `06`) means enabled; an absent value means enabled.
+  - `is_enabled`: `Run\Notch` exists and (`StartupApproved\Run\Notch` is absent or its first byte is even) (CMP AC15).
+  - `set_enabled(true)`: writes `Run\Notch` with the current path and deletes `StartupApproved\Run\Notch`, so a previous "off" from Windows Settings does not silently override the box (AC12).
+  - `set_enabled(false)`: deletes both values (AC13).
+- `RegGetValueW`, `RegSetKeyValueW`, `RegDeleteKeyValueW`: one call each, no key handle kept open. New `windows` crate feature: `Win32_System_Registry` (no new crate).
+- Turning the option on rewrites the path with the running executable: if a build launched by hand turns it on, that build starts at sign-in (spec: "the copy of Notch that turned the option on").
+- Budget: nothing at rest. No registry watch, no timer: the state is read only when the panel opens (AC14). Binary size: the three registry functions only.
+
+## Simulated notifications (debug builds)
+
+So that the notification scenarios can be tested without a Microsoft 365 account (issue #19).
+
+- Everything below is behind `#[cfg(debug_assertions)]`: the release binary contains none of it, neither the menu entry nor the code (AC15).
+- Menu: `tray::show_menu` appends a third entry, **Simulate new mail** (command 3), mapped to `MenuCommand::SimulateMail`.
+- Delay: choosing it calls `SetTimer(SIMULATE_TIMER_ID, 10 000 ms)` on the island window. `SetTimer` with the same id replaces the running timer, so choosing again restarts the delay and only one notification follows. `SIMULATE_TIMER_ID` is 4, below the component timer ids (100 and up).
+- When the timer fires, it is killed at once (one shot). If the mouse is over the island, nothing is shown, as `App::peek` does for a real notification. Otherwise `Components::simulate(scale)` creates the card and returns a `Response` with `peek: Some(5 s)`, which `App::apply` handles exactly like an OTK notification: the same peek timer, the same hover rule, the same collapse, `WS_EX_NOACTIVATE` window (AC16, AC17).
+- Card: `Simulation`, a small struct owned by `Components` as `Option<Simulation>`, not a registered component: it has no settings entry, no option and no worker. It draws the fixed sender and subject with the OTK card layout (`list::Text::lines`, 44 DIP high) and has no click target. `Components::body_height(true)` and `Components::draw` add its slice after the components' bodies while peeking, so `App::layout` sizes the surface for it.
+- It does not read the "Notify on new mail" option, does not touch the Outlook 365 component and makes no request (AC16).
+- End: when the island collapses after a peek, `App::set_expanded(false)` calls `Components::end_peek()`, which drops the `Simulation` with its text formats and brushes (AC18).
+
+## DPI and displays
+
+- Per-Monitor V2 DPI awareness, declared in `app.manifest` (spec CMP).
+- Scale = `GetDpiForWindow / 96`; placement on the primary monitor's `rcMonitor`.
+- `WM_DPICHANGED` and `WM_DISPLAYCHANGE` rerun placement and rendering (AC8).
+
+## State
+
+- A single `App` in a `thread_local` `RefCell`, borrowed with `try_borrow_mut`: a message received during a borrow is ignored instead of panicking.
+
+## Minimizing to a line (AC19 to AC29)
+
+The island often covers other applications (issue #16).
+
+### Decisions
+
+- **D1 — Single click and double click**: with `CS_DBLCLKS`, Windows sends the first click of a double click as an ordinary click before `WM_LBUTTONDBLCLK`. On a mail or event row, that first click would open the link before the island minimizes. The island therefore holds a single click back for `GetDoubleClickTime()` (one-shot timer `CLICK_TIMER_ID`) and hands it to the components only when no second click came. A click on a row opens its link that much later.
+- **D2 — Full-screen detection**: the island registers as an application desktop toolbar (`SHAppBarMessage(ABM_NEW)`) without reserving any screen space (no `ABM_SETPOS`), only to receive `ABN_FULLSCREENAPP`, which the shell sends when a full-screen application opens or closes. No hook, no timer: nothing runs between two notifications (P2).
+
+### Risk checked first (task T18)
+
+The behavior of `ABN_FULLSCREENAPP` is checked on a prototype before the rest is built:
+
+- sent for a borderless and for an exclusive full-screen application;
+- sent with `FALSE` when that application leaves the foreground (Alt+Tab), not only when it closes;
+- on two monitors, whether it says which monitor is concerned.
+
+The island is a topmost window drawn by the desktop compositor: over an exclusive full-screen application, which bypasses the compositor, a notification may not be visible (AC24). If T18 shows a failure, implementation stops and the design comes back for a decision. Results: `tasks.md`, "Full-screen probe (T18)".
+
+### Minimized state
+
+- `minimized_by_user: bool`: set by a double click on the island in its normal state; cleared by a double click on the island shown from the line.
+- `minimized_by_fullscreen: bool`: set by `ABN_FULLSCREENAPP(TRUE)` when the foreground window (`GetForegroundWindow`) is on the island's monitor (`MonitorFromWindow` compared to the primary monitor, AC28); cleared by `ABN_FULLSCREENAPP(FALSE)` and by a double click on the island shown from the line (spec: it stays in its normal state until an application goes full screen again).
+- The island is minimized when either flag is set. Neither is saved: Notch starts in its normal state (AC22).
+
+### Shape
+
+- A third geometry, `LINE`: 200 × 4 DIP, radius 0, drawn with the same pill brush. The collapsed shape is `LINE` instead of `COLLAPSED` while minimized; the expanded shape is unchanged.
+- Components are not drawn in the line.
+- The surface keeps its size: only its content changes, as for the other shapes. Zero-alpha pixels outside the line let clicks through (AC6 holds for the line).
+- Hover and notifications need no new code: hovering the line expands the island (`WM_MOUSEMOVE`), leaving it collapses it to the line (`WM_MOUSELEAVE`), and a notification peek collapses it to the line at its end (AC20, AC23).
+- After a double click that minimizes, the island collapses to the line at once even though the mouse is still over the window; it expands again only when the mouse leaves then comes back (AC19). The collapse goes through `App::set_expanded(false)`, so a notification shown at that moment ends as usual (`Components::end_peek`).
+
+### Messages
+
+| Message | Handling |
+| --- | --- |
+| `WM_LBUTTONUP` | Holds the click back: stores its point, starts `CLICK_TIMER_ID` (D1). Ignored right after a `WM_LBUTTONDBLCLK`. |
+| `WM_LBUTTONDBLCLK` | Kills `CLICK_TIMER_ID`, drops the held click, switches the minimized state. |
+| `WM_TIMER(CLICK_TIMER_ID)` | Kills the timer, hands the held click to the components. |
+| `WM_APPBAR` (`WM_APP + 3`), `ABN_FULLSCREENAPP` | Sets or clears `minimized_by_fullscreen`, redraws. |
+| `TaskbarCreated` | Registers the appbar again, as the tray icon (Explorer restart). |
+| `WM_DESTROY` | `ABM_REMOVE`. |
+
+### Files changed
+
+| File | Change |
+| --- | --- |
+| `src/island.rs` | `CS_DBLCLKS`, `LINE` geometry, minimized state, held click, `WM_APPBAR` handling. |
+| `src/fullscreen.rs` | Appbar registration (`ABM_NEW`, `ABM_REMOVE`) and decoding of `ABN_FULLSCREENAPP`. |
+
+### Budget impact of minimizing
+
+- At rest: unchanged. The appbar registration costs no CPU; `ABN_FULLSCREENAPP` arrives only when a full-screen application opens or closes.
+- `CLICK_TIMER_ID` only exists between a click and the end of the double-click time, then stops by itself (P2).
+- The line is one render per switch, as the other shapes.
+- No new dependency: `SHAppBarMessage` is in the already enabled `Win32_UI_Shell` feature.
+
+## Budget impact
+
+- At rest: no timer, no rendering, thread blocked in `GetMessageW`.
+- Shape switch: one software render per hover in or out.
+- Single dependency: `windows` (only the enabled features are linked).
+- Simulated notifications: nothing in release builds. In debug builds, one timer only during the 10-second delay and one during the 5-second peek; the card is dropped when the island collapses, so nothing is left at rest (AC18). The P2 budgets are measured on the release build as usual (`specs/principles.md`). No new dependency.

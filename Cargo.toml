@@ -1,0 +1,49 @@
+[package]
+name = "notch"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Native, frugal dynamic island / notch for Windows"
+license = "MIT"
+repository = "https://github.com/willoucom/notch"
+
+[dependencies]
+# Already a dependency of `windows`, which does not re-export it: needed to
+# name `IAsyncOperation` (spec OTK, WAM interop).
+windows-future = "0.3"
+# Same: `Vector2`, the origin of `DrawTextLayout` (spec OTK, message list).
+windows-numerics = "0.3"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Data_Json",
+    "Foundation_Collections",
+    "Networking_Connectivity",
+    "Security_Authentication_Web_Core",
+    "Security_Credentials",
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_System_Time",
+    "Win32_System_WinRT",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

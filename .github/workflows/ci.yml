@@ -1,0 +1,101 @@
+# Checks every change and publishes releases (spec REL).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    # Only vX.Y.Z tags start a run, so no other tag can publish (REL AC7).
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Version
+        id: version
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            # Tag run: the tag's version replaces the one of Cargo.toml, in
+            # this checkout only (REL AC5).
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            $inPackage = $false
+            $lines = foreach ($line in Get-Content Cargo.toml) {
+              if ($line -match '^\s*\[(.+)\]\s*$') { $inPackage = $Matches[1] -eq 'package' }
+              elseif ($inPackage -and $line -match '^\s*version\s*=') { $line = "version = `"$version`""; $inPackage = $false }
+              $line
+            }
+            Set-Content Cargo.toml $lines
+          } else {
+            $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Notch $version"
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Unit tests
+        run: cargo test
+
+      - name: Inno Setup
+        run: |
+          $found = (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")
+          if (-not $found) { choco install innosetup --no-progress -y }
+
+      - name: Release build and installer
+        run: ./installer/build.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Collect
+        run: Copy-Item target\release\notch.exe "dist\notch-${{ steps.version.outputs.version }}.exe"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: notch-${{ steps.version.outputs.version }}
+          path: dist/*.exe
+          if-no-files-found: error
+
+  release:
+    # Tag runs only, and only after a successful build (REL AC8).
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: for file in *.exe; do sha256sum "$file" > "$file.sha256"; done
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A release created by hand in GitHub's interface already exists:
+          # attach the files to it, keeping its title and notes (REL AC9).
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          fi

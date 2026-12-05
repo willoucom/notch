@@ -1,0 +1,138 @@
+# SKL — Skeleton: tasks
+
+- [x] T1 — Cargo project, optimized release profile (P2)
+- [x] T2 — Damped spring `Spring` (AC2, AC3, AC4); removed on 2026-12-04, see the spec's Changes
+- [x] T3 — Software Direct2D rendering into a DIB + `UpdateLayeredWindow` (AC1, AC6)
+- [x] T4 — Topmost non-activating layered window, DPI placement (AC1, AC5, AC7, AC8)
+- [x] T5 — Hover, single-frame shape switch, right click to quit (AC2, AC3, AC9, AC10, AC11)
+- [x] T6 — Build in debug and release, fix errors
+- [x] T7 — Check AC1 to AC8 and AC11 by hand
+- [x] T8 — Check AC9 and AC10 with `scripts/measure.ps1`, record the results below
+- [x] T9 — `src/autostart.rs`: `is_enabled`, `set_enabled`, `Win32_System_Registry` feature; unit test of the `StartupApproved` first-byte rule (AC12, AC13, CMP AC15, CMP AC16)
+- [x] T10 — Check AC12 and AC13 by hand: sign out and back in with the option on, then off
+- [x] T11 — Check AC14 with `scripts/measure.ps1` on a release build, option on, record the results below
+- [x] T12 — "Simulate new mail" menu entry and `MenuCommand::SimulateMail`, debug builds only (AC15)
+- [x] T13 — `src/components/simulation.rs`: the simulated card; `Components::simulate` and `Components::end_peek` (AC16, AC18)
+- [x] T14 — Island: 10-second one-shot timer, peek unless the mouse is over the island, `end_peek` on collapse (AC16, AC17, AC18)
+- [x] T15 — Build in debug and release, `cargo clippy`, fix findings
+- [x] T16 — Check AC15 to AC17 by hand on Windows, record the results below
+- [x] T17 — Check AC18, record the results below
+- [x] T18 — `src/fullscreen.rs` and `examples/fullscreen_probe.rs`; check with the probe that `ABN_FULLSCREENAPP` comes for borderless and exclusive full screen, on Alt+Tab, and on which monitor; check a topmost window over exclusive full screen (design risk; AC24 to AC28)
+- [x] T19 — `LINE` shape, minimized state, double click and held single click (AC19 to AC22)
+- [x] T20 — Full-screen minimizing in the island from `src/fullscreen.rs` (AC23 to AC28)
+- [x] T21 — Build in debug and release, `cargo clippy`, fix findings
+- [x] T22 — Check AC19 to AC28 by hand
+- [x] T23 — Check AC29 with `scripts/measure.ps1`, record the results below
+
+## Verification results
+
+2026-12-04, release build (127 KB), `scripts/measure.ps1 -NoAnimation`:
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest | 0 % | <= 0 % | OK (AC9) |
+| Private memory at rest | 3.85 MB | < 10 MB | OK (AC9) |
+| Working set at rest | 15.87 MB | < 20 MB | OK (AC9) |
+
+2026-12-04, release build, `scripts/measure.ps1` (cursor moved in and out of the island every 700 ms for 10 s):
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest | 0 % | <= 0 % | OK (AC9) |
+| Private memory at rest | 3.91 MB | < 10 MB | OK (AC9) |
+| Working set at rest | 15.17 MB | < 20 MB | OK (AC9) |
+| CPU during animations | 0.59 % | < 2 % | OK (AC10) |
+
+2026-12-05, release build, `scripts/measure.ps1`, against the current P2 budgets (the working set budget of the 2026-12-04 measurements no longer exists):
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest | 0 % | <= 0 % | OK (AC9) |
+| Private memory at rest | 5.57 MB | < 10 MB | OK (AC9) |
+| Private working set at rest | 3.71 MB | < 8 MB | OK (AC9) |
+| CPU expanding and collapsing every 700 ms (median of 3 runs) | 0 % | < 2 % | OK (AC10) |
+
+2026-12-05, checked by hand on Windows by the user:
+
+| Criterion | Result |
+| --- | --- |
+| AC1 to AC8 | OK |
+| AC11 | Covered by CMP AC2 and CMP AC3 (spec CMP) |
+
+2026-12-05, start at sign-in, checked by hand on Windows by the user (T10):
+
+| Criterion | Result |
+| --- | --- |
+| AC12 | OK |
+| AC13 | OK |
+
+2026-12-05, start at sign-in, Windows 11, release build, `scripts/measure.ps1`, option on (`Run\Notch` set) (T11):
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest | 0 % | <= 0 % | OK (AC14) |
+| CPU expanding and collapsing every 700 ms | 0.16 % (median of 0, 0.16, 0.16) | < 2 % | OK (AC14) |
+| Private memory at rest | 5.6 MB | < 10 MB | OK (AC14) |
+| Private working set at rest | 3.7 MB | < 8 MB | OK (AC14) |
+
+2026-12-05, simulated notifications, debug build checked by hand on Windows by the user (T16):
+
+| Criterion | Result |
+| --- | --- |
+| AC15 | OK |
+| AC16 | OK |
+| AC17 | OK |
+
+2026-12-05, simulated notifications, AC18 checked in the code (T17): timers and the card are not observable from outside the process.
+
+- Delay timer: killed when it fires, in `App::simulate` (`src/island.rs`).
+- Peek timer: armed only by `App::peek`, killed when it first fires, in `App::end_peek_timer`, whether the mouse is over the island or not.
+- Card: dropped by `Components::end_peek` (`self.simulation.take()`), called from `App::set_expanded(false)` on every collapse after a peek: end of the peek, mouse leaving the island after it, or a double click that minimizes.
+
+### Full-screen probe (T18)
+
+2026-12-05, `cargo run --example fullscreen_probe`, two monitors:
+
+| Case | `ABN_FULLSCREENAPP` received | Topmost probe window |
+| --- | --- | --- |
+| Borderless full-screen window opened on the primary monitor, then closed | `TRUE` (foreground: that window, primary monitor), then `FALSE` | Visible over it |
+| Alt+Tab away from that window, then back | `FALSE`, then `TRUE` | — |
+| Borderless full-screen window on the secondary monitor, opened then closed | None | — |
+| Game in exclusive full screen (by the user): start, Alt+Tab away and back, quit | `TRUE`, `FALSE`, `TRUE` at start; `FALSE` then `TRUE` on Alt+Tab; `FALSE` on quit | Visible over it |
+
+### Manual checks (T22)
+
+2026-12-05, release build, scripted borderless full-screen window, screenshots of the top of the primary monitor:
+
+| Criterion | Step | Island |
+| --- | --- | --- |
+| AC22 | Notch started | Collapsed, normal state |
+| AC25 | Full-screen window in the foreground on the primary monitor | Line |
+| AC26 | Alt+Tab away | Collapsed, normal state |
+| AC25 | Alt+Tab back to the full-screen window | Line |
+| AC26 | Full-screen window closed | Collapsed, normal state |
+| AC28 | Full-screen window in the foreground on the secondary monitor | Collapsed, normal state |
+
+2026-12-05, release build, checked by hand on Windows by the user:
+
+| Criterion | Result |
+| --- | --- |
+| AC19 to AC21 | OK |
+| AC27 | OK |
+
+2026-12-05, debug build, notification simulated with "Simulate new mail" (AC15 to AC17), checked by hand on Windows by the user:
+
+| Criterion | Result |
+| --- | --- |
+| AC23 | OK |
+| AC24 | OK, over a game in exclusive full screen |
+
+### Budgets (T23)
+
+2026-12-05, release build, `scripts/measure.ps1 -NoToggle`, island minimized by a scripted borderless full-screen window opened during the settle delay (line checked on a screenshot during the measurement):
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest | 0 % | <= 0 % | OK (AC29) |
+| Private memory at rest | 5.8 MB | < 10 MB | OK (AC29) |
+| Private working set at rest | 3.91 MB | < 8 MB | OK (AC29) |

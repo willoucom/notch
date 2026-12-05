@@ -1,0 +1,93 @@
+# Development environment setup
+
+Prerequisites to build Notch on Windows 10/11 x64. All commands run in PowerShell.
+
+## 1. Rust
+
+Install rustup, which installs the stable MSVC toolchain (`stable-x86_64-pc-windows-msvc`) by default:
+
+```powershell
+winget install Rustlang.Rustup
+```
+
+Reopen the terminal so `cargo` is on the `PATH`, then check:
+
+```powershell
+cargo --version
+rustup default
+```
+
+`rustup default` must show a `...-x86_64-pc-windows-msvc` toolchain, and `cargo --version` at least the `rust-version` of `Cargo.toml`.
+
+## 2. Visual Studio Build Tools (MSVC compiler and linker)
+
+Rust uses the MSVC linker (`link.exe`) and the Windows SDK. The Build Tools are required with the **Desktop development with C++** workload (`Microsoft.VisualStudio.Workload.VCTools`); Visual Studio Code does not provide them.
+
+Fresh install (several GB, accept the UAC elevation prompt):
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+### If the Build Tools are already installed
+
+`winget install` does not modify an existing installation: it answers "No available upgrade found" without adding the C++ workload. In that case, complete the installation with the Visual Studio installer:
+
+```powershell
+& "C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe" modify --installPath "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools" --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --passive --norestart
+```
+
+The command returns immediately; the installation goes on in the installer's progress window.
+
+### Check
+
+```powershell
+& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property isComplete
+```
+
+The command must print `1`. No output means the C++ compiler is missing; `0` means an incomplete (interrupted) installation: run the `setup.exe modify` command above again.
+
+## 3. Build and run
+
+```powershell
+cargo build --release
+cargo run --release
+```
+
+## 4. Build the installer
+
+The installer (spec INS) is built with Inno Setup 6:
+
+```powershell
+winget install JRSoftware.InnoSetup
+```
+
+Then, from the repository root:
+
+```powershell
+./installer/build.ps1
+```
+
+The script builds the release executable, then writes `dist\notch-setup-<version>.exe`, where `<version>` is the `version` of `Cargo.toml`. `-Version X.Y.Z` overrides it.
+
+## 5. Publishing a release
+
+Continuous integration (`.github/workflows/ci.yml`, spec REL) checks every pull request and every push to `main`. To publish version X.Y.Z, push a tag from an up-to-date `main`:
+
+```powershell
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
+The run builds with version X.Y.Z (taken from the tag, not from `Cargo.toml`) and publishes a GitHub Release with the installer, the executable and their SHA-256 checksums.
+
+Creating the release by hand in GitHub's interface (with a new `vX.Y.Z` tag) works too: the run attaches the files to it and keeps its title and notes.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `error: linker 'link.exe' not found` | Build Tools missing or without the C++ workload | Section 2, then check with `vswhere` |
+| `cargo` not found right after installing | `PATH` not reloaded | Reopen the terminal |
+| `winget install` of the Build Tools does nothing | Existing installation | `setup.exe modify` (section 2) |
+| `Inno Setup 6 (ISCC.exe) not found` | Inno Setup missing | `winget install JRSoftware.InnoSetup` (section 4) |
