@@ -3,8 +3,9 @@
 //! (spec OTK). A component that signs in to several accounts lists them below,
 //! each with a "Remove" button, then an "Add account" button, while it is
 //! checked (CMP AC17 to AC19). Below them, after an empty row, the "Start at
-//! sign-in" checkbox (spec SKL). Created on demand, destroyed on close; nothing
-//! of it remains once closed.
+//! sign-in" checkbox (spec SKL), then, in a copy installed by the installer,
+//! the "Check for updates" checkbox (spec UPD). Created on demand, destroyed
+//! on close; nothing of it remains once closed.
 
 use std::cell::RefCell;
 
@@ -26,6 +27,7 @@ const AUTOSTART_ID: usize = 900;
 /// "Add account" and "Remove" buttons: the button itself tells which one.
 const ADD_ID: usize = 901;
 const REMOVE_ID: usize = 902;
+const UPDATES_ID: usize = 903;
 const CHECKBOX_ID_BASE: usize = 1000;
 /// Option checkbox ids: `OPTION_ID_BASE + component * OPTION_STRIDE + option`.
 const OPTION_ID_BASE: usize = 2000;
@@ -85,6 +87,8 @@ struct Panel {
     accounts: Vec<Accounts>,
     /// "Start at sign-in" (spec SKL), one empty row below the last line.
     autostart: HWND,
+    /// "Check for updates" (spec UPD), only in an installed copy (CMP AC21).
+    updates: Option<HWND>,
 }
 
 impl Panel {
@@ -99,6 +103,7 @@ impl Panel {
         }
         lines.push(Line::Empty);
         lines.push(Line::Box(self.autostart, false));
+        lines.extend(self.updates.map(|updates| Line::Box(updates, false)));
         lines
     }
 }
@@ -113,15 +118,16 @@ fn panel_hwnd() -> Option<HWND> {
 
 /// Opens the panel, or brings the existing one to the front.
 /// `states` holds the enabled state of each `REGISTRY` entry, `options` the
-/// option states of each entry, `accounts` the accounts of each entry.
-pub fn open(states: &[bool], options: &[Vec<bool>], accounts: &[Vec<String>]) {
+/// option states of each entry, `accounts` the accounts of each entry,
+/// `updates` the state of "Check for updates" (`None`: not shown).
+pub fn open(states: &[bool], options: &[Vec<bool>], accounts: &[Vec<String>], updates: Option<bool>) {
     if let Some(hwnd) = panel_hwnd() {
         unsafe {
             let _ = SetForegroundWindow(hwnd);
         }
         return;
     }
-    let _ = create(states, options, accounts);
+    let _ = create(states, options, accounts, updates);
 }
 
 /// The account lists changed: shows those of the checked components that
@@ -156,7 +162,7 @@ pub fn handle_dialog_message(msg: &MSG) -> bool {
     }
 }
 
-fn create(states: &[bool], options: &[Vec<bool>], accounts: &[Vec<String>]) -> Result<()> {
+fn create(states: &[bool], options: &[Vec<bool>], accounts: &[Vec<String>], updates: Option<bool>) -> Result<()> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         let class = WNDCLASSEXW {
@@ -185,7 +191,7 @@ fn create(states: &[bool], options: &[Vec<bool>], accounts: &[Vec<String>]) -> R
             Some(instance.into()),
             None,
         )?;
-        if let Err(error) = add_controls(hwnd, states, options, accounts) {
+        if let Err(error) = add_controls(hwnd, states, options, accounts, updates) {
             let _ = DestroyWindow(hwnd);
             return Err(error);
         }
@@ -196,7 +202,13 @@ fn create(states: &[bool], options: &[Vec<bool>], accounts: &[Vec<String>]) -> R
     Ok(())
 }
 
-fn add_controls(hwnd: HWND, states: &[bool], options: &[Vec<bool>], accounts: &[Vec<String>]) -> Result<()> {
+fn add_controls(
+    hwnd: HWND,
+    states: &[bool],
+    options: &[Vec<bool>],
+    accounts: &[Vec<String>],
+    updates: Option<bool>,
+) -> Result<()> {
     let mut checkboxes = Vec::with_capacity(REGISTRY.len());
     let mut option_boxes = Vec::with_capacity(REGISTRY.len());
     let mut account_controls = Vec::with_capacity(REGISTRY.len());
@@ -221,6 +233,7 @@ fn add_controls(hwnd: HWND, states: &[bool], options: &[Vec<bool>], accounts: &[
     }
     // Read on every opening: the installer or Windows Settings may have changed it (CMP AC14, AC15).
     let autostart = add_checkbox(hwnd, "Start at sign-in", AUTOSTART_ID, crate::autostart::is_enabled())?;
+    let updates = updates.map(|checked| add_checkbox(hwnd, "Check for updates", UPDATES_ID, checked)).transpose()?;
     PANEL.with(|panel| {
         *panel.borrow_mut() = Some(Panel {
             hwnd,
@@ -229,6 +242,7 @@ fn add_controls(hwnd: HWND, states: &[bool], options: &[Vec<bool>], accounts: &[
             option_boxes,
             accounts: account_controls,
             autostart,
+            updates,
         })
     });
     Ok(())
@@ -403,6 +417,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 if crate::autostart::set_enabled(checked).is_err() {
                     set_check(checkbox, crate::autostart::is_enabled());
                 }
+            } else if code == BN_CLICKED && id == UPDATES_ID {
+                crate::island::set_check_updates(is_checked(HWND(lparam.0 as *mut _)));
             } else if code == BN_CLICKED && (id == ADD_ID || id == REMOVE_ID) {
                 match account_button(HWND(lparam.0 as *mut _)) {
                     Some((index, None)) => crate::island::add_account(index),

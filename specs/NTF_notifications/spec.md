@@ -11,6 +11,7 @@ One notification for the whole island: every component that has something to not
 ### Sending
 
 - A component sends a notification only when its own spec says so (e.g. new mail, spec OTK). This spec adds no notification to any component.
+- Notch itself sends a notification outside any component only when a spec says so (e.g. a new version is available, spec UPD); it shows like a component's notification.
 - A notification has a title, an optional short note, a line of text and, optionally, what a click on it does; the component's spec defines them.
 - Notifications have no setting of their own in the settings panel: turning a component's notifications on or off is an option of that component, when its spec provides one (e.g. "Notify on new mail", spec OTK).
 
@@ -26,7 +27,7 @@ One notification for the whole island: every component that has something to not
 ### Several notifications
 
 - A notification that arrives while another one is shown, or while the mouse is over the island, waits. It shows once the shown notification has ended and the mouse has left the island, for its own 5 seconds. Waiting notifications show one after the other, in order of arrival.
-- The notifications of a component that is disabled are dropped, whether shown or waiting.
+- The notifications of a component that is disabled are dropped, whether shown or waiting. The same holds for update notifications when "Check for updates" is unchecked (spec UPD).
 
 ### Minimized island and full-screen applications
 
@@ -50,9 +51,11 @@ One notification for the whole island: every component that has something to not
 - **AC9** — Given an application full screen on the island's monitor, when a notification arrives, then it shows over that application, then the island goes back to the line.
 - **AC10** — Given a simulated notification (debug build, SKL AC16) and a new mail notification (OTK AC8), then both cards have the same position, size and text styles.
 - **AC11** — Given the last notification has ended, when the island has been at rest for 10 s, then no notification timer is left and `scripts/measure.ps1` meets every P2 budget.
+- **AC12** — Given update notifications (spec UPD) are shown or waiting, when "Check for updates" is unchecked in the settings panel, then none of them shows any more.
 
 ## Impact on existing specs
 
+- Amended by **UPD**: Notch itself sends update notifications, outside any component (AC12).
 - **MBX**: the new mail notification is an NTF notification. MBX keeps what is its own: when a mailbox notifies (AC8, AC13), its content (sender as title, "and N more" as note, subject as text, AC7), its click and the "Notify on new mail" option (AC9). The 5-second display of MBX AC6 is now NTF AC1. MBX AC14 (the notifications of two mailboxes shown together) is replaced by NTF AC5: they show one after the other, in order of arrival.
 - **OTK**: AC8 refers to NTF AC1 for the display, and says that clicking the notification opens the message, as MBX does.
 - **SKL**: "Notifications while minimized" (AC23, AC24) now holds for every notification (NTF AC8, AC9). The simulated notification (AC15 to AC18) is an NTF notification: when the mouse is over the island at that moment, it now waits until the mouse leaves (NTF AC4) instead of not showing; the rest of its behavior is unchanged. In the simulated mail scenario (AC30, AC31), the notifications of the two simulated mailboxes show one after the other.

@@ -13,6 +13,8 @@
 - [x] T11 — Check AC12 to AC16 by hand, record the results below
 - [x] T12 — `Descriptor::accounts`, `Component::accounts` / `add_account` / `remove_account`, `Response::accounts`, their routing in `Components` and `island.rs`; settings panel: account rows with "Remove", "Add account", `set_accounts`, rows of one or two controls in `layout`. (AC17, AC18, AC19)
 - [x] T13 — Check AC9 and AC17 to AC19 by hand with the Gmail component, record the results below
+- [x] T14 — Settings panel: "Check for updates" checkbox under "Start at sign-in", only in a copy installed by the installer (spec UPD, design D1), routed to `island.rs` to start or stop the update worker (AC20, AC21, AC22)
+- [x] T15 — Check AC20 to AC22 by hand on an installed copy and on a copy outside the install folder, record the results below
 
 ## Verification results
 
@@ -59,3 +61,11 @@ Accounts in the settings panel (T13), checked by hand by the author with the Gma
 | AC17 | OK: both addresses listed under "Gmail", each with "Remove", then "Add account" |
 | AC18 | OK: the new account appears without reopening the panel |
 | AC19 | OK: the removed account leaves the list and the island at once, and stays signed out after a restart |
+
+"Check for updates" (T15), checked by hand on Windows by the user, with `notch-setup-0.1.0.exe` built from the branch of spec UPD:
+
+| Criterion | Result |
+| --- | --- |
+| AC20 | OK: shown under "Start at sign-in" in the installed copy, checked; the user's `settings.ini` had no `github_updates` key, and the first launch wrote `github_updates=1` (unit test `settings::store::tests::update_checks_on_at_first_launch`) |
+| AC21 | OK: absent from the panel of `target\release\notch.exe`, outside the install folder |
+| AC22 | OK: unchecked, then still unchecked after a restart (unit test `settings::store::tests::update_settings_survive_a_restart`) |

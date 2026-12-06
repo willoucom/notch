@@ -27,7 +27,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::Result;
 
-use notifications::{CARD_HEIGHT, Notification, Notifications};
+use notifications::{CARD_HEIGHT, Notification, Notifications, Sender};
 
 /// Posted by a component (from any thread) to the island window:
 /// `wparam` = slot and generation, `lparam` = boxed payload.
@@ -341,7 +341,7 @@ impl Components {
                     component.on_disable();
                 }
                 *slot = None;
-                self.notifications.drop_sender(index);
+                self.notifications.drop_sender(Sender::Component(index));
                 Ok(true)
             }
             _ => Ok(false),
@@ -356,7 +356,7 @@ impl Components {
             Some(component) => component.on_option(option, value),
             None => Response::NONE,
         };
-        Some(self.notifications.take(Some(index), response))
+        Some(self.notifications.take(Sender::Component(index),response))
     }
 
     /// Accounts of every `REGISTRY` entry (empty when disabled).
@@ -369,7 +369,7 @@ impl Components {
             Some(component) => component.add_account(),
             None => Response::NONE,
         };
-        self.notifications.take(Some(index), response)
+        self.notifications.take(Sender::Component(index),response)
     }
 
     pub fn remove_account(&mut self, index: usize, address: &str) -> Response {
@@ -377,14 +377,14 @@ impl Components {
             Some(component) => component.remove_account(address),
             None => Response::NONE,
         };
-        self.notifications.take(Some(index), response)
+        self.notifications.take(Sender::Component(index),response)
     }
 
     /// Routes a `WM_TIMER`. `None` when the id belongs to no component.
     pub fn on_timer(&mut self, timer_id: usize) -> Option<Response> {
         let index = timer_id.checked_sub(TIMER_BASE)?;
         let response = self.slots.get_mut(index)?.as_mut()?.on_timer();
-        Some(self.notifications.take(Some(index), response))
+        Some(self.notifications.take(Sender::Component(index),response))
     }
 
     /// Calls `f` on every component and moves their notifications to the
@@ -394,13 +394,13 @@ impl Components {
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if let Some(component) = slot {
                 let own = f(component.as_mut());
-                response = response.merge(self.notifications.take(Some(index), own));
+                response = response.merge(self.notifications.take(Sender::Component(index),own));
             }
         }
         #[cfg(debug_assertions)]
         for component in self.extra.iter_mut() {
             let own = f(component);
-            response = response.merge(self.notifications.take(None, own));
+            response = response.merge(self.notifications.take(Sender::Simulation,own));
         }
         response
     }
@@ -436,7 +436,7 @@ impl Components {
             Some(component) => component.on_message(payload),
             None => Response::NONE,
         };
-        self.notifications.take(Some(index), response)
+        self.notifications.take(Sender::Component(index),response)
     }
 
     /// Body height in DIPs: the notification card when `notification` and one
@@ -449,6 +449,16 @@ impl Components {
         let heights = self.all().map(|component| component.body_height());
         let (total, count) = heights.filter(|h| *h > 0.0).fold((0.0, 0), |(total, count), h| (total + h, count + 1));
         total + BODY_SPACING * (count.max(1) - 1) as f32
+    }
+
+    /// Queues a notification of Notch itself about a new version (spec UPD).
+    pub fn notify_update(&mut self, notification: Notification) {
+        self.notifications.take(Sender::Updates, Response { notifications: vec![notification], ..Response::NONE });
+    }
+
+    /// Drops the update notifications, waiting or shown (NTF AC12).
+    pub fn drop_update_notifications(&mut self) {
+        self.notifications.drop_sender(Sender::Updates);
     }
 
     pub fn notification_shown(&self) -> bool {
@@ -512,7 +522,7 @@ impl Components {
             text: "Simulated new mail".into(),
             click: None,
         };
-        self.notifications.take(None, Response { notifications: vec![notification], ..Response::NONE });
+        self.notifications.take(Sender::Simulation,Response { notifications: vec![notification], ..Response::NONE });
     }
 
     /// Debug builds: plays the next step of the simulated mail scenario,
@@ -528,6 +538,6 @@ impl Components {
         }
         self.mail_step += 1;
         let response = simulated_mailbox::play(self.mail_step, &mut self.extra);
-        (self.notifications.take(None, response), self.mail_step >= simulated_mailbox::STEPS)
+        (self.notifications.take(Sender::Simulation,response), self.mail_step >= simulated_mailbox::STEPS)
     }
 }

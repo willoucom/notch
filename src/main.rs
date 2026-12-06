@@ -4,6 +4,7 @@
 mod autostart;
 mod components;
 mod fullscreen;
+mod github_updates;
 mod google;
 mod island;
 mod microsoft365;
