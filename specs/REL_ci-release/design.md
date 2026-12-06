@@ -3,22 +3,26 @@
 ## Modules
 
 - `.github/workflows/ci.yml` (new): one workflow, two jobs.
-- `docs/installation.md`: a short "Publishing a release" section (push a `vX.Y.Z` tag).
+- `.github/workflows/daily-release.yml` (new with the daily release): tags `main` once a day and starts `ci.yml` on the tag (AC10, AC11).
+- `scripts/next-version.ps1` (new with the daily release): computes the next tag from the existing tags and a UTC date (AC12 to AC14). `scripts/next-version.Tests.ps1` holds its Pester tests.
+- `src/github_updates/release.rs`: no code change. `Version` already orders `X.Y.Z` as three `u32`s; `versions_compare_as_numbers` gains calendar versions (`2026.12.0 > 0.2.0`, `2026.12.0 > 2026.9.0`) to pin the UPD impact.
+- `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works.
 - The clippy findings on the current code (collapsible `if`s, a complex type, a manual `div_ceil` and checked division) are fixed in the same pull request, without behavior change (AGENTS.md bug-fix rule).
 
 ## Triggers
 
 - `pull_request` to `main`, `push` to `main` (AC1).
-- `push` of tags matching `v[0-9]+.[0-9]+.[0-9]+` (GitHub filter pattern). Any other tag starts nothing, so it cannot publish (AC7).
+- `push` of tags matching `v[0-9]+.[0-9]+.[0-9]+` (GitHub filter pattern). Any other pushed tag starts nothing, so it cannot publish (AC7).
+- `workflow_dispatch` (added with the daily release): a tag pushed with `GITHUB_TOKEN` starts no workflow, `workflow_dispatch` being one of the two exceptions (GitHub Actions documentation, "Triggering a workflow from a workflow"). The daily release therefore starts `ci.yml` on its tag with `gh workflow run ci.yml --ref <tag>`. Such a run has `github.ref_type == 'tag'` and `GITHUB_REF_NAME == '<tag>'` (checked in a throwaway repository, issue #35), so the tag logic below applies unchanged. The same trigger lets a maintainer start the run by hand on an existing tag, for instance after a failed release run.
 
 ## Job `build` (`windows-latest`)
 
 1. `actions/checkout`.
-2. Tag run only: version = tag without the `v`; the `version` line of `[package]` in `Cargo.toml` is rewritten with it (in the runner's checkout only, never committed), so the compiled package version, the installer and the file names all say X.Y.Z (AC5).
+2. Tag run only: the step fails unless the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+$`. With `workflow_dispatch`, any tag can start a run, so the push filter no longer guarantees the form; failing here means the `release` job, which needs `build`, publishes nothing (AC15), and no malformed version is written to `Cargo.toml`. The check sits in `build` rather than in `release` for that second reason. Then version = tag without the `v`; the `version` line of `[package]` in `Cargo.toml` is rewritten with it (in the runner's checkout only, never committed), so the compiled package version, the installer and the file names all say X.Y.Z (AC5).
 3. Toolchain: `rustup toolchain install stable --profile minimal --component clippy` (rustup is preinstalled on the runner).
 4. `Swatinem/rust-cache`: caches `~/.cargo` and `target` between runs. The release build uses fat LTO and one codegen unit, so the cache saves several minutes per run.
 5. `cargo clippy --all-targets -- -D warnings` (AC2).
-6. `cargo test` (AC3).
+6. `cargo test` (AC3), then `Invoke-Pester scripts -CI` (added with the daily release) for the tests of `scripts/next-version.ps1`.
 7. Inno Setup: installed with `choco install innosetup` only if `ISCC.exe` is not already on the runner (the image's tool list changes over time).
 8. `installer/build.ps1` (spec INS), with `-Version` on a tag run: release build and installer.
 9. Copies `target\release\notch.exe` to `dist\notch-<version>.exe`, then `actions/upload-artifact` uploads `dist\` (AC4).
@@ -33,9 +37,26 @@ Added for spec GML (design D6), so that the released `notch.exe` can sign in to 
 
 ## Job `release`
 
-- `needs: build`, runs only on a tag (`if: github.ref_type == 'tag'`; only `vX.Y.Z` tags start a run, see Triggers), so a failed build publishes nothing (AC8).
+- `needs: build`, runs only on a tag (`if: github.ref_type == 'tag'`; the `build` job fails on any tag not of the form `vX.Y.Z`, see Triggers and step 2), so a failed build publishes nothing (AC8, AC15).
 - `permissions: contents: write` on this job only; the rest of the workflow is read-only.
 - Runs on `ubuntu-latest` (no Windows tool needed, faster to start). `actions/download-artifact`, then one `<file>.sha256` per file written by `sha256sum` (so `sha256sum -c` works), then `gh release create vX.Y.Z` with the installer, the executable and both `.sha256` files, using `GITHUB_TOKEN` (AC6). If the release already exists (created by hand, AC9), `gh release upload --clobber` attaches the files to it instead, leaving its title and notes alone; `--clobber` also lets a re-run replace files from a previous attempt.
+
+## Next version: `scripts/next-version.ps1`
+
+- Parameters: the list of existing tags and a UTC date (the current one by default). Output: the next tag.
+- Keeps the tags matching `^v(\d+)\.(\d+)\.(\d+)$` whose year and month equal the date's, takes the highest third part compared as a number, and returns `v<year>.<month>.<N + 1>`; with no tag for that month, `v<year>.<month>.0` (AC12 to AC14). Year and month are written as integers, so no part has a leading zero.
+- A PowerShell script, because the workflows already use `pwsh` and the logic is a few lines. Its logic runs without network, so it has unit tests (AGENTS.md), written with Pester and citing `REL AC12` to `REL AC14`.
+
+## Workflow `daily-release.yml`
+
+- `on: schedule`, once a day, at a minute other than `:00`: GitHub may delay or drop scheduled runs at the start of an hour (GitHub Actions documentation, `schedule` event). A scheduled run uses the latest commit of `main`.
+- One job on `ubuntu-latest` (PowerShell 7 is on the image, per the Ubuntu readmes of `actions/runner-images`), `permissions: contents: write` (push the tag) and `actions: write` (dispatch `ci.yml`; without it the dispatch fails with HTTP 403, checked in issue #35).
+- Steps:
+  1. `actions/checkout` with `fetch-depth: 0`, so every tag is present.
+  2. If `git tag --points-at HEAD` lists a tag matching `^v\d+\.\d+\.\d+$`, the job ends with nothing done (AC11).
+  3. Otherwise `scripts/next-version.ps1` with `git tag --list 'v*'`, then `git tag <tag>` and `git push origin <tag>` with the checkout's `GITHUB_TOKEN`, then `gh workflow run ci.yml --ref <tag>` (AC10).
+- A failed release run leaves its tag; the next day sees the tag and does nothing (AC11). The maintainer starts `ci.yml` again on that tag by hand (spec, "started by hand").
+- GitHub disables scheduled workflows of a public repository after 60 days without activity; they are re-enabled by hand in the Actions tab. With no commit to `main` for 60 days, there is nothing to release anyway.
 
 ## Not done
 
@@ -46,6 +67,8 @@ Added for spec GML (design D6), so that the released `notch.exe` can sign in to 
 ## Dependencies
 
 SOPS (spec GML, design D6), downloaded by the `build` job, none shipped. GitHub Actions, none shipped: `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` (GitHub's own), `Swatinem/rust-cache` (third party, widely used, build speed only). Pinned to a major version.
+
+Pester 5 (added with the daily release), test only, none shipped: preinstalled on `windows-latest`, where the `build` job runs it (the Windows readmes of `actions/runner-images` list Pester 5). Windows itself ships Pester 3.4, so running the script tests locally needs `Install-Module -Name Pester -Force -SkipPublisherCheck` (Pester's installation guide: the built-in 3.4 is signed with another certificate), documented in `docs/installation.md`.
 
 ## Budget impact
 
