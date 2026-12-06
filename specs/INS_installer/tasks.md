@@ -7,6 +7,11 @@
 - [x] T5 — `installer/build.ps1`, `.gitignore`, `docs/installation.md` (AC8, AC9)
 - [x] T6 — Manual check on Windows with a standard user: install, upgrade over a running Notch, uninstall both ways; `scripts/measure.ps1` on the installed exe (AC1–AC10)
 - [x] T7 — Pre-check the start at sign-in task with the same rule as `autostart::is_enabled`, so that an upgrade keeps a "turned off" from Windows Settings; check it by hand (AC3, AC4, "Upgrade")
+- [x] T8 — `scripts/logo.ps1`, generated `assets/notch.svg` and `assets/notch.ico` (AC11, AC12, AC13)
+- [x] T9 — `build.rs`: write the icon `.res` from `assets/notch.ico` and link it into `notch.exe` (AC11, AC12)
+- [x] T10 — `installer/notch.iss`: `SetupIconFile` (AC13)
+- [x] T11 — Logo at the top of `README.md`
+- [x] T12 — Manual check in File Explorer and the Start menu; `scripts/measure.ps1` on the release build (AC10–AC13)
 
 ## Verification results
 
@@ -43,3 +48,25 @@ Installer built locally by `installer/build.ps1` (Inno Setup 6.7.3), interactive
 | Installer run again | Task unchecked: OK |
 | Installation finished with the task unchecked, settings panel opened | "Start at sign-in" unchecked: OK |
 | Box checked in the panel, installer run again | Task checked: OK |
+
+Logo (T8 to T12):
+
+- `scripts/logo.ps1` output inspected at 16, 32 and 256 px: blue rounded square, black pill, light outline visible at every size.
+- `[System.Drawing.Icon]::ExtractAssociatedIcon` on `target\release\notch.exe` (AC11) and on `dist\notch-setup-0.1.0.exe` built by `installer/build.ps1` (AC13) returns the logo.
+
+Checked by hand on Windows by the user:
+
+| Criterion | Result |
+| --- | --- |
+| AC11 | OK, `notch.exe` shows the logo, sharp in the details and extra large icons views |
+| AC12 | OK, the Start menu shortcut shows the logo after installing `notch-setup-0.1.0.exe` |
+| AC13 | OK, `notch-setup-0.1.0.exe` shows the logo in File Explorer |
+
+`scripts/measure.ps1` on the release build with the embedded icon:
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest | 0 % | <= 0 % | OK (AC10) |
+| Private memory at rest | 7.54 MB | < 10 MB | OK (AC10) |
+| Private working set at rest | 5.24 MB | < 8 MB | OK (AC10) |
+| CPU expanding and collapsing every 700 ms (median of 3 runs) | 0.16 % | < 2 % | OK (AC10) |

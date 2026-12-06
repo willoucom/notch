@@ -1,5 +1,6 @@
 //! Embeds `app.manifest` (Common Controls v6, Per-Monitor V2 DPI awareness)
-//! with MSVC linker arguments: no resource compiler, no build dependency.
+//! and the `assets/notch.ico` logo (spec INS) with MSVC linker arguments: no
+//! resource compiler, no build dependency.
 //!
 //! Decrypts Notch's Google client ID and secret with SOPS (spec GML, design
 //! D6) into `NOTCH_GOOGLE_CLIENT_ID` and `NOTCH_GOOGLE_CLIENT_SECRET`. Without
@@ -9,6 +10,7 @@
 use std::process::Command;
 
 const SECRETS: &str = "secrets/google.enc.env";
+const ICON: &str = "assets/notch.ico";
 const NAMES: [&str; 2] = ["NOTCH_GOOGLE_CLIENT_ID", "NOTCH_GOOGLE_CLIENT_SECRET"];
 
 fn main() {
@@ -21,6 +23,69 @@ fn main() {
     let manifest = std::path::Path::new(&dir).join("app.manifest");
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
+
+    println!("cargo:rerun-if-changed={ICON}");
+    let ico = std::fs::read(std::path::Path::new(&dir).join(ICON)).expect("assets/notch.ico is readable");
+    let out = std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo");
+    let res = std::path::Path::new(&out).join("icon.res");
+    std::fs::write(&res, icon_res(&ico)).expect("OUT_DIR is writable");
+    // The MSVC linker takes compiled resource files as input.
+    println!("cargo:rustc-link-arg-bins={}", res.display());
+}
+
+const RT_ICON: u16 = 3;
+const RT_GROUP_ICON: u16 = 14;
+
+/// Turns an ICO file into a compiled resource file: one `RT_ICON` per image
+/// and the `RT_GROUP_ICON` 1 that lists them, the first group Explorer shows.
+/// Formats: ICO `ICONDIR`, resource `RESOURCEHEADER` and `GRPICONDIR`
+/// (learn.microsoft.com, "Resource-Definition Statements" > "Resource File Formats").
+fn icon_res(ico: &[u8]) -> Vec<u8> {
+    let word = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]);
+    let dword = |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]);
+    let count = word(4);
+
+    // A .res file starts with an empty entry.
+    let mut res = Vec::new();
+    resource(&mut res, 0, 0, &[]);
+
+    let mut group = Vec::new();
+    group.extend_from_slice(&[0, 0, 1, 0]);
+    group.extend_from_slice(&count.to_le_bytes());
+    for i in 0..count {
+        let entry = 6 + 16 * usize::from(i);
+        let size = dword(entry + 8) as usize;
+        let offset = dword(entry + 12) as usize;
+        let id = i + 1;
+        resource(&mut res, RT_ICON, id, &ico[offset..offset + size]);
+        // GRPICONDIRENTRY: the ICONDIRENTRY with the image id instead of its offset.
+        group.extend_from_slice(&ico[entry..entry + 12]);
+        group.extend_from_slice(&id.to_le_bytes());
+    }
+    resource(&mut res, RT_GROUP_ICON, 1, &group);
+    res
+}
+
+/// Appends one `RESOURCEHEADER` with ordinal type and name, then its data,
+/// padded to a 4-byte boundary.
+fn resource(res: &mut Vec<u8>, kind: u16, name: u16, data: &[u8]) {
+    const HEADER_SIZE: u32 = 32;
+    const MOVEABLE_DISCARDABLE: u16 = 0x1010;
+    let len = u32::try_from(data.len()).expect("an icon image is smaller than 4 GB");
+    res.extend_from_slice(&len.to_le_bytes());
+    res.extend_from_slice(&HEADER_SIZE.to_le_bytes());
+    for ordinal in [kind, name] {
+        res.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        res.extend_from_slice(&ordinal.to_le_bytes());
+    }
+    res.extend_from_slice(&0u32.to_le_bytes()); // DataVersion
+    let flags = if kind == 0 { 0 } else { MOVEABLE_DISCARDABLE };
+    res.extend_from_slice(&flags.to_le_bytes());
+    res.extend_from_slice(&0u16.to_le_bytes()); // LanguageId: neutral
+    res.extend_from_slice(&0u32.to_le_bytes()); // Version
+    res.extend_from_slice(&0u32.to_le_bytes()); // Characteristics
+    res.extend_from_slice(data);
+    res.resize(res.len().next_multiple_of(4), 0);
 }
 
 fn google_secrets() {
