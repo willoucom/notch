@@ -1,5 +1,7 @@
 # Notch
 
+![Notch logo](assets/notch.svg)
+
 A dynamic island for Windows, native and frugal: Rust + Win32 + Direct2D, no web engine, 0 % CPU at rest.
 
 ## Prerequisites
