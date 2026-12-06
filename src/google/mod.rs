@@ -16,7 +16,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 /// Link that opens a message in Gmail on the web, in the account `address`
 /// (checked by the T1 probe of spec GML: Google documents no such link).
 pub fn message_link(address: &str, id: &str) -> String {
-    format!("https://mail.google.com/mail/?authuser={}#all/{}", auth::encode(address), auth::encode(id))
+    format!("https://mail.google.com/mail/?authuser={}#inbox/{}", auth::encode(address), auth::encode(id))
 }
 
 /// Opens a Gmail on the web link in the default browser.
@@ -54,7 +54,7 @@ mod tests {
 
     #[test]
     fn only_gmail_web_links_open() {
-        assert!(is_gmail_link("https://mail.google.com/mail/?authuser=a@b.c#all/abc"));
+        assert!(is_gmail_link("https://mail.google.com/mail/?authuser=a@b.c#inbox/abc"));
         assert!(is_gmail_link("https://Mail.Google.com/mail/u/0/"));
         assert!(!is_gmail_link("http://mail.google.com/mail/"));
         assert!(!is_gmail_link("https://mail.google.com.example.com/x"));

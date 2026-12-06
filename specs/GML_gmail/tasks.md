@@ -76,3 +76,9 @@ T10, debug builds on the author's computer:
 | `gmail_probe` with the key | Both kept sign-ins refreshed, `All checks passed.` | OK |
 | Push | GitHub accepted the branch: no push protection block | OK |
 | CI of the pull request | With `SOPS_AGE_KEY` set by `gh secret set --body`, no `build.rs` warning, and the client ID is in the uploaded `notch-<version>.exe`. The first run, with the key piped to `gh secret set` from Windows PowerShell, could not decrypt (`docs/maintainer/gmail-registration.md` now uses `--body`) | OK |
+
+Message link moved to `#inbox`, debug build, checked by hand by the author with a personal Gmail account and a Google Workspace account:
+
+| Criterion | Observed | Result |
+| --- | --- | --- |
+| AC7 | `https://mail.google.com/mail/?authuser=<address>#inbox/<message id>` opens the clicked message in the Inbox view, in its own account, for both accounts | OK |

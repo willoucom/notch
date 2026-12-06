@@ -16,7 +16,7 @@ Not settled by any official source; checked with `examples/gmail_probe.rs` and t
 
 - **Client secret**: Google marks it "Optional" in the token requests of a desktop app (<https://developers.google.com/identity/protocols/oauth2/native-app>). The probe exchanges a code without it. Google requires it: decision D6.
 - **Firewall**: the probe listens on `127.0.0.1` on a port chosen by Windows; no Windows Defender Firewall prompt may appear (P6).
-- **Message link**: Google documents no URL that opens a message in Gmail on the web. The probe opens a candidate, `https://mail.google.com/mail/?authuser=<email>#all/<message id>`, for a personal and a Workspace account.
+- **Message link**: Google documents no URL that opens a message in Gmail on the web. The probe opens a candidate, `https://mail.google.com/mail/?authuser=<email>#all/<message id>`, for a personal and a Workspace account. The link then moved to `#inbox/<message id>`, so that the message opens in the Inbox view rather than in All Mail; checked by hand with both accounts.
 - **Received time**: the documentation of `format=metadata` lists the id, the labels and the headers, not `internalDate` (<https://developers.google.com/workspace/gmail/api/reference/rest/v1/Format>). The probe checks whether `internalDate` is returned; otherwise the `Date` header is used.
 - **Blocked application**: whether `admin_policy_enforced` reaches the loopback redirect as `error=…` or only shows on Google's page.
 - **Encrypted size**: size of the `CryptProtectData` output for a refresh token, against the 2,560-byte limit.
