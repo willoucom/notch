@@ -23,6 +23,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
 OutputBaseFilename=notch-setup-{#AppVersion}
+SetupIconFile=..\assets\notch.ico
 UninstallDisplayIcon={app}\notch.exe
 UninstallDisplayName=Notch
 ; The task is pre-checked from the registry instead (see CurPageChanged).

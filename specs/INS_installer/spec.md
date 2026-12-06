@@ -15,6 +15,12 @@ Users install Notch with a single installer file instead of building it from sou
 - Offers to launch Notch at the end of the installation.
 - The installer shows the same version number as `Cargo.toml`, and Windows' installed apps list shows Notch with that version.
 
+### Logo
+
+- Notch has a logo: the island's black pill with a light outline, centered in a square with rounded corners.
+- `notch.exe` carries the logo as its icon, sharp at every size Windows shows it (16 px in a list up to 256 px in large icon views). The Start menu shortcut shows it too.
+- The installer file carries the same logo as its icon.
+
 ### Upgrade
 
 - Running a newer installer over an existing install replaces Notch in place, keeps the user's settings and keeps the start at sign-in choice unless the user changes it in the installer.
@@ -43,6 +49,9 @@ Users install Notch with a single installer file instead of building it from sou
 - **AC8** — Given `Cargo.toml` has version X.Y.Z, when the installer is built, then the installer file name, its properties and Windows' installed apps list all show X.Y.Z.
 - **AC9** — Given a clean checkout on a machine with the documented prerequisites, when the build script is run, then it produces the installer without any manual step.
 - **AC10** — Given Notch installed by the installer, then at rest it meets the P2 budgets measured by `scripts/measure.ps1`.
+- **AC11** — Given the release `notch.exe`, when it is shown in File Explorer in the details view and in the extra large icons view, then it shows the Notch logo, sharp in both.
+- **AC12** — Given the installation is done, then the "Notch" Start menu shortcut shows the Notch logo.
+- **AC13** — Given the built installer, when it is shown in File Explorer, then the installer file shows the Notch logo.
 
 ## Impact on existing specs
 
