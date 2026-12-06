@@ -84,16 +84,28 @@ The script builds the release executable, then writes `dist\notch-setup-<version
 
 ## 5. Publishing a release
 
-Continuous integration (`.github/workflows/ci.yml`, spec REL) checks every pull request and every push to `main`. To publish version X.Y.Z, push a tag from an up-to-date `main`:
+Continuous integration (`.github/workflows/ci.yml`, spec REL) checks every pull request and every push to `main`.
+
+Releases are published without anyone pushing a tag: once a day, `.github/workflows/daily-release.yml` tags the latest commit of `main` with the next version `vYYYY.M.N` (year and month in UTC, `N` counting the releases of the month from 0), unless that commit is already tagged, and starts `ci.yml` on the tag. The run builds with that version (taken from the tag, not from `Cargo.toml`) and publishes a GitHub Release with the installer, the executable and their SHA-256 checksums.
+
+When a release run fails, its tag stays and the next days do nothing for that commit. Start the run again on the tag:
 
 ```powershell
-git tag vX.Y.Z
-git push origin vX.Y.Z
+gh workflow run ci.yml --ref vYYYY.M.N
 ```
 
-The run builds with version X.Y.Z (taken from the tag, not from `Cargo.toml`) and publishes a GitHub Release with the installer, the executable and their SHA-256 checksums.
+Pushing a `vX.Y.Z` tag by hand, or creating the release by hand in GitHub's interface (with a new `vX.Y.Z` tag), works too: in the second case the run attaches the files to the release and keeps its title and notes.
 
-Creating the release by hand in GitHub's interface (with a new `vX.Y.Z` tag) works too: the run attaches the files to it and keeps its title and notes.
+GitHub disables the scheduled workflow after 60 days without activity in the repository; enable it again in the repository's Actions tab.
+
+### Script tests
+
+`scripts/next-version.ps1` computes the next version; its tests use Pester 5, while Windows ships Pester 3.4. Install it once (from Pester's installation guide), then run the tests:
+
+```powershell
+Install-Module -Name Pester -Force -SkipPublisherCheck
+Invoke-Pester scripts
+```
 
 ## Troubleshooting
 

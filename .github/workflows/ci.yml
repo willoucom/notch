@@ -8,6 +8,9 @@ on:
     branches: [main]
     # Only vX.Y.Z tags start a run, so no other tag can publish (REL AC7).
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  # A tag pushed with GITHUB_TOKEN starts no workflow: the daily release
+  # starts this one on its tag instead (REL AC10).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,6 +32,9 @@ jobs:
         id: version
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            # A run started by hand can be on any tag: only vX.Y.Z goes on
+            # to the release job (REL AC15).
+            if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "$env:GITHUB_REF_NAME is not a vX.Y.Z tag" }
             # Tag run: the tag's version replaces the one of Cargo.toml, in
             # this checkout only (REL AC5).
             $version = $env:GITHUB_REF_NAME.Substring(1)
@@ -73,6 +79,9 @@ jobs:
       - name: Unit tests
         run: cargo test
 
+      - name: Script tests
+        run: Invoke-Pester scripts -CI
+
       - name: Inno Setup
         run: |
           $found = (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")
@@ -91,7 +100,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Tag runs only, and only after a successful build (REL AC8).
+    # Tag runs only, and only after a successful build (REL AC8, AC15).
     if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest

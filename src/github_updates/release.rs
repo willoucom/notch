@@ -65,6 +65,11 @@ mod tests {
     fn versions_compare_as_numbers() {
         assert!(version("0.10.0") > version("0.9.9"));
         assert!(version("1.0.0") > version("0.99.99"));
+        // REL: calendar versions are newer than the earlier 0.x ones and
+        // compare month by month as numbers.
+        assert!(version("2026.12.0") > version("0.2.0"));
+        assert!(version("2026.12.0") > version("2026.9.0"));
+        assert!(version("2027.1.0") > version("2026.12.10"));
         assert_eq!(version("0.2.0").to_string(), "0.2.0");
         assert_eq!(Version::parse("0.2"), None);
         assert_eq!(Version::parse("0.2.0.1"), None);
