@@ -21,8 +21,17 @@ pub struct Notification {
     pub click: Option<Box<dyn Fn()>>,
 }
 
-/// Slot index of the sending component; `None`: the simulation (debug builds).
-pub type Sender = Option<usize>;
+/// Who sent a notification, so that its notifications can be dropped.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Sender {
+    /// The component in this slot.
+    Component(usize),
+    /// Debug builds: the simulation.
+    #[cfg(debug_assertions)]
+    Simulation,
+    /// Notch itself: a new version (spec UPD).
+    Updates,
+}
 
 /// The notification on screen and its drawing resources, created at its
 /// first draw and released with it (NTF AC11).
@@ -103,10 +112,11 @@ impl Notifications {
         self.shown.take().is_some()
     }
 
-    /// Drops the notifications of a disabled component, waiting or shown (NTF AC7).
-    pub fn drop_sender(&mut self, index: usize) {
-        self.waiting.retain(|(sender, _)| *sender != Some(index));
-        if self.shown.as_ref().is_some_and(|shown| shown.sender == Some(index)) {
+    /// Drops the notifications of a sender, waiting or shown: a disabled
+    /// component (NTF AC7), or update checks turned off (NTF AC12).
+    pub fn drop_sender(&mut self, dropped: Sender) {
+        self.waiting.retain(|(sender, _)| *sender != dropped);
+        if self.shown.as_ref().is_some_and(|shown| shown.sender == dropped) {
             self.shown = None;
         }
     }
@@ -162,7 +172,7 @@ mod tests {
     fn take_empties_the_response() {
         let mut notifications = Notifications::default();
         let response = Response { notifications: vec![notification("a")], ..Response::RELAYOUT };
-        let response = notifications.take(Some(0), response);
+        let response = notifications.take(Sender::Component(0), response);
         assert!(response.notifications.is_empty());
         assert!(response.relayout);
         assert_eq!(notifications.waiting.len(), 1);
@@ -171,9 +181,9 @@ mod tests {
     #[test]
     fn shows_in_order_of_arrival() {
         let mut notifications = Notifications::default();
-        push(&mut notifications, Some(0), "a");
-        push(&mut notifications, Some(1), "b");
-        push(&mut notifications, None, "c");
+        push(&mut notifications, Sender::Component(0), "a");
+        push(&mut notifications, Sender::Component(1), "b");
+        push(&mut notifications, Sender::Updates, "c");
         for title in ["a", "b", "c"] {
             assert!(notifications.show_next());
             assert_eq!(shown_title(&notifications), Some(title));
@@ -187,11 +197,11 @@ mod tests {
     #[test]
     fn drop_sender_removes_waiting_ones() {
         let mut notifications = Notifications::default();
-        push(&mut notifications, Some(0), "a");
-        push(&mut notifications, Some(1), "b");
-        push(&mut notifications, Some(0), "c");
+        push(&mut notifications, Sender::Component(0), "a");
+        push(&mut notifications, Sender::Component(1), "b");
+        push(&mut notifications, Sender::Component(0), "c");
         assert!(notifications.show_next());
-        notifications.drop_sender(1);
+        notifications.drop_sender(Sender::Component(1));
         assert_eq!(shown_title(&notifications), Some("a"));
         assert!(notifications.show_next());
         assert_eq!(shown_title(&notifications), Some("c"));
@@ -200,12 +210,27 @@ mod tests {
     #[test]
     fn drop_sender_removes_the_shown_one() {
         let mut notifications = Notifications::default();
-        push(&mut notifications, Some(0), "a");
-        push(&mut notifications, None, "b");
+        push(&mut notifications, Sender::Component(0), "a");
+        push(&mut notifications, Sender::Updates, "b");
         assert!(notifications.show_next());
-        notifications.drop_sender(0);
+        notifications.drop_sender(Sender::Component(0));
         assert!(!notifications.is_shown());
         assert!(notifications.show_next());
         assert_eq!(shown_title(&notifications), Some("b"));
+    }
+
+    #[test]
+    fn update_notifications_are_dropped_waiting_and_shown() {
+        // NTF AC12: unchecking "Check for updates" drops them, the others stay.
+        let mut notifications = Notifications::default();
+        push(&mut notifications, Sender::Updates, "a");
+        push(&mut notifications, Sender::Component(0), "b");
+        push(&mut notifications, Sender::Updates, "c");
+        assert!(notifications.show_next());
+        notifications.drop_sender(Sender::Updates);
+        assert!(!notifications.is_shown());
+        assert!(notifications.show_next());
+        assert_eq!(shown_title(&notifications), Some("b"));
+        assert!(!notifications.show_next());
     }
 }

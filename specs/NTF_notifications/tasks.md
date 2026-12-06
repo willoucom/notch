@@ -8,6 +8,8 @@
 - [x] T6 — Update specs MBX, OTK and SKL (`spec.md` and `design.md`) as listed in `design.md`, "Specs updated with the code"
 - [x] T7 — Check AC1 to AC6 and AC8 to AC10 by hand on a debug build, with the simulated notification and the simulated mail scenario (`--simulate-mail`); AC7 through the T1 unit tests
 - [x] T8 — Measure AC11 (`scripts/measure.ps1`, release build), record the results below
+- [x] T9 — `src/components/notifications.rs`: `Sender` becomes `enum Sender { Component(usize), Simulation, Updates }` (spec UPD, design D4); `drop_sender` takes a `Sender`; unit test of update notifications dropped, waiting and shown (AC12)
+- [x] T10 — Check AC12, record the result below
 
 ## Verification results
 
@@ -43,3 +45,7 @@ Release build, clock enabled, Outlook 365 and Outlook 365 calendar disabled, `sc
 | CPU expanding and collapsing (median of 3 runs of 10 s: 0.16, 0, 0) | 0 % | < 2 % | OK |
 
 The release build has no simulated notification: the measurement is taken at rest without a notification shown before it. That nothing is left once the last notification has ended (AC11) follows from the code: the display timer is killed when it fires, and the card with its text formats and brushes is released when the notification ends.
+
+### Update notifications (T10)
+
+AC12 cannot be checked by hand: reaching the "Check for updates" box takes the mouse away from the island, which ends the notification shown. It is covered by the unit test `update_notifications_are_dropped_waiting_and_shown`, and `island::set_check_updates` drops the update notifications and ends the one shown, read in the code.

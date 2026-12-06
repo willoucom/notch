@@ -34,6 +34,7 @@ The island's content is made of components that the user turns on or off. A turn
 - Once closed, the panel releases all its resources.
 - The panel has a **Start at sign-in** checkbox, separate from the component list, which turns start at sign-in on or off (spec SKL). The change takes effect at once and needs no administrator rights.
 - The checkbox always reflects whether Notch will actually start at sign-in, whatever set it: the panel, the installer (spec INS), or the user turning Notch off in Windows' own startup apps settings.
+- In a Notch installed by the installer (spec INS), the panel has a **Check for updates** checkbox, separate from the component list, which turns update checks on or off (spec UPD). It is checked by default, takes effect at once and persists across restarts. Other copies of Notch do not show it.
 
 ## Acceptance criteria
 
@@ -56,12 +57,16 @@ The island's content is made of components that the user turns on or off. A turn
 - **AC17** — Given a checked component that signs in to several accounts, signed in to two accounts, when the settings panel opens, then both addresses are listed under it, each with a "Remove" button, followed by an "Add account" button.
 - **AC18** — Given the account list, when "Add account" is clicked and the sign-in succeeds, then the new account appears in the list without reopening the panel.
 - **AC19** — Given the account list, when "Remove" is clicked for an account, then it leaves the list and its data leaves the island immediately, and after a restart it is still signed out.
+- **AC20** — Given a Notch installed by the installer, when the settings panel opens, then it shows a "Check for updates" checkbox, checked on first launch.
+- **AC21** — Given a copy of Notch not installed by the installer, when the settings panel opens, then it shows no "Check for updates" checkbox.
+- **AC22** — Given "Check for updates" was unchecked, when the application is restarted, then it is still unchecked.
 
 ## Impact on existing specs
 
 - Amended by **OTK** (approved): component options, and components that sign in start disabled (AC9).
 - Amended by **OTC** (approved): Outlook 365 calendar also starts disabled (AC9).
 - Amended by **GML**: Gmail also starts disabled (AC9), and lists its accounts in the panel (AC17 to AC19).
+- Amended by **UPD**: the panel has a "Check for updates" checkbox in installed copies (AC20 to AC22).
 - Start at sign-in (AC12 to AC16): the behavior itself is in **SKL** (SKL AC12 to AC14); **INS** turns on the same start at sign-in (AC14).
 
 - Replaces **SKL AC11** (right-click on the island quits): right-clicking the island now opens the menu (AC2), and quitting goes through the menu (AC3). Spec SKL is updated accordingly at implementation time.

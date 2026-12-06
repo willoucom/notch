@@ -45,6 +45,8 @@ Name: "{autoprograms}\Notch"; Filename: "{app}\notch.exe"
 
 [Run]
 Filename: "{app}\notch.exe"; Description: "Launch Notch"; Flags: nowait postinstall skipifsilent
+; An update started by Notch itself (spec UPD) is silent: start Notch again.
+Filename: "{app}\notch.exe"; Flags: nowait; Check: Relaunch
 
 [Code]
 const
@@ -107,6 +109,12 @@ begin
     if StartAtSignInEnabled then
       WizardSelectTasks('startatsignin');
   end;
+end;
+
+// /RELAUNCH=1 on the command line: given by Notch's update (spec UPD).
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

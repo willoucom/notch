@@ -18,8 +18,11 @@ use windows::Win32::UI::Shell::NIN_SELECT;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
+use crate::components::notifications::Notification;
 use crate::components::{self, Components, Frame, Point, Response, SystemEvent, WM_COMPONENT};
 use crate::fullscreen::{self, AppBar, WM_APPBAR};
+use crate::github_updates::release::{self, Version};
+use crate::github_updates::{self, Update, WM_GITHUB_UPDATES};
 use crate::render::Renderer;
 use crate::settings;
 use crate::tray::{self, MenuCommand, Tray};
@@ -83,6 +86,11 @@ struct App {
     tracking_mouse: bool,
     /// The display time of the notification shown is running.
     peek_timer: bool,
+    /// Update checks (spec UPD): their settings, whether this copy was put in
+    /// place by the installer, and the worker while they run.
+    updates: settings::store::Updates,
+    installed: bool,
+    update_worker: Option<github_updates::Worker>,
     dpi: u32,
     scale: f32,
     origin: POINT,
@@ -334,6 +342,50 @@ impl App {
         self.apply(response);
     }
 
+    fn save_settings(&self) {
+        let _ = settings::store::save(&self.components.states(), self.components.options(), &self.updates);
+    }
+
+    /// Runs the update worker only in an installed copy with "Check for
+    /// updates" checked (UPD AC7, AC9).
+    fn run_update_checks(&mut self) {
+        if !(self.installed && self.updates.check) {
+            self.update_worker = None;
+        } else if self.update_worker.is_none() {
+            self.update_worker = github_updates::Worker::start(self.hwnd).ok();
+        }
+    }
+
+    /// An update posted by the worker; dropped once the worker is gone.
+    fn on_update(&mut self, update: Update) {
+        let Some(worker) = &self.update_worker else { return };
+        let notification = match update {
+            Update::Latest(latest) => {
+                let notified = self.updates.notified.as_deref().and_then(Version::parse);
+                if !Version::running().is_some_and(|running| release::should_notify(running, latest, notified)) {
+                    return;
+                }
+                let click = worker.install_action(latest);
+                self.updates.notified = Some(latest.to_string());
+                self.save_settings();
+                Notification {
+                    title: format!("Notch {latest} is available"),
+                    note: String::new(),
+                    text: "Click to install".into(),
+                    click: Some(click),
+                }
+            }
+            Update::InstallFailed(version) => Notification {
+                title: format!("Notch {version} could not be installed"),
+                note: String::new(),
+                text: String::new(),
+                click: None,
+            },
+        };
+        self.components.notify_update(notification);
+        self.next();
+    }
+
     /// Switches the shape in a single frame (SKL: no animation). A notification
     /// shown while expanded ends with the collapse.
     fn set_expanded(&mut self, expanded: bool) {
@@ -359,7 +411,7 @@ pub fn set_component(index: usize, enabled: bool) -> bool {
         let states = app.components.states();
         actual = states.get(index).copied().unwrap_or(false);
         if changed {
-            let _ = settings::store::save(&states, app.components.options());
+            app.save_settings();
             app.relayout();
         }
         // The notification shown came from the disabled component (NTF AC7).
@@ -376,11 +428,29 @@ pub fn set_option(index: usize, option: usize, value: bool) -> bool {
     with_app(|app| {
         if let Some(response) = app.components.set_option(index, option, value) {
             actual = value;
-            let _ = settings::store::save(&app.components.states(), app.components.options());
+            app.save_settings();
             app.apply(response);
         }
     });
     actual
+}
+
+/// "Check for updates" in the settings panel (spec UPD, CMP AC20): saved,
+/// then the worker starts and checks at once, or stops (UPD AC9).
+pub fn set_check_updates(check: bool) {
+    with_app(|app| {
+        app.updates.check = check;
+        app.save_settings();
+        app.run_update_checks();
+        if !check {
+            let showing = app.components.notification_shown();
+            app.components.drop_update_notifications();
+            // The notification shown was an update one (NTF AC12).
+            if showing && !app.components.notification_shown() {
+                app.end_notification();
+            }
+        }
+    });
 }
 
 /// "Add account" in the settings panel (spec CMP, AC18).
@@ -402,12 +472,14 @@ pub fn remove_account(index: usize, address: &str) {
 fn open_settings() {
     let states = APP.with(|cell| {
         cell.try_borrow().ok().and_then(|app| {
-            app.as_ref()
-                .map(|a| (a.components.states(), a.components.options().to_vec(), a.components.accounts()))
+            app.as_ref().map(|a| {
+                let updates = a.installed.then_some(a.updates.check);
+                (a.components.states(), a.components.options().to_vec(), a.components.accounts(), updates)
+            })
         })
     });
-    if let Some((states, options, accounts)) = states {
-        settings::window::open(&states, &options, &accounts);
+    if let Some((states, options, accounts, updates)) = states {
+        settings::window::open(&states, &options, &accounts, updates);
     }
 }
 
@@ -489,6 +561,9 @@ pub fn run(measure_toggle: bool, simulate_mail: bool) -> Result<()> {
             skip_button_up: false,
             tracking_mouse: false,
             peek_timer: false,
+            updates: saved.updates,
+            installed: github_updates::is_installed(),
+            update_worker: None,
             dpi: 96,
             scale: 1.0,
             origin: POINT::default(),
@@ -504,6 +579,7 @@ pub fn run(measure_toggle: bool, simulate_mail: bool) -> Result<()> {
         app.tray = Tray::new(hwnd, app.dpi).ok();
         app.appbar = Some(AppBar::new(hwnd));
         app.draw()?;
+        app.run_update_checks();
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         TASKBAR_CREATED.set(tray::taskbar_created_message());
 
@@ -595,6 +671,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     app.apply(response);
                 }
             });
+            LRESULT(0)
+        }
+        WM_GITHUB_UPDATES => {
+            // Taken back first, so that it is freed even when the app is busy.
+            let update = unsafe { github_updates::take_update(lparam) };
+            with_app(|app| app.on_update(update));
             LRESULT(0)
         }
         WM_TIMER => {
