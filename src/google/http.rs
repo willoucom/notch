@@ -15,6 +15,8 @@ pub enum Host {
     OAuth,
     /// `gmail.googleapis.com`: the Gmail API.
     Gmail,
+    /// `www.googleapis.com`: the Google Calendar API.
+    Calendar,
 }
 
 #[derive(Debug)]
@@ -59,6 +61,7 @@ impl Drop for Handle {
 pub struct Client {
     oauth: Handle,
     gmail: Handle,
+    calendar: Handle,
     _session: Handle,
 }
 
@@ -81,7 +84,8 @@ impl Client {
                 |host: &str| Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0));
             let oauth = connect("oauth2.googleapis.com")?;
             let gmail = connect("gmail.googleapis.com")?;
-            Ok(Self { oauth, gmail, _session: session })
+            let calendar = connect("www.googleapis.com")?;
+            Ok(Self { oauth, gmail, calendar, _session: session })
         }
     }
 
@@ -101,6 +105,7 @@ impl Client {
         let connection = match host {
             Host::OAuth => &self.oauth,
             Host::Gmail => &self.gmail,
+            Host::Calendar => &self.calendar,
         };
         unsafe {
             let request = Handle::new(WinHttpOpenRequest(

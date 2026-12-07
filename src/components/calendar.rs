@@ -67,7 +67,7 @@ pub enum Click {
     Open(String),
     /// Sign in again the account with this address (empty: the component's
     /// only account).
-    SignIn(#[expect(dead_code, reason = "read by the first calendar component with several accounts (spec CAL, AC18)")] String),
+    SignIn(String),
     None,
 }
 

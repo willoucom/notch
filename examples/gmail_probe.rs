@@ -14,6 +14,7 @@
 #[path = "../src/google/mod.rs"]
 mod google;
 
+use google::GMAIL;
 use google::auth::{self, AuthError};
 use google::http::{Client, Host};
 use google::store;
@@ -35,10 +36,10 @@ fn run() -> Result<(), String> {
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|e| format!("RoInitialize: {e}"))?;
     let client = Client::new().map_err(|e| format!("WinHTTP: {e}"))?;
     let add = std::env::args().nth(1).as_deref() == Some("add");
-    if add || store::load_all().is_empty() {
+    if add || store::load_all(GMAIL.prefix).is_empty() {
         sign_in(&client)?;
     }
-    let accounts = store::load_all();
+    let accounts = store::load_all(GMAIL.prefix);
     println!("{} kept sign-ins", accounts.len());
     for (number, (address, refresh)) in accounts.iter().enumerate() {
         println!("== Account {}: refreshing", number + 1);
@@ -52,11 +53,11 @@ fn run() -> Result<(), String> {
 
 fn sign_in(client: &Client) -> Result<(), String> {
     println!("== Sign-in: the browser opens Google's page (5 minutes)");
-    let signed_in = auth::sign_in(client, None).map_err(auth_error)?;
+    let signed_in = auth::sign_in(client, &GMAIL, None).map_err(auth_error)?;
     println!("   OK (access token valid {} s)", signed_in.tokens.expires_in.as_secs());
-    let size = store::save(&signed_in.address, &signed_in.refresh).map_err(|e| format!("store: {e}"))?;
+    let size = store::save(GMAIL.prefix, &signed_in.address, &signed_in.refresh).map_err(|e| format!("store: {e}"))?;
     println!("   refresh token kept: {size} encrypted bytes (limit {CREDENTIAL_BLOB_MAX})");
-    let kept = store::load_all().into_iter().any(|kept| kept == (signed_in.address.clone(), signed_in.refresh.clone()));
+    let kept = store::load_all(GMAIL.prefix).into_iter().any(|kept| kept == (signed_in.address.clone(), signed_in.refresh.clone()));
     if !kept {
         return Err("the kept sign-in does not read back".into());
     }

@@ -14,6 +14,7 @@ use windows::Win32::Security::Cryptography::{
 };
 use windows::core::HSTRING;
 
+use super::Service;
 use super::http::{Client, Host};
 
 /// Notch's OAuth client, registered once by its author
@@ -30,16 +31,10 @@ const CLIENT_SECRET: &str = match option_env!("NOTCH_GOOGLE_CLIENT_SECRET") {
     Some(secret) => secret,
     None => "",
 };
-/// Headers and labels, not the message body (design D1).
-pub const SCOPE: &str = "https://www.googleapis.com/auth/gmail.metadata";
-
 const AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_PATH: &str = "/token";
 /// How long the browser sign-in is waited for.
 const SIGN_IN_WAIT: Duration = Duration::from_secs(5 * 60);
-
-const PAGE_DONE: &str = "Notch is signed in to Gmail. You can close this tab and go back to Notch.";
-const PAGE_FAILED: &str = "Notch could not sign in to Gmail. You can close this tab.";
 
 #[derive(Debug)]
 pub enum AuthError {
@@ -72,6 +67,8 @@ pub struct Tokens {
     pub expires_in: Duration,
     /// Always returned by the code exchange for installed applications.
     pub refresh: Option<String>,
+    /// Returned by the code exchange when the `openid` scope is requested.
+    pub id_token: Option<String>,
 }
 
 /// A signed-in account.
@@ -81,11 +78,11 @@ pub struct SignedIn {
     pub tokens: Tokens,
 }
 
-/// Signs in through Google's page in the default browser, exchanges the code
-/// and reads the account's address. `login_hint`: the address of the account
-/// to sign in again, offered by Google's page. Blocks until the browser comes
-/// back to Notch, or `SIGN_IN_WAIT`.
-pub fn sign_in(client: &Client, login_hint: Option<&str>) -> Result<SignedIn, AuthError> {
+/// Signs in to `service` through Google's page in the default browser,
+/// exchanges the code and reads the account's address. `login_hint`: the
+/// address of the account to sign in again, offered by Google's page. Blocks
+/// until the browser comes back to Notch, or `SIGN_IN_WAIT`.
+pub fn sign_in(client: &Client, service: &Service, login_hint: Option<&str>) -> Result<SignedIn, AuthError> {
     let verifier = base64url(&random::<32>()?);
     let challenge = base64url(&sha256(verifier.as_bytes())?);
     let state = base64url(&random::<16>()?);
@@ -97,14 +94,14 @@ pub fn sign_in(client: &Client, login_hint: Option<&str>) -> Result<SignedIn, Au
         "{AUTHORIZE_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={challenge}&code_challenge_method=S256&state={state}",
         encode(CLIENT_ID),
         encode(&redirect_uri),
-        encode(SCOPE),
+        encode(service.scopes),
     );
     if let Some(address) = login_hint {
         url.push_str(&format!("&login_hint={}", encode(address)));
     }
     super::open(&url);
 
-    let code = receive_code(&listener, &state)?;
+    let code = receive_code(&listener, &state, service.name)?;
     let body = format!(
         "client_id={}&client_secret={}&code={}&code_verifier={verifier}&grant_type=authorization_code&redirect_uri={}",
         encode(CLIENT_ID),
@@ -114,15 +111,15 @@ pub fn sign_in(client: &Client, login_hint: Option<&str>) -> Result<SignedIn, Au
     );
     let mut tokens = token_request(client, &body)?;
     let refresh = tokens.refresh.take().ok_or_else(|| AuthError::Failed("no refresh token".into()))?;
-    let address = address(client, &tokens.access)?;
+    let address = (service.address)(client, &tokens)?;
     Ok(SignedIn { address, refresh, tokens })
 }
 
-/// The account's address (`GET /profile`,
+/// The account's address from Gmail (`GET /profile`,
 /// <https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/getProfile>).
-fn address(client: &Client, access: &str) -> Result<String, AuthError> {
+pub fn gmail_address(client: &Client, tokens: &Tokens) -> Result<String, AuthError> {
     let response = client
-        .get(Host::Gmail, "/gmail/v1/users/me/profile", access)
+        .get(Host::Gmail, "/gmail/v1/users/me/profile", &tokens.access)
         .map_err(|e| AuthError::Failed(e.to_string()))?;
     if response.status != 200 {
         return Err(AuthError::Failed(format!("profile: HTTP {}", response.status)));
@@ -131,6 +128,20 @@ fn address(client: &Client, access: &str) -> Result<String, AuthError> {
     Some(string(&json, "emailAddress"))
         .filter(|address| !address.is_empty())
         .ok_or_else(|| AuthError::Failed("profile: no address".into()))
+}
+
+/// The account's address from the `email` claim of the ID token (spec GCL,
+/// design D2). The token comes straight from Google's token endpoint over
+/// HTTPS: its signature is not checked.
+pub fn id_token_address(_client: &Client, tokens: &Tokens) -> Result<String, AuthError> {
+    tokens.id_token.as_deref().and_then(id_token_email).ok_or_else(|| AuthError::Failed("ID token: no address".into()))
+}
+
+/// `email` claim of a JWT: the payload is its second part, in base64url.
+fn id_token_email(id_token: &str) -> Option<String> {
+    let payload = String::from_utf8(base64url_decode(id_token.split('.').nth(1)?)?).ok()?;
+    let json = JsonObject::Parse(&HSTRING::from(payload)).ok()?;
+    Some(string(&json, "email")).filter(|address| !address.is_empty())
 }
 
 /// A new access token from the kept refresh token.
@@ -145,15 +156,15 @@ pub fn refresh(client: &Client, refresh_token: &str) -> Result<Tokens, AuthError
 }
 
 /// Waits for the browser's redirect with the matching `state`, answers it
-/// with a short page, and returns the code.
-fn receive_code(listener: &TcpListener, state: &str) -> Result<String, AuthError> {
+/// with a short page naming the service, and returns the code.
+fn receive_code(listener: &TcpListener, state: &str, name: &str) -> Result<String, AuthError> {
     let deadline = Instant::now() + SIGN_IN_WAIT;
     // `accept` has no timeout: a short-lived thread wakes it up at the
     // deadline, unless the sign-in ends first (the sender is dropped).
     let (stop, stopped) = mpsc::channel::<()>();
     let address = listener.local_addr().map_err(failed)?;
     std::thread::Builder::new()
-        .name("gmail-sign-in-timeout".into())
+        .name("google-sign-in-timeout".into())
         .spawn(move || {
             if let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(SIGN_IN_WAIT) {
                 let _ = TcpStream::connect(address);
@@ -176,7 +187,11 @@ fn receive_code(listener: &TcpListener, state: &str) -> Result<String, AuthError
             (None, Some(error)) if error == "admin_policy_enforced" => Err(AuthError::AdminPolicy),
             (None, error) => Err(AuthError::Failed(error.unwrap_or_else(|| "no code".into()))),
         };
-        answer(&mut stream, if result.is_ok() { PAGE_DONE } else { PAGE_FAILED });
+        let page = match result {
+            Ok(_) => format!("Notch is signed in to {name}. You can close this tab and go back to Notch."),
+            Err(_) => format!("Notch could not sign in to {name}. You can close this tab."),
+        };
+        answer(&mut stream, &page);
         break result;
     };
     drop(stop);
@@ -227,7 +242,8 @@ fn token_request(client: &Client, body: &str) -> Result<Tokens, AuthError> {
     }
     let expires_in = json.GetNamedNumber(&HSTRING::from("expires_in")).unwrap_or(0.0);
     let refresh = Some(string(&json, "refresh_token")).filter(|token| !token.is_empty());
-    Ok(Tokens { access, expires_in: Duration::from_secs(expires_in as u64), refresh })
+    let id_token = Some(string(&json, "id_token")).filter(|token| !token.is_empty());
+    Ok(Tokens { access, expires_in: Duration::from_secs(expires_in as u64), refresh, id_token })
 }
 
 fn string(object: &JsonObject, name: &str) -> String {
@@ -255,9 +271,10 @@ fn sha256(data: &[u8]) -> Result<[u8; 32], AuthError> {
     Ok(hash)
 }
 
+const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
 /// Base64url without padding (RFC 4648, section 5), as PKCE requires.
 fn base64url(data: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut text = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let bits = chunk.iter().enumerate().fold(0u32, |bits, (i, byte)| bits | u32::from(*byte) << (16 - 8 * i));
@@ -266,6 +283,22 @@ fn base64url(data: &[u8]) -> String {
         }
     }
     text
+}
+
+/// Decodes base64url with or without padding; `None` on any other character.
+fn base64url_decode(text: &str) -> Option<Vec<u8>> {
+    let mut data = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut bits, mut count) = (0u32, 0u32);
+    for byte in text.trim_end_matches('=').bytes() {
+        let value = ALPHABET.iter().position(|c| *c == byte)? as u32;
+        bits = bits << 6 | value;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            data.push((bits >> count) as u8);
+        }
+    }
+    Some(data)
 }
 
 /// Percent-encoding of a query value: everything but the unreserved characters.
@@ -317,6 +350,24 @@ mod tests {
         assert_eq!(base64url(b"foo"), "Zm9v");
         assert_eq!(base64url(b"foobar"), "Zm9vYmFy");
         assert_eq!(base64url(&[0xFB, 0xFF]), "-_8");
+    }
+
+    #[test]
+    fn base64url_round_trip() {
+        for data in [&b"f"[..], b"fo", b"foo", b"foobar", &[0xFB, 0xFF]] {
+            assert_eq!(base64url_decode(&base64url(data)).as_deref(), Some(data));
+        }
+        assert_eq!(base64url_decode("Zm8="), Some(b"fo".to_vec()));
+        assert_eq!(base64url_decode("Zm+v"), None);
+    }
+
+    #[test]
+    fn address_from_id_token() {
+        // GCL design D2: the `email` claim of the payload, the signature unread.
+        let payload = base64url(br#"{"iss":"https://accounts.google.com","email":"ada@example.com"}"#);
+        assert_eq!(id_token_email(&format!("e30.{payload}.c2ln")).as_deref(), Some("ada@example.com"));
+        assert_eq!(id_token_email(&format!("e30.{}.c2ln", base64url(b"{}"))), None);
+        assert_eq!(id_token_email("not a token"), None);
     }
 
     #[test]

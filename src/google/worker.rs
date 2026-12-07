@@ -1,5 +1,6 @@
-//! `google` worker thread of the Gmail component (spec GML, design "Worker
-//! thread"): every account's tokens and checks, off the UI thread, with one
+//! `google` worker thread of one Google component (spec GML, design "Worker
+//! thread"; spec GCL, design D3): every account's tokens and checks, off the
+//! UI thread, with one
 //! WinHTTP session. It sleeps in `recv_timeout` between rounds of checks.
 //! Each sign-in waits for the browser on a short-lived thread of its own, so
 //! that the other accounts keep their checks meanwhile; the worker alone
@@ -13,12 +14,11 @@ use windows::Networking::Connectivity::{
 };
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 
+use super::Service;
 use super::auth::{self, AuthError, SignedIn};
 use super::http::Client;
 use super::store;
 
-/// Delay between two rounds of checks (spec GML, "Checking the mailbox").
-const PERIOD: Duration = Duration::from_secs(60);
 /// An access token this close to its expiry is refreshed first.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 
@@ -52,7 +52,7 @@ pub enum Problem {
     Unavailable,
 }
 
-/// Why a request of the Gmail API gave no data.
+/// Why a request of the service's API gave no data.
 pub enum FetchError {
     /// HTTP 401: the access token is no longer valid.
     Unauthorized,
@@ -86,11 +86,14 @@ impl Worker {
     pub fn start<T: Clone + Send + 'static>(
         post: impl Fn(Update<T>) -> bool + Send + 'static,
         sign_in: bool,
+        service: &'static Service,
         fetch: Fetch<T>,
     ) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
         let own = sender.clone();
-        std::thread::Builder::new().name("google".into()).spawn(move || run(receiver, own, post, sign_in, fetch))?;
+        std::thread::Builder::new()
+            .name("google".into())
+            .spawn(move || run(receiver, own, post, sign_in, service, fetch))?;
         Ok(Self { sender })
     }
 
@@ -127,6 +130,7 @@ fn run<T: Clone>(
     sender: Sender<Message>,
     post: impl Fn(Update<T>) -> bool,
     sign_in: bool,
+    service: &'static Service,
     fetch: Fetch<T>,
 ) {
     if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
@@ -135,11 +139,11 @@ fn run<T: Clone>(
     let cookie = watch_network(sender.clone());
     let mut client: Option<Client> = None;
     let mut accounts: Vec<Account<T>> =
-        store::load_all().into_iter().map(|(address, refresh)| Account::new(address, refresh)).collect();
+        store::load_all(service.prefix).into_iter().map(|(address, refresh)| Account::new(address, refresh)).collect();
     let addresses = |accounts: &[Account<T>]| accounts.iter().map(|account| account.address.clone()).collect();
     post(Update::Accounts(addresses(&accounts)));
     if sign_in && accounts.is_empty() {
-        start_sign_in(None, sender.clone());
+        start_sign_in(service, None, sender.clone());
     }
     let mut signed_in: Option<String> = None;
     // What a component with no account shows: the sign-in text, or the
@@ -156,7 +160,7 @@ fn run<T: Clone>(
             if !post(Update::Round { accounts: round, signed_in: signed_in.take() }) {
                 break;
             }
-            due = Instant::now() + PERIOD;
+            due = Instant::now() + service.period;
         }
         let first = match receiver.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => message,
@@ -167,23 +171,23 @@ fn run<T: Clone>(
         for message in std::iter::once(first).chain(std::iter::from_fn(|| receiver.try_recv().ok())) {
             match message {
                 Message::Command(Command::CheckNow) | Message::NetworkBack => due = Instant::now(),
-                Message::Command(Command::AddAccount) => start_sign_in(None, sender.clone()),
+                Message::Command(Command::AddAccount) => start_sign_in(service, None, sender.clone()),
                 Message::Command(Command::SignIn(address)) => {
-                    start_sign_in(Some(address).filter(|address| !address.is_empty()), sender.clone())
+                    start_sign_in(service, Some(address).filter(|address| !address.is_empty()), sender.clone())
                 }
                 Message::Command(Command::Remove(address)) => {
-                    store::delete(&address);
+                    store::delete(service.prefix, &address);
                     accounts.retain(|account| account.address != address);
                     post(Update::Accounts(addresses(&accounts)));
                     due = Instant::now();
                 }
                 Message::Command(Command::Forget) => {
-                    store::delete_all();
+                    store::delete_all(service.prefix);
                     break 'run;
                 }
                 Message::SignedIn(Ok(new)) => {
                     // A failure to keep it only costs a sign-in at the next launch.
-                    let _ = store::save(&new.address, &new.refresh);
+                    let _ = store::save(service.prefix, &new.address, &new.refresh);
                     let expiry = Instant::now() + new.tokens.expires_in;
                     let mut account = Account::new(new.address.clone(), new.refresh);
                     account.access = Some((new.tokens.access, expiry));
@@ -283,13 +287,13 @@ fn access<T>(account: &mut Account<T>, client: &Client) -> Result<String, Proble
 
 /// Signs in on a short-lived thread with its own HTTP client; the result
 /// comes back as `Message::SignedIn`, or is dropped if the worker stopped.
-fn start_sign_in(hint: Option<String>, sender: Sender<Message>) {
+fn start_sign_in(service: &'static Service, hint: Option<String>, sender: Sender<Message>) {
     let _ = std::thread::Builder::new().name("google-sign-in".into()).spawn(move || {
         let initialized = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
         let result = match &initialized {
             Ok(()) => Client::new()
                 .map_err(|error| AuthError::Failed(error.to_string()))
-                .and_then(|client| auth::sign_in(&client, hint.as_deref())),
+                .and_then(|client| auth::sign_in(&client, service, hint.as_deref())),
             Err(error) => Err(AuthError::Failed(error.message())),
         };
         let _ = sender.send(Message::SignedIn(result));

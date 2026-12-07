@@ -12,6 +12,7 @@ pub mod calendar;
 pub mod clock;
 pub mod fonts;
 pub mod gmail;
+pub mod google_calendar;
 pub mod list;
 pub mod mailbox;
 pub mod notifications;
@@ -277,7 +278,7 @@ pub struct Descriptor {
 /// Every component the application knows, in display order
 /// (indicators are laid out from the right edge in this order).
 pub static REGISTRY: &[Descriptor] =
-    &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, gmail::DESCRIPTOR, outlook365_calendar::DESCRIPTOR];
+    &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, gmail::DESCRIPTOR, outlook365_calendar::DESCRIPTOR, google_calendar::DESCRIPTOR];
 
 /// Timer ids below this value belong to the island itself.
 const TIMER_BASE: usize = 100;
