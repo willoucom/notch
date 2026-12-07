@@ -18,6 +18,9 @@
 - [x] T16 — `docs/installation.md`: daily release, starting the release run by hand on a tag, installing Pester 5 to run the script tests
 - [x] T17 — Verification on the pull request: the run is green and runs the Pester tests; `ci.yml` started by hand on a tag `test` publishes nothing, tag deleted afterwards (AC12–AC15)
 - [x] T18 — Verification of `daily-release.yml` in a throwaway repository: a run on an untagged commit tags it and dispatches `ci.yml`, a second run on the same commit does nothing (AC10, AC11)
+- [x] T19 — `daily-release.yml`: `workflow_dispatch` trigger, failure before tagging on any ref other than `main` (AC16, AC17, AC18)
+- [x] T20 — `docs/installation.md`: starting the daily release by hand
+- [x] T21 — Verification of `daily-release.yml` in a throwaway repository: a run started by hand on an untagged `main` tags it and dispatches `ci.yml`, a second one does nothing, a run started by hand on another branch fails and tags nothing, the schedule still triggers runs (AC16, AC17, AC18)
 
 ## Verification results
 
@@ -34,3 +37,5 @@
 - AC12, AC13, AC14: Pester tests of `scripts/next-version.Tests.ps1` (`starts the month at 0`, `starts at 0 without any tag`, `follows the first release of the month`, `counts as a number within the month`, `starts a new month at 0 without a leading zero`, `ignores the same month of another year`), run by the `Script tests` step of the pull request run.
 - AC7, AC15: tag `test` pushed on the branch head started no run; `ci.yml` started by hand on it failed at the `Version` step (`test is not a vX.Y.Z tag`), the `release` job was skipped and no release `test` exists. Tag deleted afterwards.
 - Impact on UPD: `versions_compare_as_numbers` in `src/github_updates/release.rs`.
+- AC16, AC17, verified in a throwaway private repository holding this branch's `daily-release.yml`, `scripts/next-version.ps1` and a `ci.yml` that prints its ref, with `v2026.12.0` on the first commit, an untagged second commit on `main` and a branch `other`: started by hand on `other`, the run failed with `refs/heads/other is not main: the daily release only tags main` and created no tag; started by hand on `main`, it tagged the second commit `v2026.12.1` and started `ci.yml`, whose run printed `ref_type=tag ref_name=v2026.12.1`; started by hand on `main` again, it printed `The latest commit of main is already released`, created no tag and started no run. Repository deleted afterwards.
+- AC18, checked in `.github/workflows/daily-release.yml`: the `schedule` trigger stays next to `workflow_dispatch`; GitHub runs a workflow when any one of the events under `on:` occurs (GitHub Actions documentation, "Using multiple events").

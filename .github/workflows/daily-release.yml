@@ -6,6 +6,8 @@ on:
   schedule:
     # Not at :00, when GitHub may delay or drop scheduled runs.
     - cron: '37 4 * * *'
+  # Replaces by hand a scheduled run GitHub dropped (REL AC16, AC17).
+  workflow_dispatch:
 
 permissions:
   contents: write # push the tag
@@ -28,6 +30,8 @@ jobs:
         run: |
           # A failing git or gh command stops the step.
           $PSNativeCommandUseErrorActionPreference = $true
+          # A run started by hand can be on any branch: only main is released.
+          if ($env:GITHUB_REF -ne 'refs/heads/main') { throw "$env:GITHUB_REF is not main: the daily release only tags main" }
           # Nothing changed since the last release (REL AC11).
           if (git tag --points-at HEAD | Where-Object { $_ -match '^v[0-9]+\.[0-9]+\.[0-9]+$' }) {
             Write-Host 'The latest commit of main is already released'

@@ -38,6 +38,7 @@ Every change is checked automatically on Windows before it is merged, and every 
   - if it already carries a `vX.Y.Z` tag, nothing happens;
   - otherwise, it tags that commit with the next version and starts the release run on that tag, as if the tag had been pushed.
 - The next version is `N + 1` of the latest tag of the current month, or `N = 0` if the month has no tag yet.
+- The daily release can also be started by hand in GitHub's interface, for instance when the scheduled run did not happen; it then does exactly what the scheduled run does. Starting it by hand does not change the daily schedule.
 
 ## Acceptance criteria
 
@@ -56,6 +57,9 @@ Every change is checked automatically on Windows before it is merged, and every 
 - **AC13** — Given the latest tag of December 2026 is `v2026.12.9`, when the daily release tags a commit in December 2026, then the tag is `v2026.12.10`.
 - **AC14** — Given the latest tag is `v2026.12.3` and the date is in January 2027 (UTC), when the daily release tags a commit, then the tag is `v2027.1.0`.
 - **AC15** — Given a run started by hand on a tag not of the form `vX.Y.Z` (e.g. `test`), then nothing is published.
+- **AC16** — Given the latest commit of `main` carries no `vX.Y.Z` tag, when the daily release is started by hand, then that commit is tagged with the next version and published as in AC10.
+- **AC17** — Given the latest commit of `main` already carries a `vX.Y.Z` tag, when the daily release is started by hand, then no tag is created and no release is published.
+- **AC18** — Given the daily release can be started by hand, then it still runs once a day on its own.
 
 ## Impact on existing specs
 

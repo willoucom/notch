@@ -96,6 +96,12 @@ gh workflow run ci.yml --ref vYYYY.M.N
 
 Pushing a `vX.Y.Z` tag by hand, or creating the release by hand in GitHub's interface (with a new `vX.Y.Z` tag), works too: in the second case the run attaches the files to the release and keeps its title and notes.
 
+GitHub may delay or drop a scheduled run. Start the daily release by hand on `main`; it does what the scheduled run does, and the schedule keeps running:
+
+```powershell
+gh workflow run daily-release.yml --ref main
+```
+
 GitHub disables the scheduled workflow after 60 days without activity in the repository; enable it again in the repository's Actions tab.
 
 ### Script tests
