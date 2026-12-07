@@ -15,7 +15,7 @@ use windows::core::Result;
 use super::mailbox::{self, Click, Labels, Mail, Mailbox};
 use super::{Component, Descriptor, Frame, Host, OptionDescriptor, Point, Response, SystemEvent};
 use crate::google::worker::{Command, Problem, Update, Worker};
-use crate::google::{message_link, open_link};
+use crate::google::{GMAIL, message_link, open_link};
 use inbox::Inbox;
 
 pub const DESCRIPTOR: Descriptor = Descriptor {
@@ -51,8 +51,9 @@ impl Gmail {
         let notify = host.options.get(NOTIFY).copied().unwrap_or(true);
         let mailbox = Mailbox::new(LABELS, host.scale, notify)?;
         let poster = host.poster;
-        let worker = Worker::start(move |update: Update<Inbox>| poster.post(Box::new(update)), host.by_user, inbox::fetch)
-            .map_err(|_| windows::core::Error::from(E_FAIL))?;
+        let worker =
+            Worker::start(move |update: Update<Inbox>| poster.post(Box::new(update)), host.by_user, &GMAIL, inbox::fetch)
+                .map_err(|_| windows::core::Error::from(E_FAIL))?;
         Ok(Box::new(Self { worker, mailbox, accounts: Vec::new() }))
     }
 }

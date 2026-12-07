@@ -1,8 +1,8 @@
-# Gmail component: application registration
+# Google components: application registration
 
-Done **once, by the author of Notch**. Users never do any of this: they check "Gmail" in the settings panel and accept Google's sign-in page in their browser.
+Done **once, by the author of Notch**. Users never do any of this: they check "Gmail" or "Google Calendar" in the settings panel and accept Google's sign-in page in their browser.
 
-The Gmail API only serves applications registered with Google. Notch is registered in a Google Cloud project of the author, as an application for any Google account ("External"). Its client ID and secret are then committed encrypted with SOPS (spec GML, design D6).
+The Gmail API and the Google Calendar API only serve applications registered with Google. Both components use the same registration. Notch is registered in a Google Cloud project of the author, as an application for any Google account ("External"). Its client ID and secret are then committed encrypted with SOPS (spec GML, design D6).
 
 Google changes its console from time to time: the menu names below are those of Google's guides, linked in each step.
 
@@ -13,12 +13,13 @@ Google changes its console from time to time: the menu names below are those of 
 1. *Menu → IAM & Admin → Create a Project*.
 2. Project name: `Notch`. The project ID cannot be changed afterwards. *Create*.
 
-## 2. Gmail API
+## 2. APIs
 
-[Enable the API](https://developers.google.com/workspace/guides/enable-apis), in the `Notch` project:
+[Enable the APIs](https://developers.google.com/workspace/guides/enable-apis), in the `Notch` project:
 
 1. *Menu → APIs & Services → Library*.
 2. **Gmail API** → *Enable*.
+3. **Google Calendar API** → *Enable*.
 
 ## 3. Google Auth platform
 
@@ -28,11 +29,13 @@ Google changes its console from time to time: the menu names below are those of 
 2. *Audience*: user type **External**. *Next*.
 3. *Contact Information*, then *Finish*: agree to the Google API Services User Data Policy. *Create*.
 4. *Audience → Test users → Add users*: the Google accounts that test Notch (a personal Gmail account and a Google Workspace account). *Save*.
-5. *Data Access → Add or Remove Scopes*: `https://www.googleapis.com/auth/gmail.metadata` only (spec GML, design D1). *Save*.
+5. *Data Access → Add or Remove Scopes*, then *Save*:
+   - `https://www.googleapis.com/auth/gmail.metadata` (spec GML, design D1);
+   - `https://www.googleapis.com/auth/calendar.events.owned.readonly`, `openid` and `email` (spec GCL, design D1 and D2). The console lists `email` as `.../auth/userinfo.email`, and sorts the scopes as non-sensitive (`openid`, `userinfo.email`), sensitive (`calendar.events.owned.readonly`) and restricted (`gmail.metadata`).
 
 The consent screen cannot be removed once configured.
 
-Until Google has verified Notch for this scope, Google shows an "unverified app" warning, caps the number of users and makes the sign-in expire after 7 days (spec GML, "Impact on principles"). The verification is a separate step (issue #26).
+Until Google has verified Notch for these scopes, Google shows an "unverified app" warning, caps the number of users and makes the sign-in expire after 7 days (spec GML, "Impact on principles"). The verification is a separate step (issue #26).
 
 ## 4. Desktop client
 
@@ -95,3 +98,9 @@ cargo run --example gmail_probe
 ```
 
 The browser opens Google's sign-in page; once accepted, the probe keeps the sign-in, refreshes it, calls the Gmail API and opens the newest unread message in Gmail on the web. It prints neither a token nor any message content, and ends with `All checks passed.` The next runs start from the kept sign-ins, one generic credential `Notch/Gmail/<address>` per account in the Windows Credential Manager, and check every account. `cargo run --example gmail_probe add` signs in one more account first.
+
+```powershell
+cargo run --example google_calendar_probe
+```
+
+The same for Google Calendar: the probe reads the account's address from the sign-in, lists the events of the next 7 days of the primary calendar (their type, status, time zone and link shape, no title or location) and opens the first timed event in Google Calendar on the web, in its own account. Its kept sign-ins are the generic credentials `Notch/GoogleCalendar/<address>`. `cargo run --example google_calendar_probe add` signs in one more account first.
