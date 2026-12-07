@@ -22,13 +22,13 @@ T8 met the budgets with little margin (9.55 MB of private memory for < 10 MB, 1.
 | File | Role |
 | --- | --- |
 | `src/microsoft365/mod.rs` | Shared Microsoft 365 access (D1); checked `open_link`. Self-contained (no `crate::components` import) so that the probe compiles it. |
-| `src/microsoft365/time.rs` | UTC `FILETIME` ticks, ISO 8601 dates for Graph, local time conversion. |
+| `src/microsoft365/time.rs` | UTC `FILETIME` ticks, ISO 8601 dates for Graph. The local time conversion moved to spec CAL (`calendar.rs`). |
 | `src/microsoft365/auth.rs` | Moved from `outlook365/auth.rs`; `Auth::new(scope)`. |
 | `src/microsoft365/graph.rs` | WinHTTP client moved from `outlook365/graph.rs`: `Client::get(path, token)`, `Client::post(path, token, body)`, `GraphError`, JSON helpers, `parse_utc`. |
 | `src/microsoft365/worker.rs` | Moved from `outlook365/worker.rs`, generic: `Worker::start(post, owner, sign_in, Job { scope, period, fetch })`, where `fetch: fn(&Client, &str) -> Result<T, GraphError>` and `post` hands each `Update<T>` (`Data { data, signed_in }` or `Problem`) to the component's `Poster`. |
 | `src/components/outlook365/inbox.rs` | Mail `$batch` request and parsing (rest of the former `graph.rs`). |
 | `src/components/outlook365/mod.rs` | Uses the shared worker; no behavior change. |
-| `src/components/outlook365_calendar/mod.rs` | `Outlook365Calendar` component: state, indicator, list, clicks, timer. |
+| `src/components/outlook365_calendar/mod.rs` | `Outlook365Calendar` component: worker job, labels; the display is spec CAL (`src/components/calendar.rs`). |
 | `src/components/outlook365_calendar/events.rs` | Calendar request and parsing, event filtering. |
 | `src/components/mod.rs` | Indicators on the left of the row; spacing between bodies. |
 | `src/components/list.rs` | Drawing shared by both list components, moved from `outlook365/mod.rs`: text formats, brushes, two-line rows, indicator, hover highlight. |
@@ -50,11 +50,10 @@ T8 met the budgets with little margin (9.55 MB of private memory for < 10 MB, 1.
 
 - Descriptor: id `outlook365_calendar`, name "Outlook 365 calendar", disabled by default, no option.
 - Worker job: scope `https://graph.microsoft.com/Calendars.Read`, period 5 minutes, `CheckNow` on creation, resume and network return (as OTK).
-- State computed from the current time (`GetSystemTimeAsFileTime`) whenever the component draws or its timer fires: events already ended are hidden, an event is "in progress" between its start and end, the indicator follows the spec rules (about to start before in progress).
-- Text layouts (`IDWriteTextLayout`) are rebuilt when the data, the scale or the displayed state of a row (`now–` prefix) changes, not per frame.
+- Display: a `calendar::Calendar` (spec CAL, `specs/CAL_calendar/design.md`), which holds the state computed from the current time, the indicator, the rows, the text layouts and the timer (D3). The component turns each `events::Event` into a `calendar::Event` and maps the worker's problems.
 - Calendar glyph U+E787 from the same icon font as the mail glyph.
-- Rows: same two-line layout as the mail list (title and time, then location), same hover highlight and fade-in; a click opens `webLink` through the same checked `open_link` (`https://` on `outlook.office.com` / `outlook.office365.com`), moved to `src/microsoft365/mod.rs`.
-- Timer (D3): component timer id, `SetCoalescableTimer` with a 1-second tolerance, re-armed after each fire, each update and each resume; killed on drop.
+- A click on a row opens `webLink` through the same checked `open_link` (`https://` on `outlook.office.com` / `outlook.office365.com`), moved to `src/microsoft365/mod.rs`.
+- Timer (D3): component timer id, `SetCoalescableTimer` with a 1-second tolerance, re-armed after each fire, each update and each resume; killed on drop. Owned by `Calendar` since spec CAL.
 
 ## Settings
 

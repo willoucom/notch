@@ -3,7 +3,7 @@
 
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
-use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime};
 
 pub const SECOND: u64 = 10_000_000;
 pub const MINUTE: u64 = 60 * SECOND;
@@ -26,15 +26,6 @@ pub fn system(ticks: u64) -> SYSTEMTIME {
     let mut time = SYSTEMTIME::default();
     let _ = unsafe { FileTimeToSystemTime(&file, &mut time) };
     time
-}
-
-/// Local time of a UTC time (the UTC time itself if the conversion fails).
-pub fn local(utc: &SYSTEMTIME) -> SYSTEMTIME {
-    let mut local = SYSTEMTIME::default();
-    match unsafe { SystemTimeToTzSpecificLocalTime(None, utc, &mut local) } {
-        Ok(()) => local,
-        Err(_) => *utc,
-    }
 }
 
 /// `2026-12-04T10:15:00Z`.

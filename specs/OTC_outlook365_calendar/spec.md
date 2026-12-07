@@ -1,6 +1,6 @@
 # OTC — Outlook 365 calendar component
 
-Depends on: CMP (components and settings panel), OTK (Outlook 365 sign-in)
+Depends on: CMP (components and settings panel), OTK (Outlook 365 sign-in), CAL (calendar display)
 
 ## Goal
 
@@ -26,33 +26,15 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 - While the component is enabled, the calendar is checked **every 5 minutes**.
 - An immediate check also happens when the component is enabled, when the computer resumes from sleep and when the network comes back.
 - Events added, moved or cancelled elsewhere appear at the next check.
-- "Starts in" and "in progress" states follow the clock between two checks: they do not wait for a check.
 
-### Which events
+### Display
 
-- Events of the next 7 days, including events in progress.
-- Excluded: all-day events, cancelled events and events the user declined. Tentative events are included.
-- Sorted by start time; events starting at the same time keep the calendar's order.
+The events shown, the collapsed indicator, the list and the error states are the calendar display of spec CAL, with:
 
-### Collapsed island
-
-- When an event starts within 15 minutes: a calendar icon followed by the time left, `10 min` (rounded up to the minute; `1 min` in the last minute), on the **left** of the collapsed island; the clock stays centered and the mail counter stays on the right.
-- Otherwise, when an event is in progress: the calendar icon followed by `now`, until the event ends.
-- An event about to start takes precedence over one in progress.
-- Otherwise: nothing is shown for the calendar.
-
-### Expanded island
-
-- The **3 next events** (in progress first), below the clock, in the same list area as the mail; when both components are enabled, the order of the settings panel applies.
-- Each row shows the event title (cut with an ellipsis when too long), its time and, on a second line, its location when it has one.
-- Time: `HH:MM–HH:MM` today, `dd/MM HH:MM` another day; an event in progress shows `now–HH:MM`.
-- Clicking a row opens that event in Outlook on the web in the default browser.
-- No event in the next 7 days: the list shows "No upcoming events".
-
-### Errors
-
-- As in OTK: "Sign in to see your calendar" when sign-in is needed or refused, the administrator approval message when the organization requires it (a click starts the sign-in again), and the last known list when the network or the service is unavailable.
-- In error states, nothing is shown for the calendar in the collapsed island.
+- icon: a calendar icon;
+- sign-in needed or refused: "Sign in to see your calendar";
+- administrator approval required by the user's organization: "Your organization requires an administrator to approve Notch";
+- an event opens in Outlook on the web.
 
 ### Disabled
 
@@ -85,3 +67,8 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 - **SKL**: the collapsed island shows indicators on its left as well as on its right.
 - **CMP**: AC9 also lists Outlook 365 calendar among the components disabled on first launch.
 - **OTK**: none for the user. Notch's registration with Microsoft gains the read-only calendar permission (`docs/maintainer/outlook365-registration.md`).
+- **CAL**: the display of the events, first described here, is shared with the other calendar components; its behavior is unchanged.
+
+## Changes
+
+- The display of the events is spec CAL (issue #9): the "Which events", "Collapsed island", "Expanded island" and "Errors" sections become its "Display" section. No behavior changes.
