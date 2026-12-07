@@ -8,6 +8,7 @@
 //! whole shape when no component has a body) and the body below it, where
 //! each component gets a slice of the height it asks for.
 
+pub mod calendar;
 pub mod clock;
 pub mod fonts;
 pub mod gmail;
@@ -163,6 +164,21 @@ pub enum Side {
     Right,
 }
 
+/// How urgent a calendar indicator is (spec CAL, AC11). Ordered from the most
+/// urgent: an event about to start (its UTC start, the earlier first), then
+/// one in progress.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Urgency {
+    Soon(u64),
+    Now,
+}
+
+/// Index of the most urgent indicator; at equal urgency, the first one
+/// (`REGISTRY` order, which is the settings panel order).
+fn most_urgent(urgencies: impl Iterator<Item = Option<Urgency>>) -> Option<usize> {
+    urgencies.enumerate().filter_map(|(index, urgency)| urgency.map(|urgency| (urgency, index))).min().map(|(_, index)| index)
+}
+
 pub trait Component {
     /// Draws into the island, after the shape, on every island frame.
     fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame);
@@ -175,6 +191,12 @@ pub trait Component {
     /// Side of the row where the indicator sits.
     fn row_side(&self) -> Side {
         Side::Right
+    }
+
+    /// Urgency of a calendar indicator: only the most urgent one is shown
+    /// (spec CAL, AC11). `None` for every other indicator.
+    fn urgency(&self) -> Option<Urgency> {
+        None
     }
 
     /// Height of the body in the expanded island, in DIPs (0: none).
@@ -486,8 +508,11 @@ impl Components {
         let mut right = frame.row.right - padding * s;
         let shown = self.notifications.is_shown();
         let mut top = frame.body.top;
-        for component in self.all_mut() {
-            let width = component.row_width() * s;
+        let most_urgent = most_urgent(self.all().map(|component| component.urgency()));
+        for (index, component) in self.all_mut().enumerate() {
+            // A less urgent calendar indicator gets no slot (spec CAL, AC11).
+            let hidden = component.urgency().is_some() && Some(index) != most_urgent;
+            let width = if hidden { 0.0 } else { component.row_width() * s };
             let slot = match component.row_side() {
                 Side::Left => D2D_RECT_F { left, right: left + width, ..frame.row },
                 Side::Right => D2D_RECT_F { left: right - width, right, ..frame.row },
@@ -539,5 +564,21 @@ impl Components {
         self.mail_step += 1;
         let response = simulated_mailbox::play(self.mail_step, &mut self.extra);
         (self.notifications.take(Sender::Simulation,response), self.mail_step >= simulated_mailbox::STEPS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn most_urgent_indicator() {
+        // CAL AC11: an event about to start before one in progress.
+        assert_eq!(most_urgent([Some(Urgency::Now), None, Some(Urgency::Soon(10))].into_iter()), Some(2));
+        // The earlier start first.
+        assert_eq!(most_urgent([Some(Urgency::Soon(20)), Some(Urgency::Soon(10))].into_iter()), Some(1));
+        // At equal urgency, the first in order.
+        assert_eq!(most_urgent([None, Some(Urgency::Now), Some(Urgency::Now)].into_iter()), Some(1));
+        assert_eq!(most_urgent([None, None].into_iter()), None);
     }
 }

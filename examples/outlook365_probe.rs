@@ -45,10 +45,10 @@ fn run() -> Result<(), String> {
     let events = events::fetch(&client, &calendar_token).map_err(graph)?;
     println!("   {} events kept in the next 7 days", events.len());
     for event in &events {
-        let start = time::local(&time::system(event.start));
+        let start = time::system(event.start);
         let minutes = (event.end - event.start) / time::MINUTE;
         println!(
-            "   - {:02}/{:02} {:02}:{:02}, {minutes} min, location: {}, link host: {}",
+            "   - {:02}/{:02} {:02}:{:02} UTC, {minutes} min, location: {}, link host: {}",
             start.wDay,
             start.wMonth,
             start.wHour,
