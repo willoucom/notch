@@ -3,10 +3,10 @@
 ## Modules
 
 - `.github/workflows/ci.yml` (new): one workflow, two jobs.
-- `.github/workflows/daily-release.yml` (new with the daily release): tags `main` once a day and starts `ci.yml` on the tag (AC10, AC11).
+- `.github/workflows/daily-release.yml` (new with the daily release): tags `main` once a day and starts `ci.yml` on the tag (AC10, AC11). Gains a `workflow_dispatch` trigger so it can be started by hand (AC16 to AC18).
 - `scripts/next-version.ps1` (new with the daily release): computes the next tag from the existing tags and a UTC date (AC12 to AC14). `scripts/next-version.Tests.ps1` holds its Pester tests.
 - `src/github_updates/release.rs`: no code change. `Version` already orders `X.Y.Z` as three `u32`s; `versions_compare_as_numbers` gains calendar versions (`2026.12.0 > 0.2.0`, `2026.12.0 > 2026.9.0`) to pin the UPD impact.
-- `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works.
+- `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works. It also says how to start the daily release by hand (`gh workflow run daily-release.yml`).
 - The clippy findings on the current code (collapsible `if`s, a complex type, a manual `div_ceil` and checked division) are fixed in the same pull request, without behavior change (AGENTS.md bug-fix rule).
 
 ## Triggers
@@ -50,6 +50,8 @@ Added for spec GML (design D6), so that the released `notch.exe` can sign in to 
 ## Workflow `daily-release.yml`
 
 - `on: schedule`, once a day, at a minute other than `:00`: GitHub may delay or drop scheduled runs at the start of an hour (GitHub Actions documentation, `schedule` event). A scheduled run uses the latest commit of `main`.
+- `on: workflow_dispatch` (AC16, AC17), so that a scheduled run that GitHub dropped can be replaced by hand. Several events under `on:` trigger the workflow when any one of them occurs (GitHub Actions documentation, "Using multiple events"), so the schedule keeps running (AC18); `ci.yml` already combines `push` and `workflow_dispatch` this way.
+- A run started by hand can be started on any branch, whose latest commit is not the latest commit of `main`. The step fails, before tagging anything, unless `GITHUB_REF` is `refs/heads/main`: a run on another branch tags nothing and shows as failed, so the mistake is visible rather than looking like a release with nothing to do. A scheduled run always has that ref.
 - One job on `ubuntu-latest` (PowerShell 7 is on the image, per the Ubuntu readmes of `actions/runner-images`), `permissions: contents: write` (push the tag) and `actions: write` (dispatch `ci.yml`; without it the dispatch fails with HTTP 403, checked in issue #35).
 - Steps:
   1. `actions/checkout` with `fetch-depth: 0`, so every tag is present.
