@@ -85,6 +85,7 @@ mod tests {
 
     #[test]
     fn filters_and_sorts_events() {
+        // OTC AC3, AC5; CAL AC3: all-day, cancelled and declined events left out, sorted by start.
         let json = r#"{"value":[
             {"subject":"Later","start":{"dateTime":"2026-12-04T15:00:00.0000000","timeZone":"UTC"},
              "end":{"dateTime":"2026-12-04T16:00:00.0000000","timeZone":"UTC"},

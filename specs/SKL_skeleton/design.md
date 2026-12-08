@@ -15,7 +15,7 @@
 
 - Styles: `WS_POPUP` + `WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` (AC5, AC7).
 - `WM_MOUSEACTIVATE` returns `MA_NOACTIVATE` (AC5).
-- The window has a fixed size: the largest expanded shape. Only the content is redrawn; the window is never resized when the shape switches.
+- The window has the size of the largest shape it can show at the moment: the expanded "Home" shape, or the tab or notification shown (see "Tabs", "Surface"). A plain switch between collapsed and expanded "Home" only redraws the content; the window is resized only when a tab or a notification opens or ends.
 - Per-pixel alpha layered window: Windows ignores zero-alpha pixels when hit-testing, which gives click-through outside the shape with no code (AC6).
 - `WM_MOUSELEAVE` comes from the `Win32_UI_Controls` feature. Without the import, the name would be a catch-all binding in the `match` and swallow every following message.
 
@@ -40,7 +40,7 @@ Together with the settings panel checkbox (spec CMP) and the installer task (spe
 - `src/autostart.rs`:
   - `is_enabled() -> bool`: true when the `Run` value exists and Windows does not mark it as disabled (see below).
   - `set_enabled(bool) -> windows::core::Result<()>`: writes or deletes the values.
-  - `VALUE_NAME = "Notch"`, shared with the installer script (spec INS), which writes the same value.
+  - `VALUE_NAME = "Notch"`, shared with the installer script (spec INS), which writes the same value; `NotchDev` in a debug build, like `storage::ROOT`, so that a debug build leaves the installed Notch's value alone (spec "Debug builds kept apart").
 - The state is not stored in `settings.ini`: Windows' own registry values are the only source of truth, so the panel, the installer and Windows Settings can never disagree.
 - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, value `Notch` (`REG_SZ`): the quoted full path of the running executable, from `GetModuleFileNameW(None)`. Windows starts every program listed there at the user's sign-in. Per-user key: no elevation (CMP AC16).
 - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`, value `Notch` (`REG_BINARY`): written by Windows Settings > Apps > Startup and Task Manager when the user turns a startup app off or on. An odd first byte (`03`, `07`) means disabled, an even one (`02`, `06`) means enabled; an absent value means enabled.
@@ -68,7 +68,7 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 
 - Everything below is behind `#[cfg(debug_assertions)]`, except reading the argument: `main.rs` passes `--simulate-mail` to `island::run`, and release builds ignore it (AC33).
 - `src/components/simulated_mailbox.rs`: `SimulatedMailbox`, a `Component` holding a `Mailbox` (spec MBX) with the labels of "Simulated A" or "Simulated B" and notifications on. A click prints the clicked message's link (`simulated:A/2`) or `sign in` to the console and opens nothing (AC32).
-- Not registered: `Components` gets `extra: Vec<Box<dyn Component>>`, filled with the two simulated mailboxes at launch with `--simulate-mail`. `draw`, `body_height`, `each` (events, clicks, hover) go through the registered components then `extra`, so the simulated indicators and lists come after the real ones. The settings store only knows `REGISTRY`: nothing is saved (AC34).
+- Not registered: `Components` gets `extra: Vec<SimulatedMailbox>`, filled with the two simulated mailboxes at launch with `--simulate-mail`. `draw`, `body_height`, `each` (events, clicks, hover) go through the registered components then `extra`, so the simulated indicators and lists come after the real ones. The settings store only knows `REGISTRY`: nothing is saved (AC34).
 - Scenario: `SetTimer(SIMULATE_MAIL_TIMER_ID = 6, 10 000 ms)` on the island window, below the component timer ids (100 and up). Each tick plays the next step on the two mailboxes through `Mailbox::update` and `Mailbox::problem`, prints `Simulation step N: …`, and returns their merged `Response` to `App::apply`, as a component update would; their notifications go to the waiting line with no sending component (spec NTF). A click on a notification prints its link, as a click on a row does. The timer is killed after step 5 (AC31).
 - Messages: fixed senders and subjects; received time: the UTC time of the step, so that a new message is newer than the ones already seen.
 
@@ -202,6 +202,6 @@ Added for the GitLab board (spec GLB, issue #42): a component can show content t
 
 - At rest: no timer, no rendering, thread blocked in `GetMessageW`.
 - Shape switch: one software render per hover in or out; one per tab switch (section "Tabs").
-- Single dependency: `windows` (only the enabled features are linked).
+- Single dependency: `windows` (only the enabled features are linked). Spec OTK later declared `windows-future` and `windows-numerics`, already compiled as dependencies of `windows`; the tab headers use `windows-numerics` too.
 - Simulated notifications: nothing in release builds. In debug builds, one timer only during the 10-second delay, then the notification's own display timer (spec NTF); the card is released when the notification ends, so nothing is left at rest (AC18). The P2 budgets are measured on the release build as usual (`specs/principles.md`). No new dependency.
 - Simulated mailboxes: nothing in release builds. In debug builds without `--simulate-mail`, an empty `extra` list. With it, two mailboxes and a 10-second timer that stops after the last step.

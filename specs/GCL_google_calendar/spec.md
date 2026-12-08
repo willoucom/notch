@@ -26,7 +26,7 @@ Show the next events of the user's Google calendars, of one or several Google ac
 - Adding an account that is already signed in does not list it twice: its new sign-in replaces the previous one.
 - Removing the last account leaves the component enabled, with no account: the expanded island shows the sign-in text, and clicking it opens Google's sign-in page.
 - Notch stores no password. Event data (title, times, location, link) is kept in memory only.
-- A Google Workspace organization may block applications it has not approved, as for Gmail.
+- A Google Workspace organization may block applications it has not approved, as for Gmail: with no account signed in, the island then shows the approval text; with accounts already signed in, a blocked sign-in changes nothing for them and adds no row.
 
 ### Checking the calendar
 
@@ -54,7 +54,7 @@ The events shown, the collapsed indicator, the list, the several accounts and th
 - **AC1** — Given the component is enabled for the first time, then Google's sign-in and consent page opens once in the default browser; given it was accepted, when the application restarts, then no page opens.
 - **AC2** — Given a computer where Notch has never run, when the user checks "Google Calendar" and accepts on Google's page, then the next events appear, with no other step (no Google console action, no file edited).
 - **AC3** — Given a personal Google account and a Google Workspace account, then each one works.
-- **AC4** — Given a Google Workspace organization that blocks Notch, when the user signs in, then the expanded island shows the approval message; given an administrator approved Notch, when the user clicks it, then the events appear.
+- **AC4** — Given no account signed in and a Google Workspace organization that blocks Notch, when the user signs in, then the expanded island shows the approval message; given an administrator approved Notch, when the user clicks it, then the events appear.
 - **AC5** — Given only "Google Calendar" is enabled, then it works without Gmail and without the Outlook 365 components, and the reverse holds.
 - **AC6** — Given Gmail and Google Calendar are both signed in to the same account, when the account is removed from Google Calendar, or Google Calendar is disabled, then Gmail still shows that account's mail without a new sign-in; and the reverse holds.
 - **AC7** — Given 5 events in the next 7 days in the primary calendar, when the island expands, then it shows the 3 next ones as spec CAL defines it (CAL AC1).

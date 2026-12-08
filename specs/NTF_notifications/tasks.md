@@ -24,14 +24,14 @@ Debug build started with `--simulate-mail`, checked by hand on Windows by the us
 | AC | Check | Result |
 | --- | --- | --- |
 | AC1, AC2, AC10 | Notification with the mouse away: the island expands for 5 s with the clock and the card, then collapses, without taking focus. | OK |
-| AC3 | Mouse over the card: the island stays expanded, then collapses when the mouse leaves. | OK |
+| AC3 | Mouse over the card: the island stays expanded, then collapses when the mouse leaves; left before the 5 s are up, it collapses when they are. | OK |
 | AC4 | Mouse kept over the island when the notification arrives: nothing shows; when the mouse leaves, the island stays expanded and shows the card for 5 s. | OK |
 | AC5 | Simulated mailboxes A and B get new mail at the same step: A's card shows for 5 s, then B's for 5 s, in order of arrival. | OK |
 | AC6 | Click on a simulated mailbox card: the console prints `Simulated click: …`; click on the "Simulate new mail" card, which defines no click: nothing happens. | OK |
 | AC8 | Island minimized to a line: it appears for the card, then goes back to the line. | OK |
 | AC9 | Full-screen application: the card shows over it, then the island goes back to the line. | OK |
 
-AC7 is covered by the unit tests (T1).
+AC7: the unit tests `drop_sender_removes_waiting_ones` and `drop_sender_removes_the_shown_one` cover the waiting line; that disabling a component calls `drop_sender` (`Components::set_enabled`) and that the island then ends the card shown (`App::set_enabled`) is read in the code, not tested.
 
 ### Budgets (T8)
 

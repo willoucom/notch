@@ -490,6 +490,13 @@ impl App {
         // The surface shrinks when the card or a component tab went away; the
         // next expansion shows "Home" (SKL AC38, AC42).
         if !expanded {
+            // A collapse by double-click ends the notification's display time too (SKL AC20).
+            if self.peek_timer {
+                self.peek_timer = false;
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), PEEK_TIMER_ID);
+                }
+            }
             let ended = self.components.end_notification();
             let closed = self.components.close_tab();
             if ended || closed {
@@ -943,11 +950,11 @@ mod tests {
 
     #[test]
     fn a_tab_is_no_wider_than_the_monitor() {
-        // SKL AC41: the GitLab tab (948 DIPs) on a monitor whose work area leaves 800 DIPs.
-        let (width, _) = tab_canvas((948.0, 300.0), (800.0, 1_000.0));
+        // SKL AC41: the GitLab tab (964 DIPs) on a monitor whose work area leaves 800 DIPs.
+        let (width, _) = tab_canvas((964.0, 300.0), (800.0, 1_000.0));
         assert_eq!(width, 800.0);
         // On a wide monitor, the tab's own width; never narrower than the expanded island.
-        assert_eq!(tab_canvas((948.0, 300.0), (2_528.0, 1_000.0)).0, 948.0);
+        assert_eq!(tab_canvas((964.0, 300.0), (2_528.0, 1_000.0)).0, 964.0);
         assert_eq!(tab_canvas((100.0, 300.0), (2_528.0, 1_000.0)).0, EXPANDED.width);
     }
 }

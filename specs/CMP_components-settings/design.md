@@ -46,7 +46,7 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 
 ## Drawing
 
-- `Renderer::present` takes a closure drawing the content after the shape, inside the same `BeginDraw` / `EndDraw`. The closure receives the render target as `ID2D1RenderTarget` (the DC render target's base interface).
+- `Renderer::draw` takes a closure drawing the content after the shape, inside the same `BeginDraw` / `EndDraw`; `Renderer::present` then only calls `UpdateLayeredWindow`. The closure receives the render target as `ID2D1RenderTarget` (the DC render target's base interface).
 - Content is clipped to the shape with `PushAxisAlignedClip(pill)`.
 - Text antialiasing is set to grayscale on the render target: ClearType needs an opaque background and does not work on a per-pixel alpha surface.
 
@@ -72,8 +72,8 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 
 - Standard Win32 window ("Notch settings", `WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU`, not resizable) with one `BS_AUTOCHECKBOX` button per descriptor, labeled with `name` and checked from the manager state.
 - `BN_CLICKED` → manager enable / disable + settings file write (AC6, AC7, AC8).
-- Font: the system message font (`SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS)`), recreated on `WM_DPICHANGED`, where the window takes the suggested rectangle.
-- Single instance: the island keeps the panel's `HWND` (or none). A new request on an existing panel calls `SetForegroundWindow` on it (AC5).
+- Font: the system message font (`SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS)`), recreated on `WM_DPICHANGED`, where the window moves to the suggested rectangle's top-left corner and `layout` gives it its size for the new font.
+- Single instance: `settings::window` keeps the panel's `HWND` (or none) in a thread-local. A new request on an existing panel calls `SetForegroundWindow` on it (AC5).
 - `WM_CLOSE` → `DestroyWindow`; the font and the panel state are released in `WM_NCDESTROY`. The window class stays registered (a process-wide atom, no per-instance cost) (AC11).
 - The panel lives on the UI thread; it shares the island's message loop.
 - "Start at sign-in" (AC12 to AC16): a `BS_AUTOCHECKBOX` below the component list, separated from it by one empty row. Its state is read with `autostart::is_enabled()` (spec SKL) each time the panel opens, so a change made by the installer or by Windows Settings shows up (AC14, AC15). `BN_CLICKED` calls `autostart::set_enabled`; if the write fails, the box is set back to the real state. Two registry reads on opening, one or two writes per click; nothing while the panel is closed.
@@ -88,7 +88,7 @@ Added for spec GML, whose component signs in to several accounts.
 - Panel, under the component's checkbox and options, while the component is checked: one row per account, a static text (`STATIC`, `SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS`, local constants: the `windows` crate puts them in `Win32_System_SystemServices`, a feature Notch does not otherwise need) with the address and a `BS_PUSHBUTTON` "Remove" on the right; then a `BS_PUSHBUTTON` "Add account". Rows are indented like options. Every "Add account" button has the id `ADD_ID`, every "Remove" button `REMOVE_ID`, below the component ids; the panel finds the component and the address from the button's window handle, so the number of accounts has no limit.
 - `settings::window::open` also receives the accounts of every component, read when the panel opens.
 - `set_accounts` destroys the account rows of each checked component whose list changed and creates them again, then calls `layout`, which resizes the window to its new number of rows (AC18). Unchecking the component removes its rows the same way; checking it adds the "Add account" button, and its accounts follow once the component has read them.
-- "Add account" → `island::add_account(index)`; "Remove" → `island::remove_account(index, address)`, which applies the component's `Response` at once (AC19).
+- "Add account" → `island::add_account(index)`; "Remove" → `island::remove_account(index, address)`, which applies the component's `Response`. A component whose accounts live on a worker thread (Gmail, Google Calendar, GitLab) drops the account's data from the island as soon as its worker posts the new account list, before any network check (AC19).
 - `layout` lays out lines of one or two controls: a checkbox (indented for an option), an account (address and "Remove"), an "Add account" button.
 
 ## Application manifest

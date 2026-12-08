@@ -9,9 +9,9 @@
 
 ## Text rendering
 
-- DirectWrite factory created with `DWRITE_FACTORY_TYPE_ISOLATED`, owned by the component: its caches are freed when the clock is disabled. The shared factory would keep process-wide caches alive after the clock is gone.
+- DirectWrite factory created with `DWRITE_FACTORY_TYPE_ISOLATED`: its caches are freed once no component uses it. The shared factory would keep process-wide caches alive after the clock is gone. Since spec OTC (design D5), the isolated factory is shared by every component that draws text (`components::fonts::factory`) and released with the last one.
 - `IDWriteTextFormat`: "Segoe UI Variable Text" (DirectWrite falls back to the system UI font when missing), semibold, 14 DIP × scale. The render target works in physical pixels (96 dpi), so the size is scaled by hand. Recreated on `ScaleChanged` (AC6).
-- Centered horizontally and vertically: `DWRITE_TEXT_ALIGNMENT_CENTER` and `DWRITE_PARAGRAPH_ALIGNMENT_CENTER`, layout rectangle = `frame.pill` with its off-screen top part removed (from 0 to `pill.bottom`). The text is centered in both shapes (AC5).
+- Centered horizontally and vertically: `DWRITE_TEXT_ALIGNMENT_CENTER` and `DWRITE_PARAGRAPH_ALIGNMENT_CENTER`, layout rectangle = `frame.row`, the island's top row: the whole collapsed island, and its top 32 DIP when expanded (spec SKL). The text is centered in both shapes (AC5).
 - White `ID2D1SolidColorBrush`, created on the first `draw` from the render target and kept (the DC render target is never recreated).
 - Text: `GetLocalTime`, formatted as `HH:MM` into a fixed `[u16; 5]` buffer, with no allocation per frame (AC1).
 
@@ -25,6 +25,6 @@
 
 ## Budget impact
 
-- Enabled: one wake-up per minute (plus system time events), one text render of a small surface, the isolated DirectWrite factory and one font face (expected below 2 MB of private memory). At-rest CPU stays at 0.0 % in a 10 s average (AC7).
+- Enabled: one wake-up per minute (plus system time events), one text render of a small surface, the isolated DirectWrite factory (shared with the other text components) and one font face (expected below 2 MB of private memory). At-rest CPU stays at 0.0 % in a 10 s average (AC7).
 - Disabled: nothing; `dwrite.dll` stays mapped once it has been loaded (shared image, not private memory). CMP AC10 is measured from a cold start with the clock disabled, where the DLL is never loaded (AC8).
 - Extra `windows` features: `Win32_Graphics_DirectWrite`, `Win32_System_SystemInformation` (`GetLocalTime`).

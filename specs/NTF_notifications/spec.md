@@ -20,7 +20,7 @@ One notification for the whole island: every component that has something to not
 - When a notification arrives, the island expands at once and shows the clock and the notification card, and no component list, for 5 seconds; then it collapses.
 - The card shows the title on its first line, the note on the right of the title, and the text on the second line; a title or a text too long for the card is cut with an ellipsis.
 - The card looks the same whatever the component that sent it.
-- While the mouse is over the island, the notification stays shown; when the mouse leaves, the island collapses.
+- While the mouse is over the island, the notification stays shown. When the mouse leaves, the island collapses; when it leaves before the notification's 5 seconds are up, the notification stays shown until they are, so that it can still be read.
 - The notification never takes focus.
 - Clicking the card does what the component's spec defines; when it defines nothing, the click does nothing.
 
@@ -42,7 +42,7 @@ One notification for the whole island: every component that has something to not
 
 - **AC1** — Given the island collapsed and the mouse away from it, when a component sends a notification, then the island expands at once with the clock and the card (title, note on the right of the title, text below) and no component list, for 5 seconds, then collapses, without taking focus.
 - **AC2** — Given a notification whose title and text are longer than the card, then both are cut with an ellipsis on one line each.
-- **AC3** — Given a notification is shown, when the mouse enters the island and stays, then it stays expanded; when the mouse leaves, then it collapses.
+- **AC3** — Given a notification is shown, when the mouse enters the island and stays, then it stays expanded; when the mouse leaves after the notification's 5 seconds, then it collapses at once; when it leaves before, then the island stays expanded until the 5 seconds are up, then collapses.
 - **AC4** — Given the mouse is over the island, when a notification arrives, then it is not shown while the mouse stays; when the mouse leaves, then the island stays expanded and shows it for 5 seconds.
 - **AC5** — Given a notification is shown, when two more arrive, then each one shows after the previous one, in order of arrival, for 5 seconds each.
 - **AC6** — Given a notification that defines a click, when its card is clicked, then that action happens; given a notification that defines none, when its card is clicked, then nothing happens.

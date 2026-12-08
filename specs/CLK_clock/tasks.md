@@ -17,7 +17,7 @@ Release build, `scripts/measure.ps1 -NoAnimation`, clock enabled:
 | Working set at rest | 20.63 MB | < 20 MB | **OVER** (AC7) |
 
 - The clock costs about 0.7 MB private and 2 MB working set (mostly DirectWrite and font pages, shared with other processes); its private working set is about 0.2 MB.
-- `HH:MM` formatting covered by a unit test (`cargo test`).
+- AC1: `HH:MM` formatting covered by the unit test `components::clock::tests::formats_24_hour_with_leading_zeros`.
 - AC8: clock disabled → see CMP verification results.
 - P2 replaced the working set budget (20 MB, which counts shared DLL and font pages) with a private working set budget (< 8 MB). New measurement, clock enabled:
 

@@ -14,6 +14,7 @@ use windows::core::Result;
 
 use super::mailbox::{self, Click, Labels, Mail, Mailbox};
 use super::{Component, Descriptor, Extras, Frame, Host, OptionDescriptor, Point, Response, SystemEvent};
+use crate::google::store;
 use crate::google::worker::{Command, Problem, Update, Worker};
 use crate::google::{GMAIL, message_link, open_link};
 use inbox::Inbox;
@@ -123,8 +124,11 @@ impl Component for Gmail {
     fn on_message(&mut self, payload: Box<dyn Any + Send>) -> Response {
         match payload.downcast::<Update<Inbox>>().map(|update| *update) {
             Ok(Update::Accounts(accounts)) => {
+                // A removed account leaves the island at once (CMP AC19); with
+                // none left, the round that follows needs no network.
+                let response = if accounts.is_empty() { Response::NONE } else { self.mailbox.retain(&accounts) };
                 self.accounts = accounts;
-                Response { accounts: true, ..Response::NONE }
+                Response { accounts: true, ..response }
             }
             Ok(Update::Round { accounts, signed_in }) => {
                 let round = accounts.into_iter().map(|(address, result)| (address.clone(), check(&address, result))).collect();
@@ -143,6 +147,9 @@ impl Component for Gmail {
 
     /// Disabling deletes every kept sign-in; quitting keeps them (spec "Disabled").
     fn on_disable(&mut self) {
+        // Deleted here, not after the worker's check in progress, so that
+        // enabling it again at once finds none (GML AC16).
+        store::delete_all(GMAIL.prefix);
         self.worker.send(Command::Forget);
     }
 

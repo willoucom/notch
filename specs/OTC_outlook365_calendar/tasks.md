@@ -27,6 +27,23 @@
 
 Release build, by the author: enabling from the settings panel, event list below the mail list, row opening in Outlook on the web, `N min` then `now` indicator on the left of the collapsed island, filtering of all-day, cancelled and declined events work as specified.
 
+Per criterion (the display moved to spec CAL afterwards, with its unit tests):
+
+| AC | Covered by |
+| --- | --- |
+| AC1 | Probe (T2): consent dialog once, then silent; manual check (T7) |
+| AC2 | Manual check of the shared worker (below, "Lightening") |
+| AC3, AC4 | Manual check (T7); unit tests `components::calendar::tests::lists_three_next_events` and `row_times` |
+| AC5 | Manual check (T7); unit test `components::outlook365_calendar::events::tests::filters_and_sorts_events` |
+| AC6, AC7 | Manual check (T7); unit test `components::calendar::tests::indicator_rules` |
+| AC8 | Unit test `components::calendar::tests::indicator_rules` (no event, no indicator) |
+| AC9 | Manual check (T7); `microsoft365::tests::only_outlook_web_links_open` |
+| AC10 | Read in the code: the job's period is 5 minutes (`outlook365_calendar/mod.rs`) |
+| AC11 | Unit test `components::calendar::tests::no_upcoming_events` |
+| AC12 | Unit test `components::calendar::tests::network_cut_keeps_the_list_and_hides_the_indicator`; the check when the network comes back is read in the code (`microsoft365/worker.rs`) |
+| AC13 | Manual check (T7): event list below the mail list |
+| AC14, AC15 | Measured below |
+
 ### Budgets (T8)
 
 Release build, clock, Outlook 365 and Outlook 365 calendar enabled, `scripts/measure.ps1 -IdleSeconds 120`:

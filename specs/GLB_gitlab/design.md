@@ -11,7 +11,7 @@
 - **D12 — Too old an instance is told by GitLab's own answer**. The GraphQL reference gives no "Introduced in" version for any field Notch uses (T1): no oldest version can be computed from it. When GitLab refuses Notch's query because a field does not exist, the instance is too old (spec AC4); the message names `MIN_VERSION`, the oldest GitLab version on which Notch was checked (19.7 on GitLab.com in T1; lowered when an older self-managed instance is checked and works). An older instance that has every field is not refused.
 - **D4 — The board's rules are pure functions** of the merge request facts (D5) and the account's username: `columns.rs`, without window, network or measurement, with the unit tests of spec AC7 to AC13, AC15, AC20 and AC21.
 - **D5 — Facts kept per merge request**: id, project path and name, iid, title, web URL, author (username, name), created and updated times, draft, approved, approvers, reviewers; from its last 100 notes: the user's last comment, the last commit push (system note "added N commit"), the user's last action (the later of the two), the feedback since that action (count, authors, latest time). On a merge request with more than 100 notes, older ones are not seen. The notes themselves are not kept.
-- **D6 — Own module `gitlab`**, self-contained like `google` (no `crate::` import), so that `examples/gitlab_probe.rs` compiles it. Its HTTP client is its own: hosts are any instance's. The loopback sign-in, PKCE and base64url helpers of `google/auth.rs` move to `src/oauth.rs`, shared by both modules, with their tests; Gmail and Google Calendar behave as before.
+- **D6 — Own module `gitlab`**, self-contained like `google` (no `crate::` import besides the shared `oauth`, `credentials` and `storage`). `examples/gitlab_probe.rs` includes its HTTP client (`src/gitlab/http.rs`) with those shared modules, and makes its own requests for the checks of T1. Its HTTP client is its own: hosts are any instance's. The loopback sign-in, PKCE and base64url helpers of `google/auth.rs` move to `src/oauth.rs`, shared by both modules, with their tests; Gmail and Google Calendar behave as before.
 - **D7 — GitLab.com application ID, encrypted with SOPS** as Google's (GML design D6): `secrets/gitlab.enc.env` holds `NOTCH_GITLAB_CLIENT_ID`, decrypted by `build.rs` into `cargo:rustc-env` and read with `option_env!`; without it, the build warns and only the GitLab.com sign-in fails. Continuous integration decrypts it with the same `SOPS_AGE_KEY` (spec "Impact on existing specs", REL).
 - **D8 — Fixed redirect port**: `http://127.0.0.1:7180/callback`, the redirect URI of the GitLab.com application and the one the panel shows for an administrator's application. GitLab compares redirect URIs exactly, and its own CLI registers a fixed port too (<https://docs.gitlab.com/cli/authentication/>: `http://localhost:7171/auth/redirect`). If T1 shows that GitLab accepts any loopback port, the port is chosen by Windows instead, as for Google, and the panel shows the URI without port. A port already in use: the panel says so.
 - **D9 — Tabs in the island** (SKL "Tabs"): the island owns the tab state (shown tab, reset to Home at every collapse) and draws the header row; a component with a tab gives its title, its size and draws its content. The surface grows to the tab's size only while the tab is shown and goes back to its normal size when the island collapses (P2).
@@ -113,9 +113,10 @@ HTTP 401 with an OAuth token → one refresh, then `NeedsSignIn`; with a persona
 - Descriptor: id `gitlab`, name "GitLab", disabled by default, option `notify` (checkbox, default on), text option `review_command`, project list, `accounts: true`.
 - Collapsed: icon and counter on the right, laid out as the mail counters (spec MBX); dimmed when an account has a problem.
 - Notification: title the column's name, note the project's name, text `!iid title` (and "and N more"); click → `gitlab::open_link(url)`. Not sent when `notify` is off.
-- Click on a merge request → `open_link`; on Copy → clipboard (`OpenClipboard` with the island's window as owner, `EmptyClipboard`, `SetClipboardData(CF_UNICODETEXT)` with a `GlobalAlloc` block, `CloseClipboard`), the button shows "Copied" for 1.5 s with the component's one-shot timer; on a "Sign in" row → `Command::SignIn(account)`, or "Add account" with no account; on a "token has expired" row → opens the settings panel on GitLab's "Add account" prompt, filled with the account's address and "Personal access token" chosen.
+- Click on a merge request → `open_link`; on Copy → clipboard (`OpenClipboard` with the island's window as owner, `EmptyClipboard`, `SetClipboardData(CF_UNICODETEXT)` with a `GlobalAlloc` block, `CloseClipboard`), the button shows "Copied" for 1.5 s with the component's timer, killed when it fires and when the component is dropped (CMP AC10); on a "Sign in" row → `Command::SignIn(account)`, or "Add account" with no account; on a "token has expired" row → opens the settings panel on GitLab's "Add account" prompt, filled with the account's address and "Personal access token" chosen.
 - Options: `on_option` for `notify`; the review command and the ignored projects are read when the component is created and when they change; unchecking a project drops its merge requests at once (spec AC23) and tells the worker (`Ignored`), checking it again asks the worker for a full round.
-- `on_disable`: `Command::Forget`.
+- `on_disable`: deletes every kept sign-in at once, then `Command::Forget` (as Gmail, spec GML design "Kept sign-ins"), so that enabling GitLab again during a round finds none (spec AC31).
+- A removed account's merge requests leave the board as soon as the worker lists the accounts again (CMP AC19).
 
 ## Tabs (`island.rs`, `components/mod.rs`, D9)
 
@@ -127,7 +128,7 @@ Specified for the island in `specs/SKL_skeleton/design.md`, section "Tabs". For 
 
 ## GitLab tab (`board.rs`)
 
-- Width: 3 columns of 300 DIP, 12 DIP apart, with the 20 DIP insets: 948 DIP, or less on a narrower monitor (columns shrink, texts are cut with an ellipsis).
+- Width: 3 columns of 300 DIP, 12 DIP apart, with the 20 DIP insets: 964 DIP, or less on a narrower monitor (columns shrink, texts are cut with an ellipsis).
 - Height: lane title 24 DIP, column header 40 DIP, project header 22 DIP, one row per merge request of 40 DIP (two lines). When the content is higher than the work area allows, each column shows fewer than 10 rows, the rest in "N more".
 - Sign-in and token rows of spec "Errors", one per account in error, above the lanes.
 - Text layouts are created when the tab is shown and released by `on_tab_closed`: at rest, the component keeps only the facts and the counter's layout.
@@ -139,7 +140,7 @@ Specified for the island in `specs/SKL_skeleton/design.md`, section "Tabs". For 
 - GitLab's "Add account" prompt, in the panel in place of the button:
   - an edit control filled with `https://gitlab.com` and a "Next" button (the panel's default button while the prompt is shown);
   - for `https://gitlab.com`, "Next" starts the browser sign-in;
-  - for another address, two radio buttons, "Application ID" and "Personal access token". "Application ID" shows a read-only multi-line text: "Ask your GitLab administrator to create an application: name Notch, redirect URI http://127.0.0.1:7180/callback, Confidential unchecked, scope read_api", then an edit control and a "Sign in" button (spec AC36). "Personal access token" shows a "Create a token" link button (opens `token_page(base)`), "Choose the read_api scope", a password edit control (`ES_PASSWORD`) and an "Add" button;
+  - for another address, two radio buttons, "Application ID" and "Personal access token". "Application ID" shows a read-only multi-line text: "Ask your GitLab administrator to create an application: name Notch, redirect URI http://127.0.0.1:7180/callback, Confidential unchecked, scope read_api", then an edit control and a "Sign in" button (spec AC36). "Personal access token" shows a "Create a token" link button (opens `token_page(base)`), "Paste a token with the read_api scope:", a password edit control (`ES_PASSWORD`) and an "Add" button;
   - a line below shows "Continue in your browser" or "Checking the token…" while the worker works, then the failure text, in the panel's text color; a success hides the prompt and lists the account (CMP AC18). Enter runs the shown step's button.
 - "Review command": a label and an edit control; the value is saved when the control loses the focus or the panel closes (`EN_KILLFOCUS`).
 - "Projects": a list view with checkboxes (`LVS_EX_CHECKBOXES`), 8 rows high, sorted by path; a change of a checkbox (`LVN_ITEMCHANGED`) ignores or shows the project at once.
@@ -149,7 +150,7 @@ Specified for the island in `specs/SKL_skeleton/design.md`, section "Tabs". For 
 
 - WinHTTP, `Windows.Data.Json`, `NetworkInformation`, Credential Manager and DPAPI, `BCryptGenRandom`, `BCryptHash`, `ShellExecuteW`, as Gmail.
 - Clipboard: `OpenClipboard`, `EmptyClipboard`, `SetClipboardData`, `CloseClipboard`, `GlobalAlloc`, `GlobalLock`, `GlobalUnlock`: new `windows` features `Win32_System_DataExchange`, `Win32_System_Memory`; `CF_UNICODETEXT` (13) is defined in the component rather than adding `Win32_System_Ole` for one constant.
-- List view (`WC_LISTVIEW`, `LVM_SETEXTENDEDLISTVIEWSTYLE`, `LVN_ITEMCHANGED`) and radio buttons: `Win32_UI_Controls`, already a feature; `InitCommonControlsEx(ICC_LISTVIEW_CLASSES)` when the panel opens.
+- List view (`WC_LISTVIEW`, `LVM_SETEXTENDEDLISTVIEWSTYLE`, `LVN_ITEMCHANGED`) and radio buttons: `Win32_UI_Controls`, already a feature. No `InitCommonControlsEx`: the manifest's Common Controls 6 dependency (spec CMP) registers the list view class.
 
 ## Registration (`docs/maintainer/gitlab-registration.md`)
 
@@ -159,6 +160,6 @@ Done once by the author on GitLab.com (<https://docs.gitlab.com/integration/oaut
 
 - At rest, enabled: one sleeping thread, one WinHTTP session, per account an access token and the facts of its open merge requests (about 1 KB each: 100 merge requests, about 100 KB), the counter's text layout, no timer.
 - Per round (every 60 s): per account, one light GraphQL request per group page (about 1 KB per merge request), plus one notes request per 20 changed merge requests (some tens of KB). Measured in the verification of spec AC29.
-- GitLab tab shown: a larger bitmap (948 × up to about 900 DIP: 3.4 MB at 100 %, 7.7 MB at 150 %) and its text layouts, released when the island collapses. AC29 measures at rest; the expanding and collapsing budget (`--measure-toggle`) is measured on the main tab, as before.
+- GitLab tab shown: a larger bitmap (964 × up to about 900 DIP: 3.5 MB at 100 %, 7.8 MB at 150 %) and its text layouts, released when the island collapses. AC29 measures at rest; the expanding and collapsing budget (`--measure-toggle`) is measured on the main tab, as before.
 - Disabled: nothing (spec AC30).
 - No new crate. New `windows` features: `Win32_System_DataExchange`, `Win32_System_Memory`. No new build tool: SOPS is already used (GML design D6).

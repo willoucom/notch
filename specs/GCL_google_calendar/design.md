@@ -28,7 +28,7 @@ Not settled by any official source; checked with `examples/google_calendar_probe
 | `src/google/http.rs` | `Host::Calendar`: `www.googleapis.com`. |
 | `src/google/worker.rs` | `Worker::start(post, sign_in, service, fetch)`; the period comes from the `Service` (60 s for Gmail, 5 minutes for Google Calendar). Nothing else changes. |
 | `src/components/gmail/mod.rs` | Starts its worker with `google::GMAIL`: "Gmail", `gmail.metadata`, `Notch/Gmail/`, 60 s, `gmail_address`. No behavior change. |
-| `src/components/google_calendar/mod.rs` | `GoogleCalendar` component: a `Calendar` (spec CAL) with its labels, fed by its worker; its accounts for the settings panel (CMP AC17 to AC19); `on_disable` forgets its sign-ins. |
+| `src/components/google_calendar/mod.rs` | `GoogleCalendar` component: a `Calendar` (spec CAL) with its labels, fed by its worker; its accounts for the settings panel (CMP AC17 to AC19), dropped from the island as soon as the worker no longer lists them (CMP AC19); `on_disable` deletes its kept sign-ins at once, as Gmail does (spec GML, design "Kept sign-ins"), then stops its worker. |
 | `src/components/google_calendar/events.rs` | The calendar request, its parsing and filter (D4). |
 | `src/components/mod.rs` | `REGISTRY` entry after `outlook365_calendar` (D6). |
 | `examples/gmail_probe.rs` | Follows the new signatures. |

@@ -97,6 +97,8 @@ Simulated notifications, AC18 checked in the code (T17): timers and the card are
 - Peek timer: armed only by `App::peek`, killed when it first fires, in `App::end_peek_timer`, whether the mouse is over the island or not.
 - Card: dropped by `Components::end_peek` (`self.simulation.take()`), called from `App::set_expanded(false)` on every collapse after a peek: end of the peek, mouse leaving the island after it, or a double click that minimizes.
 
+Since spec NTF, these names are gone; the same holds in the code of today: the display timer `PEEK_TIMER_ID` is killed in `App::end_notification` when it fires, and by `App::set_expanded(false)` on a collapse by double-click; the card is released by `Notifications::end`, called from `App::set_expanded(false)` through `Components::end_notification`.
+
 ### Full-screen probe (T18)
 
 `cargo run --example fullscreen_probe`, two monitors:
@@ -169,6 +171,10 @@ Debug build started with `--simulate-mail` by a script: screenshots of the top o
 | AC44 | Temporary test, not kept: `store::save`, `load_all` and `delete` with a made-up address on the real Credential Manager, `cmdkey /list` | Saved as `NotchDev/Gmail/<address>`, listed back, deleted; the `Notch/` credentials unchanged | OK |
 | AC44 | Gmail enabled in the debug build's panel, signed in, then disabled; `cmdkey /list` after each step | Sign-in asked; kept as `NotchDev/Gmail/<address>`; deleted when Gmail is disabled; `Notch/Gmail/<address>` and `Notch/GoogleCalendar/<address>` unchanged throughout | OK |
 | AC43, AC44 | Debug build quit, installed Notch quit and restarted | Its own settings shown; its Gmail account shown without a sign-in | OK |
+
+Since spec GLB, the kept sign-ins live in `src/credentials.rs`: the AC44 unit test is now `credentials::tests::debug_builds_keep_their_own_sign_ins`, which also checks `NotchDev/GitLab/`.
+
+Start at sign-in in a debug build: the `Run` value is now `NotchDev`, so that ticking or unticking "Start at sign-in" in a debug build leaves the installed Notch's `Notch` value alone (spec "Debug builds kept apart"), unit test `autostart::tests::debug_builds_keep_their_own_start_at_sign_in`.
 
 ### Tabs (T29)
 

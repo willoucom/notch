@@ -29,6 +29,27 @@ The design risk (WAM from an unpackaged Win32 process) is cleared.
 
 Release build, by the author: enabling from the settings panel, sign-in dialog, counter, list, row opening in Outlook on the web and new mail notification work as specified.
 
+Per criterion (the display moved to spec MBX afterwards, whose unit tests cover its logic, MBX AC15):
+
+| AC | Covered by |
+| --- | --- |
+| AC1, AC1b | Probe above (dialog once, then silent; no setup); manual check (T10) |
+| AC1c | Read in the code: `AADSTS65001` / `AADSTS90094` map to `AdminApproval` (`microsoft365/auth.rs`); no organization requiring approval available |
+| AC2 | Manual check (T10); unit test `components::outlook365::inbox::tests::parses_counter_and_messages` |
+| AC3 | Unit test `components::mailbox::tests::counter_caps_at_99` |
+| AC4 | Unit test `components::mailbox::tests::no_unread_mail` |
+| AC5 | Manual check (T10); unit tests `components::outlook365::inbox::tests::parses_counter_and_messages`, `keeps_five_messages` |
+| AC6 | Manual check (T10); `microsoft365::tests::only_outlook_web_links_open` |
+| AC7 | Read in the code: 60 s period (`outlook365/mod.rs`) |
+| AC8, AC9 | Manual check (T10); unit tests `components::mailbox::tests::new_mail_sends_one_notification`, `detects_new_messages` |
+| AC10 | Unit test `components::mailbox::tests::no_notification_at_start` |
+| AC11 | Unit tests `components::mailbox::tests::no_notification_when_turned_off`, `settings::store::tests::states_survive_a_restart` |
+| AC12 | Unit test `components::mailbox::tests::network_cut_keeps_last_state`; the check when the network comes back is read in the code (`microsoft365/worker.rs`) |
+| AC13 | Read in the code: `CheckNow` on resume and when the network comes back |
+| AC14, AC15 | Measured below |
+
+Throttling: the `Retry-After` of a throttled sub-response inside the `$batch` is now honored (design "Graph request"), unit test `components::outlook365::inbox::tests::maps_failed_responses`.
+
 ### Budgets (T11)
 
 Release build, Outlook 365 and clock enabled, `scripts/measure.ps1 -IdleSeconds 120` (the script now applies the periodic-check budget from 120 s):

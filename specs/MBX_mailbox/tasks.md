@@ -25,7 +25,7 @@ Debug build with the simulated mailboxes of spec SKL (`--simulate-mail`, SKL T27
 | AC6 | 2 | Island expanded with the new messages, then collapsed 5 seconds later; focus not observed on the screenshots, the window keeps `WS_EX_NOACTIVATE` (SKL AC5) | OK |
 | AC7 | 2 | B's card: "Sender 122", "and 1 more" | OK |
 | AC8 | 1 | No notification for the messages already there | OK |
-| AC9 | — | Unit test `no_notification_when_turned_off`: the list updates, no peek | Unit test only |
+| AC9 | — | Unit test `no_notification_when_turned_off`: the list updates, no peek; the option surviving a restart: `settings::store::tests::states_survive_a_restart` | Unit test only |
 | AC10 | 5 | B's icon dimmed without counter; "Sign in to see Simulated B"; a click reaches the sign-in (console) | OK |
 | AC11 | 4 | B keeps `99+` and its list | OK |
 | AC12 | 1 | Both counters on the right; both lists with the same rows; unit test `mailboxes_share_one_layout` | OK; the second counter touches the clock (issue #27) |
@@ -53,3 +53,5 @@ Several accounts (T8): `cargo clippy --all-targets -- -D warnings`: no finding; 
 | AC20 | OK: a row opens its message in its own account |
 | AC21 | OK: access withdrawn in one account; its sign-in row with its address, the other account's mail kept |
 | AC15 | Not checked by hand: no Microsoft 365 account on the test computer; Outlook 365 only follows the change of `Click::SignIn` |
+
+`components::mailbox::tests::account_signed_in_does_not_notify` now signs in again an account already listed, so that it fails without the reset of what that account has seen (MBX AC8). `one_account_needs_sign_in` checks the rows of AC21; the dimmed icon and the click that signs in that account only are read in the code.
