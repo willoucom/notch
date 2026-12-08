@@ -11,6 +11,8 @@
 // The probe does not use every item of the modules it borrows.
 #![allow(dead_code)]
 
+#[path = "../src/storage.rs"]
+mod storage;
 #[path = "../src/google/mod.rs"]
 mod google;
 

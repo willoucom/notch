@@ -1,9 +1,10 @@
 //! Kept sign-ins (spec GML, design D2 and D7): one per account, its refresh
 //! token encrypted with `CryptProtectData` for the current Windows user, in a
-//! generic credential `<prefix><address>` of the Windows Credential Manager,
-//! where the user can see and delete it. The kept sign-ins of a prefix are
-//! the list of accounts of one Google component (`Service::prefix`, e.g.
-//! `Notch/Gmail/`).
+//! generic credential `<ROOT>/<prefix><address>` of the Windows Credential
+//! Manager, where the user can see and delete it. The kept sign-ins of a
+//! prefix are the list of accounts of one Google component (`Service::prefix`,
+//! e.g. `Notch/Gmail/` in a release build, `NotchDev/Gmail/` in a debug build:
+//! spec SKL, "Debug builds kept apart").
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Credentials::{
@@ -14,11 +15,18 @@ use windows::Win32::Security::Cryptography::{
 };
 use windows::core::{HSTRING, PWSTR, Result};
 
+use crate::storage::ROOT;
+
+/// The target names of the kept sign-ins of `prefix` start with this (SKL AC44).
+fn start(prefix: &str) -> String {
+    format!("{ROOT}/{prefix}")
+}
+
 /// Encrypts and stores the refresh token of `address`, replacing the one kept
 /// for it. Returns the encrypted size in bytes.
 pub fn save(prefix: &str, address: &str, refresh_token: &str) -> Result<usize> {
     let mut blob = protect(refresh_token.as_bytes())?;
-    let mut target: Vec<u16> = format!("{prefix}{address}").encode_utf16().chain(Some(0)).collect();
+    let mut target: Vec<u16> = format!("{}{address}", start(prefix)).encode_utf16().chain(Some(0)).collect();
     let credential = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
         TargetName: PWSTR(target.as_mut_ptr()),
@@ -36,7 +44,8 @@ pub fn save(prefix: &str, address: &str, refresh_token: &str) -> Result<usize> {
 pub fn load_all(prefix: &str) -> Vec<(String, String)> {
     let mut count = 0u32;
     let mut credentials: *mut *mut CREDENTIALW = std::ptr::null_mut();
-    let filter = HSTRING::from(format!("{prefix}*"));
+    let start = start(prefix);
+    let filter = HSTRING::from(format!("{start}*"));
     if unsafe { CredEnumerateW(&filter, None, &mut count, &mut credentials) }.is_err() {
         return Vec::new();
     }
@@ -48,7 +57,7 @@ pub fn load_all(prefix: &str) -> Vec<(String, String)> {
             .filter_map(|credential| {
                 let credential = &**credential;
                 let target = credential.TargetName.to_string().ok()?;
-                let address = target.strip_prefix(prefix)?.to_string();
+                let address = target.strip_prefix(start.as_str())?.to_string();
                 let blob = std::slice::from_raw_parts(credential.CredentialBlob, credential.CredentialBlobSize as usize);
                 let token = String::from_utf8(unprotect(blob).ok()?).ok()?;
                 Some((address, token))
@@ -64,7 +73,7 @@ pub fn load_all(prefix: &str) -> Vec<(String, String)> {
 /// Deletes the kept sign-in of `address`; nothing to do when there is none.
 pub fn delete(prefix: &str, address: &str) {
     unsafe {
-        let _ = CredDeleteW(&HSTRING::from(format!("{prefix}{address}")), CRED_TYPE_GENERIC, None);
+        let _ = CredDeleteW(&HSTRING::from(format!("{}{address}", start(prefix))), CRED_TYPE_GENERIC, None);
     }
 }
 
@@ -99,5 +108,17 @@ unsafe fn take(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
         let bytes = std::slice::from_raw_parts(blob.pbData, blob.cbData as usize).to_vec();
         LocalFree(Some(HLOCAL(blob.pbData.cast())));
         bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_builds_keep_their_own_sign_ins() {
+        // SKL AC44: tests run in debug builds.
+        assert_eq!(start(crate::google::GMAIL.prefix), "NotchDev/Gmail/");
+        assert_eq!(start(crate::google::GOOGLE_CALENDAR.prefix), "NotchDev/GoogleCalendar/");
     }
 }

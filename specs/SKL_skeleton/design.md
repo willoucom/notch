@@ -79,6 +79,31 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 | 4 | no unread | `Problem::Unavailable` |
 | 5 | unchanged | `Problem::NeedsSignIn` |
 
+## Debug builds kept apart (AC43, AC44)
+
+- **One name for what Notch keeps**: `src/storage.rs` holds `ROOT`, `"Notch"` in release builds and `"NotchDev"` in debug builds (`cfg!(debug_assertions)`, the same switch as the simulations above). Everything Notch keeps on the computer is named after it, so that a debug build and a release build never share anything:
+  - the settings file: `%APPDATA%\<ROOT>\settings.ini` (`settings/store.rs`);
+  - the kept sign-ins: the generic credential `<ROOT>/<service>/<address>` of the Credential Manager (`google/store.rs`). `Service::prefix` loses its leading `Notch/` (`Gmail/`, `GoogleCalendar/`); the store puts `ROOT` before it. In a release build the names stay `Notch/Gmail/<address>` and `Notch/GoogleCalendar/<address>`: an installed Notch keeps its accounts after the update.
+- A kept sign-in added later by another service goes through the same store, so it follows `ROOT` too.
+- Microsoft 365 accounts are Windows accounts, chosen through Web Account Manager: Notch keeps nothing of them, so there is nothing to keep apart.
+- The probes (`examples/gmail_probe.rs`, `examples/google_calendar_probe.rs`) include `src/storage.rs` with the store; built in debug, they use the debug build's kept sign-ins.
+- Unit tests (run in debug): the settings path ends with `NotchDev\settings.ini` and a kept sign-in's target name starts with `NotchDev/Gmail/`.
+
+### Files changed
+
+| File | Change |
+| --- | --- |
+| `src/storage.rs` | New: `ROOT`. |
+| `src/main.rs` | `mod storage;`. |
+| `src/settings/store.rs` | Settings folder named `ROOT`. |
+| `src/google/store.rs` | Target names `<ROOT>/<prefix><address>`. |
+| `src/google/mod.rs` | `prefix` without `Notch/`. |
+| `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs` | Include `src/storage.rs`. |
+
+### Budget impact
+
+None: a constant chosen at compile time.
+
 ## DPI and displays
 
 - Per-Monitor V2 DPI awareness, declared in `app.manifest` (spec CMP).

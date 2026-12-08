@@ -72,6 +72,14 @@ The mailbox display (spec MBX) with two mailboxes, their counters, lists, notifi
   5. B needs a sign-in.
 - After the last step, the mailboxes stay as they are until Notch quits.
 
+### Debug builds kept apart
+
+A debug build is run on the same computer as an installed Notch, often at the same time. It keeps its own settings and its own sign-ins, so that testing it changes nothing in the installed Notch, and the reverse.
+
+- A debug build keeps its settings (components, options, update checks) apart from a release build's: changing a setting in one leaves the other unchanged.
+- A debug build keeps the sign-ins of its accounts apart from a release build's: signing in, signing out, disabling a component or a refused sign-in in one leaves the accounts of the other unchanged.
+- On its first launch, a debug build starts with the first-launch settings and no account, whatever the release build holds.
+
 ## Acceptance criteria
 
 - **AC1** — Given the application is running, when nothing happens, then the collapsed island is visible at the top center of the primary monitor.
@@ -108,6 +116,8 @@ The mailbox display (spec MBX) with two mailboxes, their counters, lists, notifi
 - **AC32** — Given the simulated mailboxes, when a row or a notification is clicked, then nothing opens and the console shows the clicked message.
 - **AC33** — Given a release build started with `--simulate-mail`, then no simulated mailbox is shown.
 - **AC34** — Given a debug build started with `--simulate-mail`, when Notch quits, then the settings file is unchanged by the simulation.
+- **AC43** — Given an installed Notch with its settings, when a debug build is launched for the first time, then it shows the first-launch settings; when a component is enabled or disabled in the debug build, then the installed Notch, restarted, shows its own settings unchanged.
+- **AC44** — Given an installed Notch signed in to a Gmail account, when a debug build enables Gmail, then it asks for a sign-in; when the debug build disables Gmail, then the installed Notch, restarted, still shows the account without a sign-in.
 
 ## Impact on existing specs
 
@@ -116,9 +126,12 @@ The mailbox display (spec MBX) with two mailboxes, their counters, lists, notifi
 - **OTK**: unchanged. The simulated notification uses the same island notification as OTK AC8, without its mail check.
 - **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.
 - **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications.
+- **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged.
+- **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
 
 ## Changes
 
+- Debug builds keep their settings and sign-ins apart from release builds (AC43, AC44), so that testing a debug build leaves the installed Notch unchanged. AC35 to AC42 are taken by the tabs of the expanded island, delivered with spec GLB.
 - Notifications are shown by spec NTF (issue #28); a simulated notification that arrives while the mouse is over the island now waits until the mouse leaves instead of not showing.
 - Minimizing to a line, by double-click or when an application goes full screen (AC19 to AC29, issue #16).
 - Simulated notifications in debug builds (AC15 to AC18), to test the notification scenarios without a Microsoft 365 account (issue #19).

@@ -10,6 +10,7 @@ mod island;
 mod microsoft365;
 mod render;
 mod settings;
+mod storage;
 mod tray;
 
 fn main() -> windows::core::Result<()> {

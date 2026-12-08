@@ -22,7 +22,8 @@ pub struct Service {
     pub name: &'static str,
     /// Space-separated.
     pub scopes: &'static str,
-    /// Target name prefix of its kept sign-ins in the Credential Manager.
+    /// Target name prefix of its kept sign-ins in the Credential Manager,
+    /// after `storage::ROOT` and a slash (SKL "Debug builds kept apart").
     pub prefix: &'static str,
     /// Delay between two rounds of checks.
     pub period: Duration,
@@ -34,7 +35,7 @@ pub const GMAIL: Service = Service {
     name: "Gmail",
     // Headers and labels, not the message body (spec GML, design D1).
     scopes: "https://www.googleapis.com/auth/gmail.metadata",
-    prefix: "Notch/Gmail/",
+    prefix: "Gmail/",
     period: Duration::from_secs(60),
     address: auth::gmail_address,
 };
@@ -44,7 +45,7 @@ pub const GOOGLE_CALENDAR: Service = Service {
     // Events of the calendars the user owns, and the account's address
     // (spec GCL, design D1 and D2).
     scopes: "https://www.googleapis.com/auth/calendar.events.owned.readonly openid email",
-    prefix: "Notch/GoogleCalendar/",
+    prefix: "GoogleCalendar/",
     period: Duration::from_secs(5 * 60),
     address: auth::id_token_address,
 };

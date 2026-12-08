@@ -27,6 +27,8 @@
 - [x] T25 — `--simulate-mail` argument, `SIMULATE_MAIL_TIMER_ID`, the five-step scenario, debug builds only (AC30, AC31, AC33)
 - [x] T26 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, fix findings
 - [x] T27 — Play the scenario with screen captures, check AC30 to AC34, record the results below
+- [x] T30 — `src/storage.rs` (`ROOT`), settings folder and kept sign-in names after it, `Service::prefix` without `Notch/`, probes including `src/storage.rs`; unit tests of the debug names (design "Debug builds kept apart"; AC43, AC44). T28 and T29 are the tabs of spec GLB.
+- [x] T31 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, `cargo test`; check AC43 and AC44 by hand next to an installed Notch, check that the installed Notch keeps its accounts, record the results below
 
 ## Verification results
 
@@ -152,3 +154,16 @@ Debug build started with `--simulate-mail` by a script: screenshots of the top o
 | AC32 | Click on A's first row: nothing opens, console `Simulated click: simulated:A/3`; click on B's sign-in text: console `Simulated click: sign in (Simulated B)` | OK |
 | AC33 | Release build started with `--simulate-mail`: no simulated mailbox 3 and 13 seconds after launch | OK |
 | AC34 | `settings.ini` identical before and after (`Get-FileHash`) | OK |
+
+### Debug builds kept apart (T31)
+
+`cargo build`, `cargo build --release`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (79 tests) pass. Debug build of the branch started next to a running installed Notch, with Gmail and Google Calendar enabled and signed in to one account each:
+
+| Criterion | Check | Observed | Result |
+| --- | --- | --- | --- |
+| AC43 | Unit test `settings::store::tests::debug_builds_keep_their_own_settings` | Path ends with `NotchDev\settings.ini` | OK |
+| AC43 | Debug build started, one setting changed in its panel; `Get-FileHash` of `%APPDATA%\Notch\settings.ini` before and after | Default settings shown; `%APPDATA%\NotchDev\settings.ini` created; `%APPDATA%\Notch\settings.ini` identical, same date | OK |
+| AC44 | Unit test `google::store::tests::debug_builds_keep_their_own_sign_ins` | `NotchDev/Gmail/`, `NotchDev/GoogleCalendar/` | OK |
+| AC44 | Temporary test, not kept: `store::save`, `load_all` and `delete` with a made-up address on the real Credential Manager, `cmdkey /list` | Saved as `NotchDev/Gmail/<address>`, listed back, deleted; the `Notch/` credentials unchanged | OK |
+| AC44 | Gmail enabled in the debug build's panel, signed in, then disabled; `cmdkey /list` after each step | Sign-in asked; kept as `NotchDev/Gmail/<address>`; deleted when Gmail is disabled; `Notch/Gmail/<address>` and `Notch/GoogleCalendar/<address>` unchanged throughout | OK |
+| AC43, AC44 | Debug build quit, installed Notch quit and restarted | Its own settings shown; its Gmail account shown without a sign-in | OK |
