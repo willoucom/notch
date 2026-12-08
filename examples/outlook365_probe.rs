@@ -1,6 +1,7 @@
 //! Checks the Outlook 365 components' access end to end (specs OTK and OTC):
 //! WAM sign-in, then the Graph Inbox and calendar requests, with the
-//! `CLIENT_ID` of `src/microsoft365/auth.rs`. Needs no configuration. Prints
+//! `CLIENT_ID` of `src/microsoft365/auth.rs`, decrypted by `build.rs` (SOPS and
+//! its key: `docs/installation.md`). Prints
 //! neither the token nor any message or event content.
 //!
 //!     cargo run --example outlook365_probe

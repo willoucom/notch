@@ -5,7 +5,7 @@
 D1, D2 and D3 were approved (D2 revised afterwards: zero user setup); spec OTK and `specs/principles.md` have been updated accordingly.
 
 - **D1 — Request shape (spec OTK, "Impact on principles")**: the spec says each check asks only for what changed. Graph's delta query on a folder starts by enumerating the whole Inbox (thousands of messages for a work mailbox) on every launch, since nothing is stored on disk. Each check is instead **one `$batch` HTTP request** carrying the unread counter and the 5 latest unread messages with only the displayed fields: a few KB per check.
-- **D2 — Application identity**: Notch is registered once by its author, in the author's personal Microsoft Entra directory, as an application usable by any organization ("multitenant"). Its Application (client) ID is a constant in `auth.rs`: an application identifier is not a secret for a desktop application, which has none and shows it in every sign-in page. No directory (tenant) ID is stored anywhere: sign-in goes through the generic `organizations` endpoint and Microsoft resolves the user's own directory from the account. The user configures nothing.
+- **D2 — Application identity**: Notch is registered once by its author, in the author's personal Microsoft Entra directory, as an application usable by any organization ("multitenant"). Its Application (client) ID is not a secret for a desktop application, which has none and shows it in every sign-in page. It was first a constant in `auth.rs`; it is now kept as Google's and GitLab.com's are (GML design D6, GLB design D7), for consistency only: `secrets/microsoft.enc.env` holds `NOTCH_MICROSOFT_CLIENT_ID`, encrypted with SOPS for the same age key, decrypted by `build.rs` into `cargo:rustc-env` and read with `option_env!`. Without SOPS or the key, the build warns `Outlook 365 sign-in disabled in this build` and both Outlook 365 components fail to sign in (spec OTC uses the same `auth.rs`). The value stays in the Git history; it is not rotated. No directory (tenant) ID is stored anywhere: sign-in goes through the generic `organizations` endpoint and Microsoft resolves the user's own directory from the account. The user configures nothing.
 - **D3 — At-rest CPU budget for a periodic component (P2)**: a check costs CPU (TLS, JSON), a few milliseconds per minute. The P2 measurement (0.0 % over 10 s) fails whenever a check falls inside the window. P2 now measures such a component over 120 s at rest with a budget of < 0.1 % of one core (`measure.ps1 -IdleSeconds 120`).
 
 ## Modules
@@ -19,6 +19,8 @@ D1, D2 and D3 were approved (D2 revised afterwards: zero user setup); spec OTK a
 | `src/components/mod.rs` | Layout regions, options, clicks, hover, component messages. |
 | `src/island.rs` | Variable expanded height, click and hover routing. |
 | `src/settings/store.rs`, `src/settings/window.rs` | Component options (`outlook365.notify`). |
+| `build.rs` | Also decrypts `secrets/microsoft.enc.env` (D2). |
+| `secrets/microsoft.enc.env` | `NOTCH_MICROSOFT_CLIENT_ID`, encrypted (D2). |
 
 Since spec OTC (D1, D6), `worker.rs`, `auth.rs` and the WinHTTP client of `graph.rs` live in `src/microsoft365/`, shared with Outlook 365 calendar; the `$batch` request and its parsing stay with the component, in `src/components/outlook365/inbox.rs`. The sections below name the files of today.
 
@@ -37,7 +39,7 @@ Since spec OTC (D1, D6), `worker.rs`, `auth.rs` and the WinHTTP client of `graph
 ## Authentication (`microsoft365/auth.rs`)
 
 - Provider: `WebAuthenticationCoreManager::FindAccountProviderWithAuthorityAsync("https://login.microsoft.com", "organizations")`.
-- Request: `WebTokenRequest` with `CLIENT_ID` (constant) and scope `https://graph.microsoft.com/Mail.Read`; authority `https://login.microsoftonline.com/organizations`.
+- Request: `WebTokenRequest` with `CLIENT_ID` (D2) and scope `https://graph.microsoft.com/Mail.Read`; authority `https://login.microsoftonline.com/organizations`.
 - Silent first: `GetTokenSilentlyAsync`. On `UserInteractionRequired`: interactive through `IWebAuthenticationCoreManagerInterop::RequestTokenForWindowAsync(island hwnd, request)` — automatically on the first attempt after the component is enabled (spec AC1), then only on a click on "Sign in to see your mail".
 - The token stays in worker memory until it expires; WAM keeps the account and refresh state. Nothing is written to disk by Notch.
 - Application registration (done once by the author, `docs/maintainer/outlook365-registration.md`): accounts in any organizational directory, public client, delegated `Mail.Read`, redirect URI `ms-appx-web://microsoft.aad.brokerplugin/{client id}`.

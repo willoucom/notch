@@ -5,17 +5,19 @@
 //! Decrypts with SOPS Notch's Google client ID and secret (spec GML, design
 //! D6) into `NOTCH_GOOGLE_CLIENT_ID` and `NOTCH_GOOGLE_CLIENT_SECRET`, and its
 //! GitLab.com application ID (spec GLB, design D7) into
-//! `NOTCH_GITLAB_CLIENT_ID`. Without SOPS or its key, the build goes on without
-//! them and warns: only the sign-ins that need them fail. The values are never
-//! printed.
+//! `NOTCH_GITLAB_CLIENT_ID`, and its Microsoft application ID (spec OTK, design
+//! D2) into `NOTCH_MICROSOFT_CLIENT_ID`. Without SOPS or its key, the build
+//! goes on without them and warns: only the sign-ins that need them fail. The
+//! values are never printed.
 
 use std::process::Command;
 
 /// Each encrypted file, the variables it holds, and the sign-in that fails
 /// without them.
-const SECRETS: [(&str, &[&str], &str); 2] = [
+const SECRETS: [(&str, &[&str], &str); 3] = [
     ("secrets/google.enc.env", &["NOTCH_GOOGLE_CLIENT_ID", "NOTCH_GOOGLE_CLIENT_SECRET"], "Gmail sign-in"),
     ("secrets/gitlab.enc.env", &["NOTCH_GITLAB_CLIENT_ID"], "GitLab.com sign-in"),
+    ("secrets/microsoft.enc.env", &["NOTCH_MICROSOFT_CLIENT_ID"], "Outlook 365 sign-in"),
 ];
 const ICON: &str = "assets/notch.ico";
 
