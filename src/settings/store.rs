@@ -1,4 +1,5 @@
-//! Component and option states, in `%APPDATA%\Notch\settings.ini`:
+//! Component and option states, in `%APPDATA%\Notch\settings.ini`
+//! (`NotchDev` in a debug build, spec SKL "Debug builds kept apart"):
 //! one `id=0|1` line per component and one `id.option=0|1` line per option;
 //! then the update checks (spec UPD): `github_updates=0|1` and
 //! `github_updates.notified=X.Y.Z`.
@@ -29,7 +30,7 @@ const UPDATES_KEY: &str = "github_updates";
 const NOTIFIED_KEY: &str = "github_updates.notified";
 
 fn path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("Notch").join("settings.ini"))
+    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join(crate::storage::ROOT).join("settings.ini"))
 }
 
 fn raw<'a>(text: &'a str, key: &str) -> Option<&'a str> {
@@ -120,6 +121,14 @@ mod tests {
         let loaded = parse(&text(&enabled, &options, &defaults.updates));
         assert_eq!(loaded.enabled, enabled);
         assert_eq!(loaded.options, options);
+    }
+
+    #[test]
+    fn debug_builds_keep_their_own_settings() {
+        // SKL AC43: tests run in debug builds.
+        if let Some(path) = path() {
+            assert!(path.ends_with(r"NotchDev\settings.ini"), "{}", path.display());
+        }
     }
 
     #[test]
