@@ -5,6 +5,8 @@
 - `.github/workflows/ci.yml` (new): one workflow, two jobs.
 - `.github/workflows/daily-release.yml` (new with the daily release): tags `main` once a day and starts `ci.yml` on the tag (AC10, AC11). Gains a `workflow_dispatch` trigger so it can be started by hand (AC16 to AC18).
 - `scripts/next-version.ps1` (new with the daily release): computes the next tag from the existing tags and a UTC date (AC12 to AC14). `scripts/next-version.Tests.ps1` holds its Pester tests.
+- `scripts/check-spec.ps1` (new with the spec conformance check): checks the spec folders a branch changes against the change (AC19 to AC27). `scripts/check-spec.Tests.ps1` holds its Pester tests.
+- `specs/_template/design.md`: "Modules" as a table, and a "Texts" section (see "Template").
 - `src/github_updates/release.rs`: no code change. `Version` already orders `X.Y.Z` as three `u32`s; `versions_compare_as_numbers` gains calendar versions (`2026.12.0 > 0.2.0`, `2026.12.0 > 2026.9.0`) to pin the UPD impact.
 - `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works. It also says how to start the daily release by hand (`gh workflow run daily-release.yml`).
 - The clippy findings on the current code (collapsible `if`s, a complex type, a manual `div_ceil` and checked division) are fixed in the same pull request, without behavior change (AGENTS.md bug-fix rule).
@@ -36,6 +38,30 @@ Added for spec GML (design D6), so that the released `notch.exe` can sign in to 
 - A run without the secret (for instance a pull request from a fork, if GitHub does not pass secrets to it) still succeeds: `build.rs` then builds with empty values and prints a warning.
 
 Added for spec GLB (design D7), so that the released `notch.exe` can sign in to GitLab.com: `build.rs` also decrypts `secrets/gitlab.enc.env` with the same SOPS and the same `SOPS_AGE_KEY`; the workflow is unchanged.
+
+Added for the spec conformance check (AC19 to AC27):
+
+- `actions/checkout` gets `fetch-depth: 0`, so that the pull request's base is in the history and `git diff origin/<base>...HEAD` works. On a pull request, the checked-out ref is GitHub's merge commit, whose first parent is the base.
+- A `Spec conformance` step, pull requests only (`if: github.event_name == 'pull_request'`), right after the checkout and before the toolchain, so that a drift fails fast: `./scripts/check-spec.ps1 -Base origin/${{ github.base_ref }}`. On `main` and on tags there is no base to compare with: the check already ran on the pull request.
+
+## Spec conformance: `scripts/check-spec.ps1`
+
+- Parameters: `-Base` (default `origin/main`), the ref the branch is compared with. Run from the repository root, in the CI and on a computer (AC27): same script, same inputs (the Git history and the files), same output.
+- Output: one line per failure, `<spec folder>/<file>:<line>: <what is missing>` (AC19), then exit code 1; `git` output is read as UTF-8, so that texts with non-ASCII characters (e.g. `…`) compare right; nothing and exit code 0 when every check passes.
+- **Lines checked**: for each `specs/<CODE>_<name>/` folder changed by `git diff --name-only <Base>...HEAD` (`specs/_template/` excluded), the line numbers that `git diff --unified=0 <Base>...HEAD` adds to its `spec.md`, `design.md` and `tasks.md` (hunk headers `@@ -a,b +c,d @@`). Each file is read whole at `HEAD` to know the heading every added line sits under (a `#` line inside a fenced code block is not a heading); only added lines are checked (AC26). No changed spec folder: nothing to check (AC26).
+- **Files** (AC19): in `design.md`, under a heading containing "Modules" or "Files", a table row whose first cell holds backticked paths (a token with a `/` or a file extension, e.g. `` `src/oauth.rs` ``, `` `build.rs` ``): each path is in `git diff --name-only --no-renames <Base>...HEAD`, which also lists deleted files, and a renamed file under both its old and its new path.
+- **Specs impacted** (AC20): in `spec.md`, a bullet under the "Impact on existing specs" heading: each bold three-letter code (`**CMP**`) other than the folder's own has a `specs/<CODE>_*` file changed, unless the text after the colon starts with "none".
+- **Texts** (AC21): in `design.md`, a bullet under a "Texts" heading holding a double-quoted text. Placeholders written `<name>` split it into literal fragments; each fragment appears in a `.rs` file under `src/`.
+- **Dependencies** (AC22): in `design.md`, a backticked token of the form of a `windows` crate feature (`Win32_…`, `Data_…`, `Foundation_…`, `Networking_…`, `Security_…`, `Graphics_…`, `UI_…`, `System_…`) is listed in the `features` of `[dependencies.windows]` in `Cargo.toml`. A design that names a feature it does not enable writes it without backticks.
+- **Tests** (AC23): in `tasks.md`, a line under the "Verification results" heading: a backticked token containing `::tests::` names a Rust test, whose last segment must exist as `fn <name>` in a `.rs` file under `src/`; bare snake_case tokens on the same line after it name tests of the same module and are checked the same way. Pester tests (named in sentences) are not checked.
+- **Tasks** (AC24): in every changed `tasks.md`, any `- [ ]` line fails, added or not.
+- **Over budget** (AC25): in `tasks.md`, an added line under "Verification results" with a table cell starting with "Over", or the words "over the" followed by "budget", holds an issue reference `#<number>`.
+- PowerShell, as `scripts/next-version.ps1`: the workflows already use `pwsh`, and the checks are text matching over Git output. Its tests, `scripts/check-spec.Tests.ps1`, are Pester tests citing `REL AC19` to `REL AC26` (AC27 is checked by hand): each builds a throwaway Git repository in Pester's `TestDrive` with a base commit and a branch commit, then runs the script on it. They run with the other script tests in the `Script tests` step.
+- Only what the documents announce is checked: a spec and code that disagree in meaning are found by the conformance review of AGENTS.md, done by an agent other than the author before the pull request.
+
+## Template
+
+`specs/_template/design.md`: the "Modules" section becomes a table (`| File | Role |`) and a "Texts" section lists the user-visible texts, one double-quoted text per bullet, placeholders written `<name>`. Existing specs are not rewritten (spec, "Impact on existing specs").
 
 ## Job `release`
 
