@@ -17,11 +17,11 @@
 
 ### D1 — Installed copy only (UPD AC7)
 
-Inno Setup writes the install folder in the per-user uninstall key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{078E982D-0EB8-4E3D-8203-856ECBB69E6C}_is1`, value `InstallLocation` (the `AppId` of `installer/notch.iss`). Notch checks for updates only when the folder of its own executable (`std::env::current_exe`) is that folder, compared case-insensitively and without the trailing backslash the value ends with. Reading the folder instead of assuming `%LOCALAPPDATA%\Programs\Notch` keeps working if the user picked another folder in the installer.
+Inno Setup writes the install folder in the per-user uninstall key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{078E982D-0EB8-4E3D-8203-856ECBB69E6C}_is1`, value `InstallLocation` (the `AppId` of `installer/notch.iss`). Notch checks for updates only when the folder of its own executable (`std::env::current_exe`) is that folder, compared without regard to the case of ASCII letters (both paths come from the same file system entries, with the same case for any other letter) and without the trailing backslash the value ends with. Reading the folder instead of assuming `%LOCALAPPDATA%\Programs\Notch` keeps working if the user picked another folder in the installer.
 
 ### D2 — Latest version without the GitHub API
 
-`GET https://github.com/willoucom/notch/releases/latest` with redirects turned off answers `302` with `Location: https://github.com/willoucom/notch/releases/tag/vX.Y.Z`; the version is the last path segment without its `v`. No JSON, and not subject to the rate limit of `api.github.com`. Any other answer (no `302`, no `Location`, a segment that is not `vX.Y.Z`) is a failed check (UPD AC10).
+`GET https://github.com/willoucom/notch/releases/latest` with redirects turned off answers `302` with `Location: https://github.com/willoucom/notch/releases/tag/vX.Y.Z`; the version is the last path segment without its `v`. No JSON, and not subject to the rate limit of `api.github.com`. Any other answer (no redirect, no `Location`, a segment that is not `vX.Y.Z`) is a failed check (UPD AC10). Any redirect status (`3xx`) is read the same way: the `Location` must still be a release tag of the repository.
 
 Comparison: `X.Y.Z` parsed as three integers, compared with `env!("CARGO_PKG_VERSION")`, which the release run sets from the tag (spec REL). A notification is sent when the latest version is newer than the running one and differs from `github_updates.notified` (UPD AC1, AC4, AC5).
 

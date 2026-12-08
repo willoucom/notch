@@ -25,7 +25,7 @@ Show the unread mail of the user's Gmail accounts, one or several, in the island
 - Notch is registered with Google once by its author, as an application usable by any Google account. Its application identifier is part of Notch.
 - Notch stores no password.
 - Message data (sender, subject, time, link) is kept in memory only, for the displayed messages.
-- A Google Workspace organization may block applications it has not approved. Google's page then says so; once an administrator has approved Notch, the user's sign-in works.
+- A Google Workspace organization may block applications it has not approved. Google's page then says so; once an administrator has approved Notch, the user's sign-in works. With no account signed in, the island then shows the approval text; with accounts already signed in, a blocked sign-in changes nothing for them and adds no row.
 
 ### Checking the mailbox
 
@@ -54,7 +54,7 @@ The counter, the list, the new mail notification, the "Notify on new mail" optio
 - **AC1** — Given the component is enabled for the first time, then Google's sign-in and consent page opens once in the default browser; given it was accepted, when the application restarts, then no page opens.
 - **AC2** — Given a computer where Notch has never run, when the user checks "Gmail" and accepts on Google's page, then the unread counter appears, with no other step (no Google console action, no file edited).
 - **AC3** — Given a personal Gmail account and a Google Workspace account, then each one works.
-- **AC4** — Given a Google Workspace organization that blocks Notch, when the user signs in, then the expanded island shows the approval message; given an administrator approved Notch, when the user clicks it, then the counter appears.
+- **AC4** — Given no account signed in and a Google Workspace organization that blocks Notch, when the user signs in, then the expanded island shows the approval message; given an administrator approved Notch, when the user clicks it, then the counter appears.
 - **AC5** — Given only "Gmail" is enabled, then it works without the Outlook 365 components, and the reverse holds.
 - **AC6** — Given 3 unread messages in the Inbox, then the collapsed island shows the Gmail icon and `3`, and the expanded island lists them as spec MBX defines it.
 - **AC7** — Given the expanded list, when a row is clicked, then that message opens in Gmail on the web in the default browser, in its own account.

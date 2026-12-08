@@ -9,9 +9,9 @@ use crate::gitlab::facts::MergeRequest;
 /// A column of the board, in the order of spec "Columns".
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Column {
-    Waiting,
     Feedback,
     Ready,
+    Waiting,
     Updated,
     ToReview,
     WaitingForAuthor,
@@ -19,7 +19,7 @@ pub enum Column {
 
 impl Column {
     /// The "My merge requests" lane, left to right.
-    pub const MINE: [Column; 3] = [Column::Waiting, Column::Feedback, Column::Ready];
+    pub const MINE: [Column; 3] = [Column::Feedback, Column::Ready, Column::Waiting];
     /// The "Others' merge requests" lane, left to right.
     pub const OTHERS: [Column; 3] = [Column::Updated, Column::ToReview, Column::WaitingForAuthor];
 
@@ -222,6 +222,14 @@ mod tests {
         request.light.project_name = path.rsplit('/').next().unwrap_or_default().into();
         request.light.project_path = path.into();
         request
+    }
+
+    #[test]
+    fn lanes_follow_the_order_of_the_spec() {
+        // GLB AC14: the columns side by side in the order of spec "Columns".
+        let names = |lane: [Column; 3]| lane.map(Column::name);
+        assert_eq!(names(Column::MINE), ["Feedback to address", "Approved, ready to merge", "Waiting"]);
+        assert_eq!(names(Column::OTHERS), ["Updated since your feedback", "To review", "Waiting for author"]);
     }
 
     #[test]

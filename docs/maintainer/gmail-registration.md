@@ -97,10 +97,10 @@ With a test user's account:
 cargo run --example gmail_probe
 ```
 
-The browser opens Google's sign-in page; once accepted, the probe keeps the sign-in, refreshes it, calls the Gmail API and opens the newest unread message in Gmail on the web. It prints neither a token nor any message content, and ends with `All checks passed.` The next runs start from the kept sign-ins, one generic credential `Notch/Gmail/<address>` per account in the Windows Credential Manager, and check every account. `cargo run --example gmail_probe add` signs in one more account first.
+The browser opens Google's sign-in page; once accepted, the probe keeps the sign-in, refreshes it, calls the Gmail API and opens the newest unread message in Gmail on the web. It prints neither a token nor any message content, and ends with `All checks passed.` The next runs start from the kept sign-ins, one generic credential `NotchDev/Gmail/<address>` per account in the Windows Credential Manager (the probe is a debug build, spec SKL "Debug builds kept apart"), and check every account. `cargo run --example gmail_probe add` signs in one more account first.
 
 ```powershell
 cargo run --example google_calendar_probe
 ```
 
-The same for Google Calendar: the probe reads the account's address from the sign-in, lists the events of the next 7 days of the primary calendar (their type, status, time zone and link shape, no title or location) and opens the first timed event in Google Calendar on the web, in its own account. Its kept sign-ins are the generic credentials `Notch/GoogleCalendar/<address>`. `cargo run --example google_calendar_probe add` signs in one more account first.
+The same for Google Calendar: the probe reads the account's address from the sign-in, lists the events of the next 7 days of the primary calendar (their type, status, time zone and link shape, no title or location) and opens the first timed event in Google Calendar on the web, in its own account. Its kept sign-ins are the generic credentials `NotchDev/GoogleCalendar/<address>`. `cargo run --example google_calendar_probe add` signs in one more account first.

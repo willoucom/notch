@@ -47,7 +47,7 @@ Moved unchanged from `specs/OTK_outlook365/design.md`:
 - Collapsed indicator: the component's glyph from "Segoe Fluent Icons" (Windows 11; "Segoe MDL2 Assets" when missing, checked with `FindFamilyName`), then the count. Dimmed (50 % opacity) in error states and when the last check failed. Hidden when the count is 0.
 - Expanded list: one row per message (`list::ROW_HEIGHT`): sender (semibold) and time on the first line, subject on the second, `DWRITE_TRIMMING` with an ellipsis sign. Text layouts (`IDWriteTextLayout`) are built when data or scale change, not per frame.
 - Hovered row: subtle highlight. The list is drawn only in the expanded shape.
-- New messages: unread messages received after the newest seen and not displayed before; their count is `max(new in the list, unread count increase)` for "and N more". The first update after creation or after a sign-in only records the state.
+- New messages: unread messages received no earlier than the newest seen (the same second counts, since Graph and Gmail times have no finer common unit) and not displayed before; their count is `max(new in the list, unread count increase)` for "and N more". The first update after creation or after a sign-in only records the state.
 
 ## Notification (AC6, AC7, AC13; spec NTF)
 
@@ -65,6 +65,6 @@ Changed by spec NTF: the mailbox no longer draws a notification card.
 ## Budget impact
 
 - Same objects as today, moved from `Outlook365` to `Mailbox`: no CPU or memory change at rest.
-- Several accounts: the messages of each account are kept (5 at most per account) to merge them at the next round; the text layouts stay those of the 5 rows shown, plus one per account in error.
+- Several accounts: the messages of each account are kept (5 at most per account) to merge them at the next round; the text layouts stay those of the 5 rows shown; the rows of accounts in error, like the empty-list text, keep no layout and are drawn with `DrawText` when the island is expanded.
 - The notification card belongs to spec NTF, which releases it when the notification ends.
 - No new dependency, no new `windows` feature.

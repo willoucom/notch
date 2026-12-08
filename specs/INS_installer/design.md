@@ -35,7 +35,7 @@ A build-time tool only (not shipped, not linked): it produces a single self-extr
 The installer writes exactly what `src/autostart.rs` writes, so the panel shows the same state:
 
 - The task is pre-checked when Notch is set to start at sign-in by the same rule as `autostart::is_enabled` (spec SKL): `HKCU\...\Run\Notch` exists and `StartupApproved\Run\Notch` is absent or has an even first byte (`WizardSelectTasks` in `CurPageChanged(wpSelectTasks)`). An upgrade therefore shows and keeps the current choice, including one made in the panel or in Windows Settings after the previous install.
-- `CurStepChanged(ssPostInstall)`: task checked → write `Run\Notch` = `"{app}\notch.exe"` and delete `StartupApproved\Run\Notch`; unchecked → delete both.
+- `CurStepChanged(ssPostInstall)`: task checked → write `Run\Notch` = `"{app}\notch.exe"` and delete `StartupApproved\Run\Notch`; unchecked → delete both, only when the tasks page was shown. A silent install without `/TASKS` (the update of spec UPD) leaves both values as they are, so that the start at sign-in choice is kept (UPD design D5).
 - Uninstall deletes both values.
 
 ### Closing a running Notch (AC5, AC6)

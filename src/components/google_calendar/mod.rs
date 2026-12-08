@@ -15,6 +15,7 @@ use windows::core::Result;
 
 use super::calendar::{self, Calendar, Click, Labels};
 use super::{Component, Descriptor, Extras, Frame, Host, Point, Response, Side, SystemEvent, Urgency};
+use crate::google::store;
 use crate::google::worker::{Command, Problem, Update, Worker};
 use crate::google::{GOOGLE_CALENDAR, event_link, open_link};
 use events::Event;
@@ -127,8 +128,11 @@ impl Component for GoogleCalendar {
     fn on_message(&mut self, payload: Box<dyn Any + Send>) -> Response {
         match payload.downcast::<Update<Vec<Event>>>().map(|update| *update) {
             Ok(Update::Accounts(accounts)) => {
+                // A removed account leaves the island at once (CMP AC19); with
+                // none left, the round that follows needs no network.
+                let response = if accounts.is_empty() { Response::NONE } else { self.calendar.retain(&accounts) };
                 self.accounts = accounts;
-                Response { accounts: true, ..Response::NONE }
+                Response { accounts: true, ..response }
             }
             Ok(Update::Round { accounts, .. }) => {
                 let round = accounts.into_iter().map(|(address, result)| (address.clone(), check(&address, result))).collect();
@@ -141,6 +145,9 @@ impl Component for GoogleCalendar {
     /// Disabling deletes every kept sign-in of Google Calendar, not Gmail's;
     /// quitting keeps them (spec "Disabled").
     fn on_disable(&mut self) {
+        // Deleted here, not after the worker's check in progress, so that
+        // enabling it again at once finds none (GCL AC16).
+        store::delete_all(GOOGLE_CALENDAR.prefix);
         self.worker.send(Command::Forget);
     }
 

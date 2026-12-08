@@ -11,8 +11,9 @@ use windows::core::{PCWSTR, Result, w};
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 /// Written by Windows Settings and Task Manager when a startup app is turned off or on.
 const STARTUP_APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
-/// Value name in both keys. `installer/notch.iss` writes the same one.
-const VALUE_NAME: PCWSTR = w!("Notch");
+/// Value name in both keys, `storage::ROOT`: `installer/notch.iss` writes
+/// `Notch`, and a debug build leaves it alone (SKL "Debug builds kept apart").
+const VALUE_NAME: PCWSTR = if cfg!(debug_assertions) { w!("NotchDev") } else { w!("Notch") };
 
 /// True when Notch will start at the next sign-in: the `Run` value exists and
 /// Windows does not mark it as turned off (CMP AC14, AC15).
@@ -90,7 +91,7 @@ fn approved(flag: Option<u8>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::approved;
+    use super::{VALUE_NAME, approved};
 
     #[test]
     fn startup_approved_flag() {
@@ -99,5 +100,11 @@ mod tests {
         assert!(approved(Some(0x06)));
         assert!(!approved(Some(0x03)));
         assert!(!approved(Some(0x07)));
+    }
+
+    #[test]
+    fn debug_builds_keep_their_own_start_at_sign_in() {
+        // SKL "Debug builds kept apart": the tests run a debug build.
+        assert_eq!(unsafe { VALUE_NAME.to_string() }.unwrap(), "NotchDev");
     }
 }

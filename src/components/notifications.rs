@@ -170,6 +170,7 @@ mod tests {
 
     #[test]
     fn take_empties_the_response() {
+        // NTF AC10: every sender's notification goes to the one waiting line.
         let mut notifications = Notifications::default();
         let response = Response { notifications: vec![notification("a")], ..Response::RELAYOUT };
         let response = notifications.take(Sender::Component(0), response);
@@ -180,6 +181,7 @@ mod tests {
 
     #[test]
     fn shows_in_order_of_arrival() {
+        // NTF AC5, AC11: one after the other, then nothing kept.
         let mut notifications = Notifications::default();
         push(&mut notifications, Sender::Component(0), "a");
         push(&mut notifications, Sender::Component(1), "b");
@@ -196,6 +198,7 @@ mod tests {
 
     #[test]
     fn drop_sender_removes_waiting_ones() {
+        // NTF AC7.
         let mut notifications = Notifications::default();
         push(&mut notifications, Sender::Component(0), "a");
         push(&mut notifications, Sender::Component(1), "b");
@@ -209,6 +212,7 @@ mod tests {
 
     #[test]
     fn drop_sender_removes_the_shown_one() {
+        // NTF AC7.
         let mut notifications = Notifications::default();
         push(&mut notifications, Sender::Component(0), "a");
         push(&mut notifications, Sender::Updates, "b");

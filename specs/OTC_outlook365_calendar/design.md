@@ -34,6 +34,8 @@ T8 met the budgets with little margin (9.55 MB of private memory for < 10 MB, 1.
 | `src/components/list.rs` | Drawing shared by both list components, moved from `outlook365/mod.rs`: text formats, brushes, two-line rows, indicator, hover highlight. |
 | `examples/outlook365_probe.rs` | Also checks the calendar request. |
 
+`parse_utc` ended up in `src/microsoft365/time.rs`, with the other time helpers, rather than in `graph.rs`.
+
 ## Component framework changes
 
 - **Left indicators**: `Component::row_side() -> Side` (`Right` by default). The manager lays out `Left` slots from the left edge of the row, with the same padding and gap as the right ones. The collapsed row (200 DIP) leaves about 70 DIP on each side of the clock: the calendar indicator (icon and `10 min`) needs about 60.

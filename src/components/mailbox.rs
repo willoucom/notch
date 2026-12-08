@@ -218,6 +218,18 @@ impl Mailbox {
         Response { notifications: notification.into_iter().collect(), ..Response::RELAYOUT }
     }
 
+    /// Drops the accounts no longer `listed` at once, without waiting for the
+    /// next round (CMP AC19).
+    pub fn retain(&mut self, listed: &[String]) -> Response {
+        let before = self.accounts.len();
+        self.accounts.retain(|account| listed.contains(&account.address));
+        if self.accounts.len() == before {
+            return Response::NONE;
+        }
+        self.rebuild();
+        Response::RELAYOUT
+    }
+
     /// The most recent new message of all the accounts; "and N more" counts
     /// the new messages of every account (spec MBX, "count as one mailbox").
     fn notification(&self, new_mail: Vec<(Mail, String, u32)>) -> Option<Notification> {
@@ -641,9 +653,9 @@ mod tests {
 
     #[test]
     fn account_signed_in_does_not_notify() {
-        // MBX AC8, for the account that has just signed in.
+        // MBX AC8, for an account already listed that has just signed in again.
         let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
-        mailbox.update_all(vec![ok("a@x", 0, Vec::new())], None);
+        mailbox.update_all(vec![ok("a@x", 0, Vec::new()), ok("b@x", 0, Vec::new())], None);
         let response = mailbox
             .update_all(vec![ok("a@x", 0, Vec::new()), ok("b@x", 1, vec![message("b", time(4, 10, 0))])], Some("b@x"));
         assert!(response.notifications.is_empty());
@@ -679,5 +691,18 @@ mod tests {
         assert_eq!(mailbox.unread, 1);
         assert_eq!(listed(&mailbox), ["b"]);
         assert!(mailbox.rows.iter().all(|row| matches!(row, Row::Message { account: None, .. })));
+    }
+
+    #[test]
+    fn removed_account_leaves_before_the_next_round() {
+        // CMP AC19: its data leaves the island as soon as it is no longer listed.
+        let mut mailbox = Mailbox::new(LABELS, 1.0, true).unwrap();
+        mailbox.update_all(
+            vec![ok("a@x", 1, vec![message("a", time(4, 9, 0))]), ok("b@x", 1, vec![message("b", time(4, 10, 0))])],
+            None,
+        );
+        mailbox.retain(&["b@x".to_string()]);
+        assert_eq!(mailbox.unread, 1);
+        assert_eq!(listed(&mailbox), ["b"]);
     }
 }

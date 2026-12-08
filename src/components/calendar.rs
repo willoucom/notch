@@ -177,6 +177,19 @@ impl Calendar {
         self.refresh().merge(Response::RELAYOUT)
     }
 
+    /// Drops the accounts no longer `listed` at once, without waiting for the
+    /// next round (CMP AC19).
+    pub fn retain(&mut self, listed: &[String]) -> Response {
+        let before = self.accounts.len();
+        self.accounts.retain(|account| listed.contains(&account.address));
+        if self.accounts.len() == before {
+            return Response::NONE;
+        }
+        self.rows.clear();
+        self.layouts.clear();
+        self.refresh().merge(Response::RELAYOUT)
+    }
+
     /// Recomputes what the clock changes (indicator, listed events) and arms
     /// the timer for the next change. Called by the component's timer.
     pub fn refresh(&mut self) -> Response {

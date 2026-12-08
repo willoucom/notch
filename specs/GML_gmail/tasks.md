@@ -44,7 +44,7 @@ Debug build, checked by hand by the author with a personal Gmail account and a G
 | AC10, AC21 | OK: access withdrawn in one Google account |
 | AC11, AC12 | OK: network cut and back, sleep and resume |
 | AC13 | Not checked by hand: no Microsoft 365 account on the test computer; both components use the same `Mailbox` (unit test `mailboxes_share_one_layout`) |
-| AC16 to AC20 | OK |
+| AC16 to AC20 | OK by hand; AC19 also by the unit test `google::worker::tests::account_signed_in_again_is_listed_once` |
 
 Release build, `scripts/measure.ps1 -IdleSeconds 120`, Gmail enabled with both accounts signed in (AC14):
 
@@ -54,6 +54,10 @@ Release build, `scripts/measure.ps1 -IdleSeconds 120`, Gmail enabled with both a
 | Private memory at rest | 8.07 MB | < 10 MB | OK |
 | Private working set at rest | 5.72 MB | < 8 MB | OK |
 | CPU expanding and collapsing every 700 ms (median of 0, 0, 0.16) | 0 % | < 2 % | OK |
+
+AC4 applies with no account signed in only: the spec was aligned with the design, read in the code (`google/worker.rs`, `SignedIn(Err)`).
+
+AC16: the kept sign-ins are now deleted by `Gmail::on_disable` itself, so that enabling Gmail again during a round of checks finds none; read in the code, not checked by hand again.
 
 AC15: release build started with `gmail=0`, then with `gmail=1` and the same kept sign-ins; established TCP connections of the process after 15 s (`Get-NetTCPConnection`): 0, then 2. OK.
 

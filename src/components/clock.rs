@@ -94,7 +94,7 @@ impl Component for Clock {
 
         let now = unsafe { GetLocalTime() };
         let text = format_time(now.wHour, now.wMinute);
-        // Centered in the row: the whole visible shape when no component has a body.
+        // Centered in the island's top row: the whole collapsed island (CLK AC5).
         unsafe {
             target.DrawText(
                 &text,
@@ -146,6 +146,7 @@ mod tests {
 
     #[test]
     fn formats_24_hour_with_leading_zeros() {
+        // CLK AC1.
         assert_eq!(text(0, 0), "00:00");
         assert_eq!(text(9, 5), "09:05");
         assert_eq!(text(23, 41), "23:41");

@@ -17,6 +17,7 @@ By hand, debug build, with the author's personal Google account and Google Works
 | AC1, AC2 | First enabling: Google's page opens once, the events appear after accepting; no page at restart |
 | AC3 | Both accounts work |
 | AC4 | Not checkable by hand: no organization that blocks Notch available |
+| AC4 (no account signed in only) | The spec was aligned with the design, which shows the approval text only with no account; read in the code (`google/worker.rs`, `SignedIn(Err)`) |
 | AC5 | Google Calendar alone, then Gmail alone |
 | AC6 | An account removed from Google Calendar, then Google Calendar disabled: Gmail keeps that account, no new sign-in; and the reverse |
 | AC7 | The 3 next events of both accounts; also `filters_events`, CAL `lists_three_next_events` |
@@ -25,10 +26,10 @@ By hand, debug build, with the author's personal Google account and Google Works
 | AC10 | An event added on the web appears within 5 minutes |
 | AC11 | Access withdrawn: the sign-in row, then the events come back after signing in again |
 | AC12 | Network cut: the list stays, no indicator; back within 60 seconds; also CAL `network_cut_keeps_the_list_and_hides_the_indicator` |
-| AC13 | No Outlook 365 account available: `most_urgent_indicator` (CAL AC11) and `first_launch_defaults` (settings panel order) only |
+| AC13 | No Outlook 365 account available: `most_urgent_indicator` (CAL AC11) only; the settings panel order is `REGISTRY`'s, read in the code (no test) |
 | AC14 | Second account added with "Add account": both listed, events merged; also CAL `accounts_merge_by_start` |
 | AC15 | An account removed, then added again: only the other one's events, still signed out after a restart |
-| AC16 | Disabled then enabled: Google's page opens again, no account listed |
+| AC16 | Disabled then enabled: Google's page opens again, no account listed; the kept sign-ins are now deleted by `on_disable` itself, also when enabled again during a round of checks (read in the code) |
 | AC17 | Measured below |
 | AC18 | Disabled: no connection for Google Calendar |
 | AC19 | `filters_events` |

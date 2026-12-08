@@ -69,3 +69,7 @@ Accounts in the settings panel (T13), checked by hand by the author with the Gma
 | AC20 | OK: shown under "Start at sign-in" in the installed copy, checked; the user's `settings.ini` had no `github_updates` key, and the first launch wrote `github_updates=1` (unit test `settings::store::tests::update_checks_on_at_first_launch`) |
 | AC21 | OK: absent from the panel of `target\release\notch.exe`, outside the install folder |
 | AC22 | OK: unchecked, then still unchecked after a restart (unit test `settings::store::tests::update_settings_survive_a_restart`) |
+
+Unit tests of the settings store: AC8 `settings::store::tests::states_survive_a_restart`, AC9 `settings::store::tests::first_launch_defaults`.
+
+AC19, Gmail and Google Calendar: the removed account's data used to stay in the island until the worker's next round of checks, which first checks the remaining accounts over the network. It now leaves as soon as the worker lists the accounts again (unit test `components::mailbox::tests::removed_account_leaves_before_the_next_round`; `Calendar::retain` follows the same rule, read in the code).

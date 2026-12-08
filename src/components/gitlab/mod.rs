@@ -27,6 +27,7 @@ use super::{
 };
 use crate::gitlab::auth::{AddError, Entry};
 use crate::gitlab::facts::MergeRequest;
+use crate::gitlab::store;
 use crate::gitlab::worker::{Command, Problem, Update, Worker};
 use crate::gitlab::{self as service, CLIENT_ID, GITLAB_COM, MIN_VERSION};
 use board::{Action, Board, ErrorRow, View};
@@ -376,6 +377,9 @@ impl Component for Gitlab {
 
     /// Disabling deletes every kept sign-in; quitting keeps them (spec "Disabled").
     fn on_disable(&mut self) {
+        // Deleted here, not after the worker's check in progress, so that
+        // enabling it again at once finds none (GLB AC31).
+        store::delete_all();
         self.worker.send(Command::Forget);
     }
 
@@ -495,6 +499,15 @@ impl Component for Gitlab {
 
     fn on_tab_closed(&mut self) {
         self.board = None;
+    }
+}
+
+/// Disabled while "Copied" shows: its timer stops with the component (CMP AC10).
+impl Drop for Gitlab {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), self.timer_id);
+        }
     }
 }
 

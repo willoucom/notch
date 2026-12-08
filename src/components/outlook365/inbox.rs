@@ -55,7 +55,7 @@ fn parse_batch(text: &str) -> Result<Inbox, GraphError> {
         match status {
             200 => {}
             401 => return Err(GraphError::Unauthorized),
-            429 => return Err(GraphError::Throttled(None)),
+            429 => return Err(GraphError::Throttled(retry_after(&response))),
             other => return Err(GraphError::Status(other)),
         }
         let body = response.GetNamedObject(&HSTRING::from("body"))?;
@@ -69,6 +69,13 @@ fn parse_batch(text: &str) -> Result<Inbox, GraphError> {
         (Some(unread), Some(latest)) => Ok(Inbox { unread, latest }),
         _ => Err(GraphError::Parse("missing batch response".into())),
     }
+}
+
+/// The `Retry-After` header of a throttled sub-response, in seconds: Graph
+/// usually throttles inside the batch, under an outer 200 (design OTK "Graph request").
+fn retry_after(response: &JsonObject) -> Option<u32> {
+    let headers = response.GetNamedObject(&HSTRING::from("headers")).ok()?;
+    string_or_empty(&headers, "Retry-After").trim().parse().ok()
 }
 
 fn parse_messages(body: &JsonObject) -> Result<Vec<Message>, GraphError> {
@@ -152,6 +159,9 @@ mod tests {
         assert!(matches!(parse_batch(&failed(401)), Err(GraphError::Unauthorized)));
         assert!(matches!(parse_batch(&failed(429)), Err(GraphError::Throttled(None))));
         assert!(matches!(parse_batch(&failed(500)), Err(GraphError::Status(500))));
+        // Design OTK "Graph request": the sub-response's Retry-After is honored.
+        let throttled = r#"{"responses":[{"id":"count","status":429,"headers":{"Retry-After":"30"},"body":{}}]}"#;
+        assert!(matches!(parse_batch(throttled), Err(GraphError::Throttled(Some(30)))));
         assert!(matches!(parse_batch(&batch(1, &[]).replace("latest", "other")), Err(GraphError::Parse(_))));
     }
 }

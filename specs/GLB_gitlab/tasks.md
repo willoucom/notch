@@ -133,3 +133,13 @@ The author chose to have every criterion checked by unit tests rather than by ha
 | AC | Covered by |
 | --- | --- |
 | AC39 | `gitlab::auth::tests::another_address_of_the_instance`, `components::gitlab::tests::add_errors_are_told` |
+
+### Review of the delivered spec against the code
+
+| AC | Covered by |
+| --- | --- |
+| AC14 | The "My merge requests" lane showed "Waiting" first; it now follows spec "Columns": "Feedback to address", "Approved, ready to merge", "Waiting". `components::gitlab::columns::tests::lanes_follow_the_order_of_the_spec` checks the order and the names of both lanes; the tests above only checked clicks and row heights. |
+| AC31 | The kept sign-ins are now deleted by `on_disable` itself, so that GitLab enabled again during a round of checks finds none; read in the code. |
+| CMP AC10 | Disabled while "Copied" shows: the timer is now killed when the component is dropped (`impl Drop for Gitlab`); read in the code. |
+
+Some tests named above prove less than their criterion: AC12 does not check the tab title, AC17 not the clipboard's content, AC27 `network_back_checks_at_once` only that a check is due, AC28 `rounds_every_minute` only the period constant. Those parts rest on the manual checks above.
