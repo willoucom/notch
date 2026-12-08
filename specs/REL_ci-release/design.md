@@ -6,9 +6,10 @@
 - `.github/workflows/daily-release.yml` (new with the daily release): tags `main` once a day and starts `ci.yml` on the tag (AC10, AC11). Gains a `workflow_dispatch` trigger so it can be started by hand (AC16 to AC18).
 - `scripts/next-version.ps1` (new with the daily release): computes the next tag from the existing tags and a UTC date (AC12 to AC14). `scripts/next-version.Tests.ps1` holds its Pester tests.
 - `scripts/check-spec.ps1` (new with the spec conformance check): checks the spec folders a branch changes against the change (AC19 to AC27). `scripts/check-spec.Tests.ps1` holds its Pester tests.
+- `.markdownlint-cli2.jsonc` (new with the Markdown check): the markdownlint configuration of the repository (AC28 to AC30, see "Markdown").
 - `specs/_template/design.md`: "Modules" as a table, and a "Texts" section (see "Template").
 - `src/github_updates/release.rs`: no code change. `Version` already orders `X.Y.Z` as three `u32`s; `versions_compare_as_numbers` gains calendar versions (`2026.12.0 > 0.2.0`, `2026.12.0 > 2026.9.0`) to pin the UPD impact.
-- `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works. It also says how to start the daily release by hand (`gh workflow run daily-release.yml`).
+- `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works. It also says how to start the daily release by hand (`gh workflow run daily-release.yml`). A "Markdown" section (added with the Markdown check) gives the command that runs the check on a computer and its prerequisite, Node.js (AC30).
 - The clippy findings on the current code (collapsible `if`s, a complex type, a manual `div_ceil` and checked division) are fixed in the same pull request, without behavior change (AGENTS.md bug-fix rule).
 
 ## Triggers
@@ -43,6 +44,15 @@ Added for the spec conformance check (AC19 to AC27):
 
 - `actions/checkout` gets `fetch-depth: 0`, so that the pull request's base is in the history and `git diff origin/<base>...HEAD` works. On a pull request, the checked-out ref is GitHub's merge commit, whose first parent is the base.
 - A `Spec conformance` step, pull requests only (`if: github.event_name == 'pull_request'`), right after the checkout and before the toolchain, so that a drift fails fast: `./scripts/check-spec.ps1 -Base origin/${{ github.base_ref }}`. On `main` and on tags there is no base to compare with: the check already ran on the pull request.
+
+Added for the Markdown check (AC28 to AC30): a `Markdown` step right after `Spec conformance` and before the toolchain, so that a Markdown issue fails fast, on every run (pull request, `main`, tag): `npx --yes markdownlint-cli2@0.24.2 "**/*.md"`. Without `--fix`, the linter changes nothing; it prints one line per issue, `<file>:<line> error <rule> <description>`, and exits with 1 (AC28).
+
+## Markdown: `.markdownlint-cli2.jsonc`
+
+- `config`: `default: true` (every rule with its default settings) and `MD013: false` (no line length, AC29).
+- `gitignore: true`: the files `.gitignore` excludes are not linted, so a computer with a build (`target/`), an installer (`dist/`) or worktrees (`.claude/worktrees/`) checks the same files as the run (AC30).
+- The linter reads this file by itself from the repository root, in the run and on a computer: the same command gives the same result (AC30).
+- The version of `markdownlint-cli2` is pinned in the command, in the workflow and in `docs/installation.md`, so that a new release of the linter, which may add rules, does not fail a run on unchanged files. Upgrading it is a change of its own, which fixes what the new version reports.
 
 ## Spec conformance: `scripts/check-spec.ps1`
 
@@ -99,6 +109,8 @@ Added for the spec conformance check (AC19 to AC27):
 SOPS (spec GML, design D6), downloaded by the `build` job, none shipped. GitHub Actions, none shipped: `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` (GitHub's own), `Swatinem/rust-cache` (third party, widely used, build speed only). Pinned to a major version.
 
 Pester 5 (added with the daily release), test only, none shipped: preinstalled on `windows-latest`, where the `build` job runs it (the Windows readmes of `actions/runner-images` list Pester 5). Windows itself ships Pester 3.4, so running the script tests locally needs `Install-Module -Name Pester -Force -SkipPublisherCheck` (Pester's installation guide: the built-in 3.4 is signed with another certificate), documented in `docs/installation.md`.
+
+markdownlint-cli2 (added with the Markdown check), check only, none shipped: the command-line tool of markdownlint, by the author of markdownlint, run with `npx` at a pinned version (see "Markdown"). Node.js and npm are preinstalled on `windows-latest` (the Windows Server 2025 readme of `actions/runner-images` lists Node 22 and npm 10; `npx` comes with npm), so the job needs no setup step and no third-party action. On a computer, it needs Node.js, documented in `docs/installation.md`.
 
 ## Budget impact
 

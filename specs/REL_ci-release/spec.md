@@ -12,7 +12,8 @@ Every change is checked automatically on Windows before it is merged, and every 
   - runs clippy with warnings treated as errors;
   - runs the unit tests;
   - builds the release executable;
-  - builds the installer (spec INS).
+  - builds the installer (spec INS);
+  - checks every Markdown file of the repository (see "Markdown").
 - On every pull request, the run also checks that the specs it changes agree with the change (see "Spec conformance").
 - The run fails if any of these steps fails, and the pull request shows it.
 - The executable and the installer built by the run are downloadable as artifacts of the run.
@@ -30,6 +31,12 @@ A pull request delivers a spec (or an extension of one) together with its code. 
 - **Over budget**: every result the pull request adds to the "Verification results" of a `tasks.md` and reports as over a budget names the issue that tracks it.
 - Each failure names the spec folder, the file and the line that announce what is missing.
 - The same check can be run on a computer before the pull request is opened, with the same result.
+
+### Markdown
+
+- The repository holds one markdownlint configuration, at its root: every rule with its default settings, except the line length.
+- The run checks every Markdown file of the repository against that configuration, without fixing anything. Each issue fails the run and names the file, the line and the rule.
+- The same check can be run on a computer, with the same configuration and the same result.
 
 ### Releases
 
@@ -84,6 +91,9 @@ A pull request delivers a spec (or an extension of one) together with its code. 
 - **AC25** — Given a pull request whose `tasks.md` adds a result over a budget without naming an issue, then the check fails; given it names one (e.g. `#46`), then it passes.
 - **AC26** — Given a pull request that extends a spec, then the files, texts and tests of its earlier deliveries are not checked again; given a pull request that changes no spec folder, then the check passes.
 - **AC27** — Given a branch that fails the check, when the check is run on the computer before the pull request is opened, then it reports the same failures as the run.
+- **AC28** — Given a pull request adding a Markdown file with two headings of the same text, then the check fails and names the file, the line and the rule.
+- **AC29** — Given a Markdown file whose only issue would be a line longer than 80 characters, then the check passes.
+- **AC30** — Given a branch with a Markdown issue, when the check is run on the computer, then it reports the same issue as the run.
 
 ## Impact on existing specs
 
@@ -94,3 +104,4 @@ A pull request delivers a spec (or an extension of one) together with its code. 
 ## Changes
 
 - Spec conformance check on pull requests (section "Spec conformance", AC19 to AC27), so that a spec and its code cannot drift apart unnoticed before a merge (found in the review of the GitLab component, spec GLB).
+- Markdown check on pull requests and pushes to `main` (section "Markdown", AC28 to AC30), so that Markdown issues are caught before a merge instead of piling up on `main`.

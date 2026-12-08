@@ -27,6 +27,10 @@
 - [x] T25 — `docs/installation.md`: running the check before a pull request (AC27)
 - [x] T26 — Outside the CI: AGENTS.md workflow step 9, skills `spec-conformance-review` and `open-pr`
 - [x] T27 — Verification: Pester tests, `scripts/check-spec.ps1` on this branch, and on a throwaway repository with a failing branch; record the results below (AC19 to AC27)
+- [x] T28 — `.markdownlint-cli2.jsonc` at the repository root (AC28, AC29, AC30)
+- [x] T29 — `ci.yml`: the `Markdown` step (AC28)
+- [x] T30 — `docs/installation.md`: the "Markdown" section, Node.js and the command (AC30)
+- [ ] T31 — Verification: the check on this branch on a computer and in the pull request run; a draft pull request, closed without merging, adding a Markdown file with two headings of the same text and a line longer than 80 characters; record the results below (AC28, AC29, AC30)
 
 ## Verification results
 

@@ -37,6 +37,11 @@ jobs:
         if: github.event_name == 'pull_request'
         run: ./scripts/check-spec.ps1 -Base origin/${{ github.base_ref }}
 
+      # Every Markdown file against .markdownlint-cli2.jsonc (REL AC28). The
+      # version is pinned: a new one may add rules (spec REL, "Markdown").
+      - name: Markdown
+        run: npx --yes markdownlint-cli2@0.24.2 "**/*.md"
+
       - name: Version
         id: version
         run: |
