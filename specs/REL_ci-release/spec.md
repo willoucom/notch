@@ -13,8 +13,23 @@ Every change is checked automatically on Windows before it is merged, and every 
   - runs the unit tests;
   - builds the release executable;
   - builds the installer (spec INS).
+- On every pull request, the run also checks that the specs it changes agree with the change (see "Spec conformance").
 - The run fails if any of these steps fails, and the pull request shows it.
 - The executable and the installer built by the run are downloadable as artifacts of the run.
+
+### Spec conformance
+
+A pull request delivers a spec (or an extension of one) together with its code. Before it is merged, the run checks that what the spec folders it changes announce is in the change. Only the lines the pull request adds to `design.md` and `tasks.md` are checked, so that an extension is not held to the files and tests of earlier deliveries; a pull request that changes no spec folder is not checked.
+
+- **Files**: every file named in a row the pull request adds to a module table of a `design.md` is changed by the pull request (added, modified or deleted).
+- **Specs impacted**: every spec named in an entry the pull request adds to an "Impact on existing specs" section has its folder changed by the pull request, unless the entry says "none".
+- **Texts**: every text listed in a "Texts" section the pull request adds to a `design.md` appears in the code.
+- **Dependencies**: every `windows` feature named in a line the pull request adds to a `design.md` is enabled in `Cargo.toml`.
+- **Tests**: every Rust test named by its path (`module::tests::name`) in a line the pull request adds to the "Verification results" of a `tasks.md` exists in the code.
+- **Tasks**: every task of a `tasks.md` the pull request changes is checked.
+- **Over budget**: every result the pull request adds to the "Verification results" of a `tasks.md` and reports as over a budget names the issue that tracks it.
+- Each failure names the spec folder, the file and the line that announce what is missing.
+- The same check can be run on a computer before the pull request is opened, with the same result.
 
 ### Releases
 
@@ -60,8 +75,22 @@ Every change is checked automatically on Windows before it is merged, and every 
 - **AC16** — Given the latest commit of `main` carries no `vX.Y.Z` tag, when the daily release is started by hand, then that commit is tagged with the next version and published as in AC10.
 - **AC17** — Given the latest commit of `main` already carries a `vX.Y.Z` tag, when the daily release is started by hand, then no tag is created and no release is published.
 - **AC18** — Given the daily release can be started by hand, then it still runs once a day on its own.
+- **AC19** — Given a pull request whose `design.md` adds a module table row naming a file the pull request does not change, then the check fails and names that file, its spec folder and the design line.
+- **AC20** — Given a pull request whose spec adds an "Impact on existing specs" entry for another spec whose folder the pull request does not change, then the check fails; given the entry says "none", then it passes.
+- **AC21** — Given a pull request whose `design.md` adds a "Texts" section with a text the code does not contain, then the check fails and names the text.
+- **AC22** — Given a pull request whose `design.md` names a `windows` feature that `Cargo.toml` does not enable, then the check fails.
+- **AC23** — Given a pull request whose `tasks.md` adds a verification result naming a test that does not exist in the code, then the check fails and names the test.
+- **AC24** — Given a pull request whose `tasks.md` has an unchecked task, then the check fails.
+- **AC25** — Given a pull request whose `tasks.md` adds a result over a budget without naming an issue, then the check fails; given it names one (e.g. `#46`), then it passes.
+- **AC26** — Given a pull request that extends a spec, then the files, texts and tests of its earlier deliveries are not checked again; given a pull request that changes no spec folder, then the check passes.
+- **AC27** — Given a branch that fails the check, when the check is run on the computer before the pull request is opened, then it reports the same failures as the run.
 
 ## Impact on existing specs
 
 - **UPD**: release versions move from `0.2.0` to `2026.12.0`; an installed Notch must see `2026.12.0` as newer than `0.2.0`, comparing versions part by part as numbers (UPD AC1, AC5).
 - **INS**: unchanged; the installer carries the version taken from the tag (AC5), so its name becomes `notch-setup-2026.12.0.exe` (INS AC8).
+- Spec conformance (AC19 to AC27): every spec's `design.md` lists the texts the user sees in a "Texts" section (`specs/_template/`), so that they can be checked (AC21). Existing specs are not rewritten: only the lines a pull request adds are checked (AC26).
+
+## Changes
+
+- Spec conformance check on pull requests (section "Spec conformance", AC19 to AC27), so that a spec and its code cannot drift apart unnoticed before a merge (found in the review of the GitLab component, spec GLB).

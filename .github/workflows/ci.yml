@@ -27,6 +27,15 @@ jobs:
       SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          # The pull request's base must be in the history (spec conformance).
+          fetch-depth: 0
+
+      # The spec folders a pull request changes agree with the change (REL
+      # AC19 to AC27). On main and on tags, it already ran on the pull request.
+      - name: Spec conformance
+        if: github.event_name == 'pull_request'
+        run: ./scripts/check-spec.ps1 -Base origin/${{ github.base_ref }}
 
       - name: Version
         id: version

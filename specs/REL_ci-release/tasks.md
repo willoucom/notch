@@ -21,6 +21,12 @@
 - [x] T19 — `daily-release.yml`: `workflow_dispatch` trigger, failure before tagging on any ref other than `main` (AC16, AC17, AC18)
 - [x] T20 — `docs/installation.md`: starting the daily release by hand
 - [x] T21 — Verification of `daily-release.yml` in a throwaway repository: a run started by hand on an untagged `main` tags it and dispatches `ci.yml`, a second one does nothing, a run started by hand on another branch fails and tags nothing, the schedule still triggers runs (AC16, AC17, AC18)
+- [x] T22 — `scripts/check-spec.ps1` and its Pester tests `scripts/check-spec.Tests.ps1` (AC19 to AC26)
+- [x] T23 — `ci.yml`: `fetch-depth: 0` and the `Spec conformance` step on pull requests (AC19 to AC27)
+- [x] T24 — `specs/_template/design.md`: "Modules" as a table, "Texts" section (AC19, AC21)
+- [x] T25 — `docs/installation.md`: running the check before a pull request (AC27)
+- [x] T26 — Outside the CI: AGENTS.md workflow step 9, skills `spec-conformance-review` and `open-pr`
+- [x] T27 — Verification: Pester tests, `scripts/check-spec.ps1` on this branch, and on a throwaway repository with a failing branch; record the results below (AC19 to AC27)
 
 ## Verification results
 
@@ -39,3 +45,6 @@
 - Impact on UPD: `versions_compare_as_numbers` in `src/github_updates/release.rs`.
 - AC16, AC17, verified in a throwaway private repository holding this branch's `daily-release.yml`, `scripts/next-version.ps1` and a `ci.yml` that prints its ref, with `v2026.12.0` on the first commit, an untagged second commit on `main` and a branch `other`: started by hand on `other`, the run failed with `refs/heads/other is not main: the daily release only tags main` and created no tag; started by hand on `main`, it tagged the second commit `v2026.12.1` and started `ci.yml`, whose run printed `ref_type=tag ref_name=v2026.12.1`; started by hand on `main` again, it printed `The latest commit of main is already released`, created no tag and started no run. Repository deleted afterwards.
 - AC18, checked in `.github/workflows/daily-release.yml`: the `schedule` trigger stays next to `workflow_dispatch`; GitHub runs a workflow when any one of the events under `on:` occurs (GitHub Actions documentation, "Using multiple events").
+- AC19 to AC26: Pester tests of `scripts/check-spec.Tests.ps1` (`fails on a module table file the branch does not change`, `passes on a module table file the branch adds`, `passes on a module table file the branch renames`, `does not take a comment in a code block for a heading`, `fails on an impacted spec whose folder is not changed`, `passes on an impact that says none, or whose spec is changed`, `checks the texts the user sees against the code`, `checks the windows features named against Cargo.toml`, `checks the tests named in the verification results`, `fails on an unchecked task`, `asks a result over a budget for its issue`, `leaves earlier deliveries and branches without spec alone`), each on a throwaway Git repository; they pass in Windows PowerShell 5.1 with Pester 6.3.0, and run in the `Script tests` step of the pull request run.
+- AC19, AC21 to AC25, by hand in Windows PowerShell 5.1 on a throwaway repository whose branch named a file it did not change, a text with an accent absent from the code, `Win32_System_Ole`, a test that does not exist, a result marked `Over` without an issue and an unchecked task: the script printed one line per failure, each with its file and line, and exited with 1.
+- AC24, AC27: `scripts/check-spec.ps1` on this branch, committed with T27 still unchecked, printed `specs/REL_ci-release/tasks.md:29: unchecked task` and exited with 1; once T27 was checked, it printed nothing and exited with 0. The `Spec conformance` step of the pull request run runs the same script on the same commits.

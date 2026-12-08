@@ -106,12 +106,23 @@ GitHub disables the scheduled workflow after 60 days without activity in the rep
 
 ### Script tests
 
-`scripts/next-version.ps1` computes the next version; its tests use Pester 5, while Windows ships Pester 3.4. Install it once (from Pester's installation guide), then run the tests:
+`scripts/next-version.ps1` computes the next version and `scripts/check-spec.ps1` checks spec conformance; their tests use Pester 5 or later, while Windows ships Pester 3.4. Install it once (from Pester's installation guide): Windows PowerShell first needs the NuGet provider to install modules. Then run the tests:
 
 ```powershell
-Install-Module -Name Pester -Force -SkipPublisherCheck
+Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force
+Install-Module -Name Pester -Scope CurrentUser -Force -SkipPublisherCheck
 Invoke-Pester scripts
 ```
+
+### Spec conformance
+
+Every pull request runs `scripts/check-spec.ps1` (spec REL, "Spec conformance"): the spec folders a branch changes must agree with the change. Run it before opening a pull request, from the repository root, once the branch is committed and `origin` fetched:
+
+```powershell
+./scripts/check-spec.ps1
+```
+
+It prints one line per failure and exits with 1, or prints nothing. `-Base <ref>` compares with another ref than `origin/main`.
 
 ## Troubleshooting
 
