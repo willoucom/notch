@@ -124,6 +124,22 @@ Every pull request runs `scripts/check-spec.ps1` (spec REL, "Spec conformance"):
 
 It prints one line per failure and exits with 1, or prints nothing. `-Base <ref>` compares with another ref than `origin/main`.
 
+### Markdown
+
+Every run checks the Markdown files of the repository against `.markdownlint-cli2.jsonc` (spec REL, "Markdown"). The check needs Node.js:
+
+```powershell
+winget install OpenJS.NodeJS.LTS
+```
+
+Then, from the repository root:
+
+```powershell
+npx --yes markdownlint-cli2@0.24.2 "**/*.md"
+```
+
+It prints one line per issue, with the file, the line and the rule, and exits with 1, or reports `0 issues`.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

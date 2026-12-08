@@ -1,0 +1,12 @@
+// markdownlint configuration of the repository (spec REL, "Markdown").
+{
+  "config": {
+    // Every rule, with its default settings...
+    "default": true,
+    // ...except the line length (REL AC29).
+    "MD013": false
+  },
+  // The files .gitignore excludes (builds, worktrees) are not checked, so a
+  // computer checks the same files as the CI run (REL AC30).
+  "gitignore": true
+}
