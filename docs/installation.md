@@ -54,11 +54,11 @@ cargo build --release
 cargo run --release
 ```
 
-### Gmail sign-in (optional)
+### Gmail and GitLab.com sign-ins (optional)
 
-Notch's Google client ID and secret are encrypted in `secrets/google.enc.env` (spec GML, design D6). `build.rs` decrypts them with [SOPS](https://getsops.io/) and the age key of the author of Notch (`docs/maintainer/gmail-registration.md`). Without SOPS or the key, the build succeeds and warns `Gmail sign-in disabled in this build`: everything works except the Gmail sign-in.
+Notch's Google client ID and secret are encrypted in `secrets/google.enc.env` (spec GML, design D6), and its GitLab.com application ID in `secrets/gitlab.enc.env` (spec GLB, design D7). `build.rs` decrypts them with [SOPS](https://getsops.io/) and the age key of the author of Notch (`docs/maintainer/gmail-registration.md`). Without SOPS or the key, the build succeeds and warns `Gmail sign-in disabled in this build` and `GitLab.com sign-in disabled in this build`: everything works except these sign-ins.
 
-To build with the Gmail sign-in, install SOPS, for instance with [Scoop](https://scoop.sh/):
+To build with these sign-ins, install SOPS, for instance with [Scoop](https://scoop.sh/):
 
 ```powershell
 scoop install sops --independent
@@ -121,5 +121,7 @@ Invoke-Pester scripts
 | `cargo` not found right after installing | `PATH` not reloaded | Reopen the terminal |
 | `winget install` of the Build Tools does nothing | Existing installation | `setup.exe modify` (section 2) |
 | `Inno Setup 6 (ISCC.exe) not found` | Inno Setup missing | `winget install JRSoftware.InnoSetup` (section 4) |
-| `Gmail sign-in disabled in this build: sops was not found` | SOPS missing | Section 3, "Gmail sign-in" |
-| `Gmail sign-in disabled in this build: sops could not decrypt …` | Key missing | Section 3, "Gmail sign-in" |
+| `Gmail sign-in disabled in this build: sops was not found` | SOPS missing | Section 3, "Gmail and GitLab.com sign-ins" |
+| `Gmail sign-in disabled in this build: sops could not decrypt …` | Key missing | Section 3, "Gmail and GitLab.com sign-ins" |
+| `GitLab.com sign-in disabled in this build: sops was not found` | SOPS missing | Section 3, "Gmail and GitLab.com sign-ins" |
+| `GitLab.com sign-in disabled in this build: sops could not decrypt …` | Key missing | Section 3, "Gmail and GitLab.com sign-ins" |

@@ -6,8 +6,11 @@
     Starts the binary, lets the application settle and measures at rest. Then
     (unless -NoToggle) starts a second run with --measure-toggle, where the
     island expands and collapses by itself every 700 ms, and measures that
-    cost 3 times, keeping the median. The mouse is never moved: the user can
-    keep working during the measurement.
+    cost 3 times, keeping the median. Then (unless -NoTabs) a third run with
+    --measure-tabs, where the island expands, switches between "Home" and the
+    first component tab and collapses by itself a few times, then rests:
+    measured at rest again (spec SKL, AC42). The mouse is never moved: the user
+    can keep working during the measurement.
 
 .EXAMPLE
     cargo build --release; ./scripts/measure.ps1
@@ -20,7 +23,8 @@ param(
     [int]$IdleSeconds = 10,
     [int]$ToggleSeconds = 10,
     [int]$ToggleRuns = 3,
-    [switch]$NoToggle
+    [switch]$NoToggle,
+    [switch]$NoTabs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +41,8 @@ $BudgetPrivateWorkingSetMB = 8
 # Startup work (first checks of the enabled components) is over after this delay.
 $SettleSeconds = 3
 $ToggleSettleSeconds = 10
+# --measure-tabs switches for about 21 s after launch, then rests.
+$TabsSettleSeconds = 25
 
 function Measure-Cpu([System.Diagnostics.Process]$Process, [int]$Seconds) {
     $Process.Refresh()
@@ -46,6 +52,24 @@ function Measure-Cpu([System.Diagnostics.Process]$Process, [int]$Seconds) {
     $Process.Refresh()
     $cpu = ($Process.TotalProcessorTime - $cpuStart).TotalMilliseconds
     return [math]::Round(100 * $cpu / $clock.Elapsed.TotalMilliseconds, 2)
+}
+
+function Measure-Memory([System.Diagnostics.Process]$Process) {
+    $Process.Refresh()
+    $privateMB = [math]::Round($Process.PrivateMemorySize64 / 1MB, 2)
+    # Private working set: resident pages that belong to this process only (not shared DLL pages).
+    $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($Process.Id)"
+    return $privateMB, [math]::Round($perf.WorkingSetPrivate / 1MB, 2)
+}
+
+function New-IdleResults([string]$Suffix, [double]$IdleCpu, [double]$PrivateMB, [double]$PrivateWorkingSetMB) {
+    if ($IdleSeconds -ge $PeriodicIdleSeconds) {
+        New-Result "CPU at rest ($IdleSeconds s, periodic check)$Suffix" $IdleCpu $BudgetPeriodicIdleCpu '%'
+    } else {
+        New-Result "CPU at rest$Suffix" $IdleCpu $BudgetIdleCpu '%' -Inclusive
+    }
+    New-Result "Private memory at rest$Suffix" $PrivateMB $BudgetPrivateMB 'MB'
+    New-Result "Private working set at rest$Suffix" $PrivateWorkingSetMB $BudgetPrivateWorkingSetMB 'MB'
 }
 
 function New-Result([string]$Name, [double]$Value, [double]$Budget, [string]$Unit, [switch]$Inclusive) {
@@ -72,21 +96,8 @@ try {
     Start-Sleep -Seconds $SettleSeconds
 
     $idleCpu = Measure-Cpu $process $IdleSeconds
-    $process.Refresh()
-    $privateMB = [math]::Round($process.PrivateMemorySize64 / 1MB, 2)
-    # Private working set: resident pages that belong to this process only (not shared DLL pages).
-    $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($process.Id)"
-    $privateWorkingSetMB = [math]::Round($perf.WorkingSetPrivate / 1MB, 2)
-
-    $results = @(
-        if ($IdleSeconds -ge $PeriodicIdleSeconds) {
-            New-Result "CPU at rest ($IdleSeconds s, periodic check)" $idleCpu $BudgetPeriodicIdleCpu '%'
-        } else {
-            New-Result 'CPU at rest' $idleCpu $BudgetIdleCpu '%' -Inclusive
-        }
-        New-Result 'Private memory at rest' $privateMB $BudgetPrivateMB 'MB'
-        New-Result 'Private working set at rest' $privateWorkingSetMB $BudgetPrivateWorkingSetMB 'MB'
-    )
+    $privateMB, $privateWorkingSetMB = Measure-Memory $process
+    $results = @(New-IdleResults '' $idleCpu $privateMB $privateWorkingSetMB)
 
     if (-not $NoToggle) {
         Stop-Notch $process
@@ -96,6 +107,15 @@ try {
         $median = ($runs | Sort-Object)[[math]::Floor(($runs.Count - 1) / 2)]
         Write-Host "CPU expanding and collapsing, $ToggleRuns runs of $ToggleSeconds s: $($runs -join ' / ') %"
         $results += New-Result 'CPU expanding and collapsing (median)' $median $BudgetToggleCpu '%'
+    }
+
+    if (-not $NoTabs) {
+        Stop-Notch $process
+        $process = Start-Process -FilePath $Exe -ArgumentList '--measure-tabs' -PassThru
+        Start-Sleep -Seconds $TabsSettleSeconds
+        $idleCpu = Measure-Cpu $process $IdleSeconds
+        $privateMB, $privateWorkingSetMB = Measure-Memory $process
+        $results += New-IdleResults ' after tab switches' $idleCpu $privateMB $privateWorkingSetMB
     }
 
     $results | Format-Table -AutoSize
