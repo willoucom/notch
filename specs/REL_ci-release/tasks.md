@@ -27,6 +27,10 @@
 - [x] T25 — `docs/installation.md`: running the check before a pull request (AC27)
 - [x] T26 — Outside the CI: AGENTS.md workflow step 9, skills `spec-conformance-review` and `open-pr`
 - [x] T27 — Verification: Pester tests, `scripts/check-spec.ps1` on this branch, and on a throwaway repository with a failing branch; record the results below (AC19 to AC27)
+- [x] T28 — `.markdownlint-cli2.jsonc` at the repository root (AC28, AC29, AC30)
+- [x] T29 — `ci.yml`: the `Markdown` step (AC28)
+- [x] T30 — `docs/installation.md`: the "Markdown" section, Node.js and the command (AC30)
+- [x] T31 — Verification: the check on this branch on a computer; a draft pull request, closed without merging, adding a Markdown file with two headings of the same text and a line longer than 80 characters; record the results below (AC28, AC29, AC30)
 
 ## Verification results
 
@@ -48,3 +52,5 @@
 - AC19 to AC26: Pester tests of `scripts/check-spec.Tests.ps1` (`fails on a module table file the branch does not change`, `passes on a module table file the branch adds`, `passes on a module table file the branch renames`, `does not take a comment in a code block for a heading`, `fails on an impacted spec whose folder is not changed`, `passes on an impact that says none, or whose spec is changed`, `checks the texts the user sees against the code`, `checks the windows features named against Cargo.toml`, `checks the tests named in the verification results`, `fails on an unchecked task`, `asks a result over a budget for its issue`, `leaves earlier deliveries and branches without spec alone`), each on a throwaway Git repository; they pass in Windows PowerShell 5.1 with Pester 6.3.0, and run in the `Script tests` step of the pull request run.
 - AC19, AC21 to AC25, by hand in Windows PowerShell 5.1 on a throwaway repository whose branch named a file it did not change, a text with an accent absent from the code, `Win32_System_Ole`, a test that does not exist, a result marked `Over` without an issue and an unchecked task: the script printed one line per failure, each with its file and line, and exited with 1.
 - AC24, AC27: `scripts/check-spec.ps1` on this branch, committed with T27 still unchecked, printed `specs/REL_ci-release/tasks.md:29: unchecked task` and exited with 1; once T27 was checked, it printed nothing and exited with 0. The `Spec conformance` step of the pull request run runs the same script on the same commits.
+- AC28, AC29: draft pull request #55, closed without merging, added `markdownlint-test.md` with two `## Same heading` headings and a line longer than 80 characters; the `Markdown` step of its run failed with `markdownlint-test.md:7 error MD024/no-duplicate-heading Multiple headings with the same content [Context: "Same heading"]`, the only issue reported: the long line passed.
+- AC30: `npx --yes markdownlint-cli2@0.24.2 "**/*.md"` on a computer, on the commit of #55, printed the same line as its run and exited with 1; on this branch, it linted every Markdown file of the repository (`Linting:` the same number of files as the run of #55, less `markdownlint-test.md`), reported no issue and exited with 0.
