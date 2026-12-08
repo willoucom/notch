@@ -90,7 +90,7 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 - The probes (`examples/gmail_probe.rs`, `examples/google_calendar_probe.rs`) include `src/storage.rs` with the store; built in debug, they use the debug build's kept sign-ins.
 - Unit tests (run in debug): the settings path ends with `NotchDev\settings.ini` and a kept sign-in's target name starts with `NotchDev/Gmail/`.
 
-### Files changed
+### Files changed for debug builds kept apart
 
 | File | Change |
 | --- | --- |
@@ -101,7 +101,7 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 | `src/google/mod.rs` | `prefix` without `Notch/`. |
 | `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs` | Include `src/storage.rs`. |
 
-### Budget impact
+### Budget impact of debug builds kept apart
 
 None: a constant chosen at compile time.
 
@@ -159,7 +159,7 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 | `TaskbarCreated` | Registers the appbar again, as the tray icon (Explorer restart). |
 | `WM_DESTROY` | `ABM_REMOVE`. |
 
-### Files changed
+### Files changed for minimizing
 
 | File | Change |
 | --- | --- |
@@ -183,7 +183,7 @@ Added for the GitLab board (spec GLB, issue #42): a component can show content t
 - **Clicks**: a click on a header (held for the double-click time as every click, design "Minimizing to a line") changes `tab` and relayouts at once, in a single frame (AC37). On a component tab, clicks below the header row go to `on_tab_click` of that component only.
 - **Surface**: `layout` sizes the canvas for the shown tab: on Home, today's size plus the header row; on a component tab, its `tab_size`, bounded by the monitor's work area less 16 DIP on each side (AC41), centered at the top. On collapse, `on_tab_closed` is called and the canvas goes back to the Home size: the larger bitmap is freed (AC42).
 
-### Files changed
+### Files changed for tabs
 
 | File | Change |
 | --- | --- |

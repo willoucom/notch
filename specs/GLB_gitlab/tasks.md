@@ -125,7 +125,7 @@ The author chose to have every criterion checked by unit tests rather than by ha
 ### T9 — Sign-in that cannot start
 
 | AC | Covered by |
-|---|---|
+| --- | --- |
 | AC38 | `components::gitlab::tests::a_sign_in_that_cannot_start_opens_add_account`; checked by hand: with the application deleted on a self-managed instance, a click on the "Sign in" row opens "Add account" for that instance, which says that the instance does not know this application ID |
 
 ### T10 — An address other than the instance's own

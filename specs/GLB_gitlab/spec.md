@@ -59,13 +59,13 @@ For both ways:
 
 Every merge request is in exactly one column.
 
-**My merge requests**
+#### My merge requests
 
 - **Feedback to address**: someone else commented on it since the user's last action on it (a commit pushed or a comment of theirs), in a thread that is not resolved. A plain comment, outside any thread, of someone who currently approves the merge request does not count.
 - **Approved, ready to merge**: not a draft, approved, and no feedback to address.
 - **Waiting**: every other merge request of the user.
 
-**Others' merge requests**
+#### Others' merge requests
 
 - **Updated since your feedback**: the user commented on it, and commits were pushed after the user's last comment.
 - **To review**: the user has not commented on it yet.
