@@ -40,6 +40,8 @@ Added for spec GML (design D6), so that the released `notch.exe` can sign in to 
 
 Added for spec GLB (design D7), so that the released `notch.exe` can sign in to GitLab.com: `build.rs` also decrypts `secrets/gitlab.enc.env` with the same SOPS and the same `SOPS_AGE_KEY`; the workflow is unchanged.
 
+Added for spec OTK (design D2), so that the released `notch.exe` can sign in to Outlook 365: `build.rs` also decrypts `secrets/microsoft.enc.env` with the same SOPS and the same `SOPS_AGE_KEY`; the workflow is unchanged.
+
 Added for the spec conformance check (AC19 to AC27):
 
 - `actions/checkout` gets `fetch-depth: 0`, so that the pull request's base is in the history and `git diff origin/<base>...HEAD` works. On a pull request, the checked-out ref is GitHub's merge commit, whose first parent is the base.
