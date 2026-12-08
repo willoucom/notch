@@ -27,6 +27,8 @@
 - [x] T25 — `--simulate-mail` argument, `SIMULATE_MAIL_TIMER_ID`, the five-step scenario, debug builds only (AC30, AC31, AC33)
 - [x] T26 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, fix findings
 - [x] T27 — Play the scenario with screen captures, check AC30 to AC34, record the results below
+- [x] T28 — Tabs (design "Tabs"): tab methods of `Component`, `App::tab`, header row (always shown, hidden during a notification), clicks on headers, canvas size per tab and back to the Home size on collapse; bodies below the header row (AC35 to AC41)
+- [x] T29 — Check AC35 to AC42 by hand with the GitLab tab (spec GLB T8), `scripts/measure.ps1` on a release build (AC9, AC10, AC42); record the results below
 - [x] T30 — `src/storage.rs` (`ROOT`), settings folder and kept sign-in names after it, `Service::prefix` without `Notch/`, probes including `src/storage.rs`; unit tests of the debug names (design "Debug builds kept apart"; AC43, AC44). T28 and T29 are the tabs of spec GLB.
 - [x] T31 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, `cargo test`; check AC43 and AC44 by hand next to an installed Notch, check that the installed Notch keeps its accounts, record the results below
 
@@ -167,3 +169,55 @@ Debug build started with `--simulate-mail` by a script: screenshots of the top o
 | AC44 | Temporary test, not kept: `store::save`, `load_all` and `delete` with a made-up address on the real Credential Manager, `cmdkey /list` | Saved as `NotchDev/Gmail/<address>`, listed back, deleted; the `Notch/` credentials unchanged | OK |
 | AC44 | Gmail enabled in the debug build's panel, signed in, then disabled; `cmdkey /list` after each step | Sign-in asked; kept as `NotchDev/Gmail/<address>`; deleted when Gmail is disabled; `Notch/Gmail/<address>` and `Notch/GoogleCalendar/<address>` unchanged throughout | OK |
 | AC43, AC44 | Debug build quit, installed Notch quit and restarted | Its own settings shown; its Gmail account shown without a sign-in | OK |
+
+### Tabs (T29)
+
+Debug build with the GitLab component (spec GLB, T8):
+
+| Criterion | Check | Result |
+| --- | --- | --- |
+| AC35 | GitLab disabled, island expanded: the "Home" header alone, highlighted | OK |
+| AC36 | GitLab enabled, island expanded: "Home" and "GitLab" below the clock, "Home" highlighted, the main tab as before | OK |
+| AC37 | "GitLab" header clicked: the GitLab tab at once, the island resized and centered, the active window keeps the focus | OK |
+| AC38 | GitLab tab shown, mouse out of the island and back: the island expands on the main tab | OK |
+| AC39 | GitLab enabled, "Simulate new mail" in the menu: the clock and the notification card, no tab header | OK |
+| AC40 | GitLab tab shown, mouse on the island, "GitLab" unchecked with the keyboard in the panel: the island shows the main tab at once | OK |
+| AC41 | Not checked by hand (no monitor of the author narrower than the 980 DIPs the GitLab tab needs). Unit tests: `island::tests::a_tab_is_no_wider_than_the_monitor` (the island's width within the work area less the margins), `components::gitlab::board::tests::rows_shrink_to_fit_a_short_monitor` (the board's width and rows within the size it is given) | OK (unit tests) |
+
+`scripts/measure.ps1` on a release build with the tabs, clock and update checks enabled (the "Home" header alone):
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest | 0 % | <= 0 % | OK (AC9) |
+| Private memory at rest | 5.68 MB | < 10 MB | OK (AC9) |
+| Private working set at rest | 3.66 MB | < 8 MB | OK (AC9) |
+| CPU expanding and collapsing every 700 ms (median of 0.16 / 0.31 / 0.47 %) | 0.31 % | < 2 % | OK (AC10) |
+
+`scripts/measure.ps1 -IdleSeconds 120` on a release build, clock, update checks and GitLab enabled (two accounts), with the `--measure-tabs` phase added for AC42:
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest (120 s, periodic check) | 0.01 % | < 0.1 % | OK |
+| Private memory at rest | 8.48 MB | < 10 MB | OK |
+| Private working set at rest | 5.68 MB | < 8 MB | OK |
+| CPU expanding and collapsing every 700 ms (median of 0 / 0.31 / 0.16 %) | 0.16 % | < 2 % | OK |
+| CPU at rest after tab switches (120 s, periodic check) | 0.01 % | < 0.1 % | OK (AC42) |
+| Private memory at rest after tab switches | 12.09 MB | < 10 MB | Over (AC42) |
+| Private working set at rest after tab switches | 7.29 MB | < 8 MB | OK (AC42) |
+
+AC42 is over on private memory. It is not a leak: over 30 cycles of `--measure-tabs` private memory stays between 12 and 14.5 MB without growing. The first expansion alone costs about 2.2 MB (clock and update checks only: 5.6 MB never expanded, 7.8 MB after expansions), the GitLab tab's larger surface about 1.7 MB and drawing its board about 1.5 MB; this memory is not given back when the island collapses (the surface shrinks back, the board is released, the heap stays committed). The budgets were so far measured on a never-expanded island: the state and budgets of the P2 memory measurement are revised in issue #46.
+
+#### Tabs: unit tests
+
+As for spec GLB, every tab criterion has unit tests; the headers are drawn into an off-screen surface to click on them.
+
+| Criterion | Tests |
+| --- | --- |
+| AC35 | `components::tabs::tests::home_comes_first_and_always`, `components::tests::disabling_the_shown_tab_goes_back_home` |
+| AC36 | `components::tabs::tests::home_comes_first_and_always` |
+| AC37 | `components::tabs::tests::a_click_on_a_header_names_its_tab`, `components::tests::a_header_click_shows_its_tab` |
+| AC38 | `components::tests::collapsing_goes_back_home` |
+| AC39 | `island::tests::no_headers_during_a_notification` |
+| AC40 | `components::tests::disabling_the_shown_tab_goes_back_home` |
+| AC41 | `island::tests::a_tab_is_no_wider_than_the_monitor`, `components::gitlab::board::tests::rows_shrink_to_fit_a_short_monitor` |
+| AC42 | Measured (`scripts/measure.ps1`, above; issue #46) |

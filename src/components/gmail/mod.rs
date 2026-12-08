@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
 use windows::core::Result;
 
 use super::mailbox::{self, Click, Labels, Mail, Mailbox};
-use super::{Component, Descriptor, Frame, Host, OptionDescriptor, Point, Response, SystemEvent};
+use super::{Component, Descriptor, Extras, Frame, Host, OptionDescriptor, Point, Response, SystemEvent};
 use crate::google::worker::{Command, Problem, Update, Worker};
 use crate::google::{GMAIL, message_link, open_link};
 use inbox::Inbox;
@@ -25,6 +25,7 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
     enabled_by_default: false,
     options: &[OptionDescriptor { id: "notify", name: "Notify on new mail", default: true }],
     accounts: true,
+    extras: Extras::NONE,
     create: Gmail::create,
 };
 /// Index of the "notify" option.

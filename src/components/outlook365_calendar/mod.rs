@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
 use windows::core::Result;
 
 use super::calendar::{self, Calendar, Click, Labels};
-use super::{Component, Descriptor, Frame, Host, Point, Response, Side, SystemEvent, Urgency};
+use super::{Component, Descriptor, Extras, Frame, Host, Point, Response, Side, SystemEvent, Urgency};
 use crate::microsoft365::open_link;
 use crate::microsoft365::worker::{Command, Job, Problem, Update, Worker};
 use events::Event;
@@ -26,6 +26,7 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
     enabled_by_default: false,
     options: &[],
     accounts: false,
+    extras: Extras::NONE,
     create: Outlook365Calendar::create,
 };
 

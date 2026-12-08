@@ -12,6 +12,7 @@ pub mod calendar;
 pub mod clock;
 pub mod fonts;
 pub mod gmail;
+pub mod gitlab;
 pub mod google_calendar;
 pub mod list;
 pub mod mailbox;
@@ -20,6 +21,7 @@ pub mod outlook365;
 pub mod outlook365_calendar;
 #[cfg(debug_assertions)]
 pub mod simulated_mailbox;
+pub mod tabs;
 
 use std::any::Any;
 
@@ -30,6 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::Result;
 
 use notifications::{CARD_HEIGHT, Notification, Notifications, Sender};
+use tabs::{Headers, Tab};
 
 /// Posted by a component (from any thread) to the island window:
 /// `wparam` = slot and generation, `lparam` = boxed payload.
@@ -56,6 +59,10 @@ pub struct Frame {
     /// The island shows its expanded shape.
     pub expanded: bool,
     pub scale: f32,
+    /// The row of tab headers, when shown (SKL "Tabs").
+    pub headers: Option<D2D_RECT_F>,
+    /// The area of a component tab, below the headers; unused on "Home".
+    pub tab: D2D_RECT_F,
 }
 
 #[derive(Clone, Copy)]
@@ -147,6 +154,10 @@ pub struct Host {
     pub scale: f32,
     /// State of each of the descriptor's options.
     pub options: Vec<bool>,
+    /// Value of each of the descriptor's text options (`Extras::texts`).
+    pub texts: Vec<String>,
+    /// The items the user unchecked in the panel (`Extras::items`).
+    pub ignored: Vec<String>,
     /// Enabled by the user in the settings panel, not restored at launch.
     pub by_user: bool,
     pub poster: Poster,
@@ -252,6 +263,95 @@ pub trait Component {
     fn remove_account(&mut self, _address: &str) -> Response {
         Response::NONE
     }
+
+    /// The header of the component's own tab in the expanded island; `None`:
+    /// no tab (SKL "Tabs").
+    fn tab_title(&self) -> Option<String> {
+        None
+    }
+
+    /// The tab's size in DIPs: the island's width, and the height of the
+    /// content below the headers; each at most `max`.
+    fn tab_size(&self, _max: (f32, f32)) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+
+    /// Draws the tab's content in `rect` (physical pixels).
+    fn draw_tab(&mut self, _target: &ID2D1RenderTarget, _rect: &D2D_RECT_F, _scale: f32) {}
+
+    /// Click on the tab's content, in physical pixels.
+    fn on_tab_click(&mut self, _point: Point) -> Response {
+        Response::NONE
+    }
+
+    /// The tab is no longer shown: what only it needed is released.
+    fn on_tab_closed(&mut self) {}
+
+    /// A text option changed in the settings panel.
+    fn on_text(&mut self, _text: usize, _value: &str) -> Response {
+        Response::NONE
+    }
+
+    /// The items the component knows now, for the panel's list (`Extras::items`).
+    fn items(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The user unchecked or checked items in the panel: `ignored` holds the unchecked ones.
+    fn on_ignored(&mut self, _ignored: &[String]) -> Response {
+        Response::NONE
+    }
+
+    /// "Add account" filled in the panel's prompt (see `take_prompt`).
+    fn add_account_with(&mut self, _request: AccountRequest) -> Response {
+        Response::NONE
+    }
+
+    /// The result of the last "Add account" since the previous call: `Err`
+    /// holds the text the panel shows.
+    fn take_add_result(&mut self) -> Option<std::result::Result<(), String>> {
+        None
+    }
+
+    /// The panel's prompt to open for a new sign-in of an account: its
+    /// instance's address, and whether it uses a personal access token.
+    fn take_prompt(&mut self) -> Option<(String, bool)> {
+        None
+    }
+}
+
+/// The results of "Add account" by component, and the prompt to open:
+/// component, address, personal access token.
+pub type PanelRequests = (Vec<(usize, std::result::Result<(), String>)>, Option<(usize, String, bool)>);
+
+/// What the panel's "Add account" prompt asks for (spec GLB "Accounts and access").
+#[derive(Clone, Debug, PartialEq)]
+pub enum AccountRequest {
+    /// The browser sign-in of an instance whose application Notch knows (GitLab.com).
+    SignIn { address: String },
+    /// The browser sign-in with the application ID of a self-managed instance.
+    Application { address: String, id: String },
+    /// A personal access token of a self-managed instance.
+    Token { address: String, token: String },
+}
+
+/// A text option of a component, shown as an edit control in the panel.
+pub struct TextDescriptor {
+    /// Key in the settings file, after `<component id>.`.
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+/// What a component adds to the settings panel besides its options and accounts.
+pub struct Extras {
+    pub texts: &'static [TextDescriptor],
+    /// The label of a list of items with a checkbox each, kept as the
+    /// unchecked ones under `<component id>.ignored`; `None`: no list.
+    pub items: Option<&'static str>,
+}
+
+impl Extras {
+    pub const NONE: Self = Self { texts: &[], items: None };
 }
 
 pub struct OptionDescriptor {
@@ -272,13 +372,14 @@ pub struct Descriptor {
     pub options: &'static [OptionDescriptor],
     /// Signs in to several accounts, listed in the settings panel (CMP AC17).
     pub accounts: bool,
+    pub extras: Extras,
     pub create: fn(Host) -> Result<Box<dyn Component>>,
 }
 
 /// Every component the application knows, in display order
 /// (indicators are laid out from the right edge in this order).
 pub static REGISTRY: &[Descriptor] =
-    &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, gmail::DESCRIPTOR, outlook365_calendar::DESCRIPTOR, google_calendar::DESCRIPTOR];
+    &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, gmail::DESCRIPTOR, outlook365_calendar::DESCRIPTOR, google_calendar::DESCRIPTOR, gitlab::DESCRIPTOR];
 
 /// Timer ids below this value belong to the island itself.
 const TIMER_BASE: usize = 100;
@@ -287,6 +388,9 @@ pub struct Components {
     slots: Vec<Option<Box<dyn Component>>>,
     /// Option states, kept whether the component is enabled or not.
     options: Vec<Vec<bool>>,
+    /// Text option values and ignored items, kept the same way.
+    texts: Vec<Vec<String>>,
+    ignored: Vec<Vec<String>>,
     /// Incremented at each creation, so that a message posted by a dropped
     /// instance never reaches a later one.
     generations: Vec<u16>,
@@ -298,19 +402,26 @@ pub struct Components {
     /// Debug builds: last step of the mail scenario played.
     #[cfg(debug_assertions)]
     mail_step: u32,
+    /// The tab shown in the expanded island (SKL "Tabs").
+    tab: Tab,
+    headers: Option<Headers>,
 }
 
 impl Components {
-    pub fn new(options: Vec<Vec<bool>>) -> Self {
+    pub fn new(options: Vec<Vec<bool>>, texts: Vec<Vec<String>>, ignored: Vec<Vec<String>>) -> Self {
         Self {
             slots: REGISTRY.iter().map(|_| None).collect(),
             options,
+            texts,
+            ignored,
             generations: vec![0; REGISTRY.len()],
             notifications: Notifications::default(),
             #[cfg(debug_assertions)]
             extra: Vec::new(),
             #[cfg(debug_assertions)]
             mail_step: 0,
+            tab: None,
+            headers: None,
         }
     }
 
@@ -338,6 +449,77 @@ impl Components {
         &self.options
     }
 
+    pub fn texts(&self) -> &[Vec<String>] {
+        &self.texts
+    }
+
+    pub fn ignored(&self) -> &[Vec<String>] {
+        &self.ignored
+    }
+
+    /// Stores a text option and tells the component when it is enabled.
+    /// `None` when the text option does not exist or did not change.
+    pub fn set_text(&mut self, index: usize, text: usize, value: &str) -> Option<Response> {
+        let stored = self.texts.get_mut(index)?.get_mut(text)?;
+        if stored == value {
+            return None;
+        }
+        *stored = value.to_string();
+        let response = match self.slots[index].as_mut() {
+            Some(component) => component.on_text(text, value),
+            None => Response::NONE,
+        };
+        Some(self.notifications.take(Sender::Component(index), response))
+    }
+
+    /// Stores the ignored items and tells the component when it is enabled.
+    pub fn set_ignored(&mut self, index: usize, ignored: Vec<String>) -> Option<Response> {
+        let stored = self.ignored.get_mut(index)?;
+        *stored = ignored;
+        let response = match self.slots[index].as_mut() {
+            Some(component) => component.on_ignored(stored),
+            None => Response::NONE,
+        };
+        Some(self.notifications.take(Sender::Component(index), response))
+    }
+
+    /// The panel's item list of every `REGISTRY` entry: the items the enabled
+    /// component knows and the ignored ones, sorted, each with its checkbox
+    /// state (checked: shown).
+    pub fn items(&self) -> Vec<Vec<(String, bool)>> {
+        self.slots
+            .iter()
+            .zip(&self.ignored)
+            .map(|(slot, ignored)| match slot {
+                Some(component) => item_list(component.items(), ignored),
+                None => Vec::new(),
+            })
+            .collect()
+    }
+
+    pub fn add_account_with(&mut self, index: usize, request: AccountRequest) -> Response {
+        let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
+            Some(component) => component.add_account_with(request),
+            None => Response::NONE,
+        };
+        self.notifications.take(Sender::Component(index), response)
+    }
+
+    /// The results of "Add account" and the prompts to open since the previous call.
+    pub fn take_panel_requests(&mut self) -> PanelRequests {
+        let mut results = Vec::new();
+        let mut prompt = None;
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if let Some(component) = slot {
+                results.extend(component.take_add_result().map(|result| (index, result)));
+                if let Some((address, token)) = component.take_prompt() {
+                    prompt = Some((index, address, token));
+                }
+            }
+        }
+        (results, prompt)
+    }
+
     /// Creates or drops the component at `index`. Returns true when the state changed.
     pub fn set_enabled(&mut self, index: usize, enabled: bool, hwnd: HWND, scale: f32, by_user: bool) -> Result<bool> {
         let Some(slot) = self.slots.get_mut(index) else {
@@ -353,6 +535,8 @@ impl Components {
                     timer_id: TIMER_BASE + index,
                     scale,
                     options: self.options[index].clone(),
+                    texts: self.texts[index].clone(),
+                    ignored: self.ignored[index].clone(),
                     by_user,
                     poster: Poster { hwnd, wparam: index | (generation as usize) << 16 },
                 };
@@ -364,6 +548,14 @@ impl Components {
                     component.on_disable();
                 }
                 *slot = None;
+                // The island shows "Home" instead (SKL AC40).
+                if self.tab == Some(index) {
+                    self.tab = None;
+                }
+                // No component left: no DirectWrite factory either (CMP AC10).
+                if self.all().next().is_none() {
+                    self.headers = None;
+                }
                 self.notifications.drop_sender(Sender::Component(index));
                 Ok(true)
             }
@@ -438,11 +630,35 @@ impl Components {
     /// While a notification is shown, the components' bodies are not drawn and
     /// have no click target: only the card reacts.
     pub fn on_click(&mut self, point: Point) -> Response {
+        // A header shows its tab at once (SKL AC37).
+        if let Some(tab) = self.headers.as_ref().and_then(|headers| headers.hit(point)) {
+            if tab == self.tab {
+                return Response::NONE;
+            }
+            self.close_tab();
+            self.tab = tab;
+            return Response::RELAYOUT;
+        }
+        // On a component tab, its content alone takes the clicks.
+        if let Some(index) = self.tab {
+            let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
+                Some(component) => component.on_tab_click(point),
+                None => Response::NONE,
+            };
+            return self.notifications.take(Sender::Component(index), response);
+        }
         self.notifications.on_click(point);
         self.each(|component| component.on_click(point))
     }
 
     pub fn on_hover(&mut self, point: Option<Point>) -> Response {
+        if let Some(index) = self.tab {
+            let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
+                Some(component) => component.on_hover(point),
+                None => Response::NONE,
+            };
+            return self.notifications.take(Sender::Component(index), response);
+        }
         let mut response = self.each(|component| component.on_hover(point));
         response.redraw |= self.notifications.on_hover(point);
         response
@@ -472,6 +688,49 @@ impl Components {
         let heights = self.all().map(|component| component.body_height());
         let (total, count) = heights.filter(|h| *h > 0.0).fold((0.0, 0), |(total, count), h| (total + h, count + 1));
         total + BODY_SPACING * (count.max(1) - 1) as f32
+    }
+
+    /// The size in DIPs of the component tab shown (see `Component::tab_size`);
+    /// `None` on "Home".
+    pub fn tab_size(&self, max: (f32, f32)) -> Option<(f32, f32)> {
+        let index = self.tab?;
+        Some(self.slots.get(index)?.as_ref()?.tab_size(max))
+    }
+
+    /// `--measure-tabs` (SKL AC42): shows the first component tab as a click on
+    /// its header would, or "Home" when a component tab is shown.
+    pub fn switch_tab(&mut self) -> Response {
+        if self.close_tab() {
+            return Response::RELAYOUT;
+        }
+        match self.slots.iter().position(|slot| slot.as_ref().is_some_and(|component| component.tab_title().is_some())) {
+            Some(index) => {
+                self.tab = Some(index);
+                Response::RELAYOUT
+            }
+            None => Response::NONE,
+        }
+    }
+
+    /// Goes back to "Home" (SKL AC38). Returns true when a component tab was
+    /// shown (the surface can shrink). With every component disabled, the
+    /// headers' resources go too (CMP AC10).
+    pub fn close_tab(&mut self) -> bool {
+        let closed = match self.tab.take() {
+            Some(index) => {
+                if let Some(component) = self.slots.get_mut(index).and_then(Option::as_mut) {
+                    component.on_tab_closed();
+                }
+                true
+            }
+            None => false,
+        };
+        if self.all().next().is_none() {
+            self.headers = None;
+        } else if let Some(headers) = self.headers.as_mut() {
+            headers.hide();
+        }
+        closed
     }
 
     /// Queues a notification of Notch itself about a new version (spec UPD).
@@ -508,6 +767,8 @@ impl Components {
         let mut left = frame.row.left + padding * s;
         let mut right = frame.row.right - padding * s;
         let shown = self.notifications.is_shown();
+        // On a component tab, the bodies are not drawn.
+        let bodies = !shown && self.tab.is_none();
         let mut top = frame.body.top;
         let most_urgent = most_urgent(self.all().map(|component| component.urgency()));
         for (index, component) in self.all_mut().enumerate() {
@@ -525,7 +786,7 @@ impl Components {
                 }
             }
             // While a notification is shown, the card takes the body (NTF AC1).
-            let height = if shown { 0.0 } else { component.body_height() * s };
+            let height = if bodies { component.body_height() * s } else { 0.0 };
             let body = D2D_RECT_F { top, bottom: top + height, ..frame.body };
             if height > 0.0 {
                 top += height + BODY_SPACING * s;
@@ -536,6 +797,30 @@ impl Components {
         if shown {
             let body = D2D_RECT_F { bottom: frame.body.top + CARD_HEIGHT * s, ..frame.body };
             self.notifications.draw(target, &body, s);
+        }
+        match frame.headers {
+            Some(row) => {
+                if self.headers.is_none() {
+                    self.headers = Headers::new(s).ok();
+                }
+                let titles = self
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .map(|(index, slot)| (index, slot.as_ref().and_then(|component| component.tab_title())));
+                let tabs = tabs::order(titles);
+                if let Some(headers) = self.headers.as_mut() {
+                    headers.draw(target, &row, &tabs, self.tab, s);
+                }
+            }
+            None => {
+                if let Some(headers) = self.headers.as_mut() {
+                    headers.hide();
+                }
+            }
+        }
+        if let Some(component) = self.tab.and_then(|index| self.slots.get_mut(index)).and_then(Option::as_mut) {
+            component.draw_tab(target, &frame.tab, s);
         }
     }
 
@@ -568,9 +853,92 @@ impl Components {
     }
 }
 
+/// The known items and the ignored ones, sorted, each checked when shown.
+fn item_list(known: Vec<String>, ignored: &[String]) -> Vec<(String, bool)> {
+    let mut items: Vec<String> = known.into_iter().chain(ignored.iter().cloned()).collect();
+    items.sort();
+    items.dedup();
+    items.into_iter().map(|item| { let shown = !ignored.contains(&item); (item, shown) }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A component with a tab, as GitLab's.
+    struct Tabbed;
+
+    impl Component for Tabbed {
+        fn draw(&mut self, _target: &ID2D1RenderTarget, _frame: &Frame) {}
+
+        fn tab_title(&self) -> Option<String> {
+            Some("GitLab".into())
+        }
+
+        fn tab_size(&self, _max: (f32, f32)) -> (f32, f32) {
+            (948.0, 300.0)
+        }
+    }
+
+    /// Components with `Tabbed` in the last slot, as GitLab in `REGISTRY`.
+    fn with_tab() -> (Components, usize) {
+        let mut components = Components::new(Vec::new(), Vec::new(), Vec::new());
+        let index = components.slots.len() - 1;
+        components.slots[index] = Some(Box::new(Tabbed));
+        (components, index)
+    }
+
+    #[test]
+    fn a_header_click_shows_its_tab() {
+        // SKL AC37: the headers drawn below the clock; a click on "GitLab"
+        // shows its tab and the island takes its size.
+        let (mut components, index) = with_tab();
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        renderer.resize(windows::Win32::Foundation::SIZE { cx: 420, cy: 110 }).unwrap();
+        let row = D2D_RECT_F { left: 0.0, top: 0.0, right: 420.0, bottom: 34.0 };
+        let headers = D2D_RECT_F { left: 20.0, top: 34.0, right: 400.0, bottom: 62.0 };
+        let frame = Frame { row, slot: row, body: headers, expanded: true, scale: 1.0, headers: Some(headers), tab: headers };
+        renderer.draw(|target| components.draw(target, &frame)).unwrap();
+        let point = (20..400)
+            .map(|x| Point { x: x as f32, y: 48.0 })
+            .find(|point| components.headers.as_ref().and_then(|headers| headers.hit(*point)) == Some(Some(index)))
+            .expect("a GitLab header");
+        assert!(components.on_click(point).relayout);
+        assert_eq!(components.tab, Some(index));
+        assert_eq!(components.tab_size((2_000.0, 1_000.0)), Some((948.0, 300.0)));
+        // A second click on it changes nothing.
+        assert!(!components.on_click(point).relayout);
+    }
+
+    #[test]
+    fn collapsing_goes_back_home() {
+        // SKL AC38: the tab closes with the collapse; the next expansion shows "Home".
+        let (mut components, index) = with_tab();
+        assert!(components.switch_tab().relayout);
+        assert_eq!(components.tab, Some(index));
+        assert!(components.close_tab());
+        assert_eq!(components.tab, None);
+        assert!(!components.close_tab());
+    }
+
+    #[test]
+    fn disabling_the_shown_tab_goes_back_home() {
+        // SKL AC40: GitLab disabled while its tab is shown: "Home".
+        let (mut components, index) = with_tab();
+        components.switch_tab();
+        assert!(components.set_enabled(index, false, HWND::default(), 1.0, true).unwrap());
+        assert_eq!(components.tab, None);
+        // SKL AC35: no component tab left, "Home" alone.
+        assert!(!components.switch_tab().relayout);
+    }
+
+    #[test]
+    fn ignored_items_stay_listed_unchecked() {
+        // GLB AC23: an ignored project stays in the list, unchecked, even when
+        // it has no open merge request any more.
+        let items = item_list(vec!["b/two".into(), "a/one".into()], &["c/three".into(), "a/one".into()]);
+        assert_eq!(items, [("a/one".into(), false), ("b/two".into(), true), ("c/three".into(), false)]);
+    }
 
     #[test]
     fn most_urgent_indicator() {

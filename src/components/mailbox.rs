@@ -390,7 +390,8 @@ impl Mailbox {
     }
 }
 
-fn count_text(unread: u32) -> String {
+/// A counter as shown in the collapsed island: `99+` above 99.
+pub(crate) fn count_text(unread: u32) -> String {
     if unread > 99 { "99+".into() } else { unread.to_string() }
 }
 

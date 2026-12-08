@@ -31,6 +31,7 @@
 - Hover: `WM_MOUSEMOVE` arms `TrackMouseEvent(TME_LEAVE)` and expands; `WM_MOUSELEAVE` collapses. Each switch draws a single frame: no animation, no frame timer (AC2, AC3, AC4).
 - The spring animation was removed: a software Direct2D frame costs 1.5 to 2.5 ms of CPU whatever its size and content (mostly `EndDraw`), so its 15 frames per transition went over the P2 budget (`specs/OTC_outlook365_calendar/tasks.md`).
 - `notch.exe --measure-toggle` switches the shape every 700 ms by itself, for `scripts/measure.ps1` (AC10), which therefore never moves the mouse.
+- `notch.exe --measure-tabs` plays 6 cycles of expand, first component tab, "Home", tab, collapse, 700 ms apart (about 21 s), then rests; `scripts/measure.ps1` measures it at rest after the cycles (AC42; `-NoTabs` skips it). With no component tab, the cycles only expand and collapse.
 
 ## Start at sign-in (AC12 to AC14)
 
@@ -83,7 +84,7 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 
 - **One name for what Notch keeps**: `src/storage.rs` holds `ROOT`, `"Notch"` in release builds and `"NotchDev"` in debug builds (`cfg!(debug_assertions)`, the same switch as the simulations above). Everything Notch keeps on the computer is named after it, so that a debug build and a release build never share anything:
   - the settings file: `%APPDATA%\<ROOT>\settings.ini` (`settings/store.rs`);
-  - the kept sign-ins: the generic credential `<ROOT>/<service>/<address>` of the Credential Manager (`google/store.rs`). `Service::prefix` loses its leading `Notch/` (`Gmail/`, `GoogleCalendar/`); the store puts `ROOT` before it. In a release build the names stay `Notch/Gmail/<address>` and `Notch/GoogleCalendar/<address>`: an installed Notch keeps its accounts after the update.
+  - the kept sign-ins: the generic credential `<ROOT>/<service>/<address>` of the Credential Manager (`credentials.rs`, shared by the Google components and GitLab since spec GLB). `Service::prefix` loses its leading `Notch/` (`Gmail/`, `GoogleCalendar/`), as GitLab's prefix (`GitLab/`); the store puts `ROOT` before it. In a release build the names stay `Notch/Gmail/<address>`, `Notch/GoogleCalendar/<address>` and `Notch/GitLab/<account>`: an installed Notch keeps its accounts after the update.
 - A kept sign-in added later by another service goes through the same store, so it follows `ROOT` too.
 - Microsoft 365 accounts are Windows accounts, chosen through Web Account Manager: Notch keeps nothing of them, so there is nothing to keep apart.
 - The probes (`examples/gmail_probe.rs`, `examples/google_calendar_probe.rs`) include `src/storage.rs` with the store; built in debug, they use the debug build's kept sign-ins.
@@ -96,7 +97,7 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 | `src/storage.rs` | New: `ROOT`. |
 | `src/main.rs` | `mod storage;`. |
 | `src/settings/store.rs` | Settings folder named `ROOT`. |
-| `src/google/store.rs` | Target names `<ROOT>/<prefix><address>`. |
+| `src/credentials.rs` (was `src/google/store.rs`, spec GLB) | Target names `<ROOT>/<prefix><address>`. |
 | `src/google/mod.rs` | `prefix` without `Notch/`. |
 | `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs` | Include `src/storage.rs`. |
 
@@ -172,10 +173,35 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 - The line is one render per switch, as the other shapes.
 - No new dependency: `SHAppBarMessage` is in the already enabled `Win32_UI_Shell` feature.
 
+## Tabs (AC35 to AC42)
+
+Added for the GitLab board (spec GLB, issue #42): a component can show content that does not fit below the clock. The details shared with the GitLab tab are in `specs/GLB_gitlab/design.md`, sections "Tabs" and "GitLab tab".
+
+- **State**: `Components::tab` (`None`: Home, otherwise the component's `REGISTRY` index), kept with the components because they own the clicks and the disabling; set back to Home when the island collapses, when a notification shows and when the component of the shown tab is disabled (AC38 to AC40). Not saved: every expansion starts on Home.
+- **Component side**: new `Component` methods with empty defaults, `tab_title`, `tab_size`, `draw_tab`, `on_tab_click`, `on_tab_closed`. The tabs are the enabled components whose `tab_title` is `Some`, in `REGISTRY` order.
+- **Header row**: 28 DIP high, below the clock's row, the headers centered: the island being centered too, a header stays at the same place on screen on every tab, so the mouse stays over the header just clicked when the island shrinks (found in T29). It is always drawn on the expanded island except while a notification is shown (AC35, AC39). The shown header in white on a dark grey pill, the others in grey; its resources (`components/tabs.rs`: text format, layouts of the titles, brushes) are made at the first expanded frame, rebuilt on a scale change or when a title changes, and released when no component is enabled, so that no DirectWrite factory is left (CMP AC10). With no component body, the clock now sits in the top row instead of being vertically centered in the 110 DIP shape: the header row is below it.
+- **Clicks**: a click on a header (held for the double-click time as every click, design "Minimizing to a line") changes `tab` and relayouts at once, in a single frame (AC37). On a component tab, clicks below the header row go to `on_tab_click` of that component only.
+- **Surface**: `layout` sizes the canvas for the shown tab: on Home, today's size plus the header row; on a component tab, its `tab_size`, bounded by the monitor's work area less 16 DIP on each side (AC41), centered at the top. On collapse, `on_tab_closed` is called and the canvas goes back to the Home size: the larger bitmap is freed (AC42).
+
+### Files changed
+
+| File | Change |
+| --- | --- |
+| `src/island.rs` | Header row height in the layout, canvas size per tab, back to Home on collapse and when a notification shows. |
+| `src/components/mod.rs` | Tab methods of `Component`; `Frame::headers` and `Frame::tab`; `Components::tab`, `tab_size`, `close_tab`; header clicks; on a component tab, clicks and hover go to it alone and the bodies are not drawn. |
+| `src/components/tabs.rs` | The header row: order of the tabs, drawing, click targets. |
+
+### Budget impact of tabs
+
+- At rest: unchanged; the tab state is one integer, the header layouts a few short strings.
+- Expanding and collapsing (AC10): one more row of text per frame on Home; measured again with `--measure-toggle`.
+- A component tab: its own bitmap size and layouts while shown only (spec GLB, "Budget impact").
+- No new dependency.
+
 ## Budget impact
 
 - At rest: no timer, no rendering, thread blocked in `GetMessageW`.
-- Shape switch: one software render per hover in or out.
+- Shape switch: one software render per hover in or out; one per tab switch (section "Tabs").
 - Single dependency: `windows` (only the enabled features are linked).
 - Simulated notifications: nothing in release builds. In debug builds, one timer only during the 10-second delay, then the notification's own display timer (spec NTF); the card is released when the notification ends, so nothing is left at rest (AC18). The P2 budgets are measured on the release build as usual (`specs/principles.md`). No new dependency.
 - Simulated mailboxes: nothing in release builds. In debug builds without `--simulate-mail`, an empty `extra` list. With it, two mailboxes and a 10-second timer that stops after the last step.

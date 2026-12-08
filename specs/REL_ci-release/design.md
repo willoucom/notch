@@ -35,6 +35,8 @@ Added for spec GML (design D6), so that the released `notch.exe` can sign in to 
 - The job's environment holds `SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}`, so that `build.rs` decrypts `secrets/google.enc.env` for clippy, the tests and the release build.
 - A run without the secret (for instance a pull request from a fork, if GitHub does not pass secrets to it) still succeeds: `build.rs` then builds with empty values and prints a warning.
 
+Added for spec GLB (design D7), so that the released `notch.exe` can sign in to GitLab.com: `build.rs` also decrypts `secrets/gitlab.enc.env` with the same SOPS and the same `SOPS_AGE_KEY`; the workflow is unchanged.
+
 ## Job `release`
 
 - `needs: build`, runs only on a tag (`if: github.ref_type == 'tag'`; the `build` job fails on any tag not of the form `vX.Y.Z`, see Triggers and step 2), so a failed build publishes nothing (AC8, AC15).

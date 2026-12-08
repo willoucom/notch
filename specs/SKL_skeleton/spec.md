@@ -12,10 +12,21 @@ The island often covers other applications: the user can minimize it to a thin l
 
 - On launch, a black shape appears at the top of the primary monitor, horizontally centered, stuck to the top edge. Only its bottom corners are rounded.
 - Collapsed shape: 200 × 32 DIP, radius 14 DIP.
-- Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec OTK).
+- Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec OTK). A component's tab may make it wider (see "Tabs").
 - The island switches from one shape to the other at once, with no animation: no intermediate shape is drawn.
 - Components may show indicators on the left and on the right of the collapsed island, around the clock (specs OTK, OTC).
 - Right-clicking the island opens the Settings / Quit menu (spec CMP).
+
+### Tabs
+
+- A component may add a tab of its own to the expanded island (e.g. GitLab, spec GLB). The **main tab** is what the expanded island shows otherwise: the clock and the components' lists.
+- The expanded island always shows a row of tab headers below the clock: "Home" for the main tab first, then the components' tabs in the settings panel order. "Home" is shown even when no enabled component adds a tab. The header of the shown tab is highlighted. The clock stays at the top on every tab.
+- Every time the island expands, it shows the main tab.
+- Clicking a tab header shows that tab at once, in a single frame, with no animation. The island takes the size the tab needs, staying centered at the top of the screen; it is never wider than its monitor.
+- Clicking a tab header does not take focus.
+- A notification (spec NTF) shows no tab header.
+- When the component of the shown tab is disabled, the island shows the main tab.
+- Showing a tab starts nothing that keeps running: once the island is collapsed, tabs cost nothing (P2).
 
 ### Start at sign-in
 
@@ -116,6 +127,14 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **AC32** — Given the simulated mailboxes, when a row or a notification is clicked, then nothing opens and the console shows the clicked message.
 - **AC33** — Given a release build started with `--simulate-mail`, then no simulated mailbox is shown.
 - **AC34** — Given a debug build started with `--simulate-mail`, when Notch quits, then the settings file is unchanged by the simulation.
+- **AC35** — Given no enabled component adds a tab, when the island expands, then it shows the clock, the "Home" header alone and highlighted below it, then what the expanded island showed before tabs existed.
+- **AC36** — Given the GitLab component is enabled (spec GLB), when the island expands, then the headers "Home" and "GitLab" are shown below the clock, "Home" highlighted, and the main tab shows what it showed before.
+- **AC37** — Given the expanded island on the main tab, when the "GitLab" header is clicked, then the GitLab tab shows at once, with no intermediate frame, the island resized to it and centered at the top of the screen, and the active window keeps the focus.
+- **AC38** — Given the GitLab tab is shown, when the mouse leaves the island and comes back, then the island expands on the main tab.
+- **AC39** — Given tabs exist, when a notification shows, then the island shows the clock and the notification card, and no tab header.
+- **AC40** — Given the GitLab tab is shown, when the GitLab component is disabled in the settings panel, then the island shows the main tab.
+- **AC41** — Given a monitor narrower than the GitLab tab needs, when the GitLab tab is shown, then the island is no wider than the monitor.
+- **AC42** — Given tabs were switched several times, when the island has been at rest for 10 s, then `scripts/measure.ps1` meets every P2 budget.
 - **AC43** — Given an installed Notch with its settings, when a debug build is launched for the first time, then it shows the first-launch settings; when a component is enabled or disabled in the debug build, then the installed Notch, restarted, shows its own settings unchanged.
 - **AC44** — Given an installed Notch signed in to a Gmail account, when a debug build enables Gmail, then it asks for a sign-in; when the debug build disables Gmail, then the installed Notch, restarted, still shows the account without a sign-in.
 
@@ -125,12 +144,15 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **INS**: the installer's "Start Notch at sign-in" task turns on the same start at sign-in (AC12).
 - **OTK**: unchanged. The simulated notification uses the same island notification as OTK AC8, without its mail check.
 - **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.
-- **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications.
+- **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications. A notification shows no tab header (AC39).
+- **GLB**: the GitLab component adds the first tab (AC36 to AC41).
+- **MBX, CAL**: their lists are on the main tab, below the "Home" header row instead of right below the clock; nothing else changes. The expanded island is higher by the height of the header row.
 - **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged.
 - **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
 
 ## Changes
 
+- Tabs in the expanded island (section "Tabs", AC35 to AC42, issue #42), so that a component can show content that does not fit below the clock, such as the GitLab board (spec GLB).
 - Debug builds keep their settings and sign-ins apart from release builds (AC43, AC44), so that testing a debug build leaves the installed Notch unchanged. AC35 to AC42 are taken by the tabs of the expanded island, delivered with spec GLB.
 - Notifications are shown by spec NTF (issue #28); a simulated notification that arrives while the mouse is over the island now waits until the mouse leaves instead of not showing.
 - Minimizing to a line, by double-click or when an application goes full screen (AC19 to AC29, issue #16).

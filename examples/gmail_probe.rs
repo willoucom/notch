@@ -15,6 +15,10 @@
 mod storage;
 #[path = "../src/google/mod.rs"]
 mod google;
+#[path = "../src/oauth.rs"]
+mod oauth;
+#[path = "../src/credentials.rs"]
+mod credentials;
 
 use google::GMAIL;
 use google::auth::{self, AuthError};

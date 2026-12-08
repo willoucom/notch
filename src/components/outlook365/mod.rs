@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
 use windows::core::Result;
 
 use super::mailbox::{self, Click, Labels, Mail, Mailbox};
-use super::{Component, Descriptor, Frame, Host, OptionDescriptor, Point, Response, SystemEvent};
+use super::{Component, Descriptor, Extras, Frame, Host, OptionDescriptor, Point, Response, SystemEvent};
 use crate::microsoft365::open_link;
 use crate::microsoft365::worker::{Command, Job, Problem, Update, Worker};
 use inbox::Inbox;
@@ -26,6 +26,7 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
     enabled_by_default: false,
     options: &[OptionDescriptor { id: "notify", name: "Notify on new mail", default: true }],
     accounts: false,
+    extras: Extras::NONE,
     create: Outlook365::create,
 };
 /// Index of the "notify" option.

@@ -11,10 +11,10 @@ use windows::core::{Result, w};
 
 use windows::Win32::Foundation::HWND;
 
-use super::{Component, Descriptor, Frame, Host, Response, SystemEvent};
+use super::{Component, Descriptor, Extras, Frame, Host, Response, SystemEvent};
 
 pub const DESCRIPTOR: Descriptor =
-    Descriptor { id: "clock", name: "Clock", enabled_by_default: true, options: &[], accounts: false, create: Clock::create };
+    Descriptor { id: "clock", name: "Clock", enabled_by_default: true, options: &[], accounts: false, extras: Extras::NONE, create: Clock::create };
 
 /// Font size in DIPs.
 const FONT_SIZE: f32 = 14.0;

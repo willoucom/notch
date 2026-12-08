@@ -2,8 +2,9 @@
 //! sign-in, kept sign-ins, HTTP client, worker thread. Each component gives
 //! its `Service` and keeps its own accounts.
 //!
-//! Self-contained (no `crate::` import outside this module): also compiled
-//! by `examples/gmail_probe.rs` and `examples/google_calendar_probe.rs`.
+//! Self-contained (no `crate::` import outside this module, except the shared
+//! `crate::oauth`): also compiled by `examples/gmail_probe.rs` and
+//! `examples/google_calendar_probe.rs`.
 
 pub mod auth;
 pub mod http;
