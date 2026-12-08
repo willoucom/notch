@@ -2,7 +2,7 @@
 
 Done **once, by the author of Notch**. Users never do any of this: they check "Outlook 365" or "Outlook 365 calendar" in the settings panel and accept the Windows sign-in dialog.
 
-Microsoft Graph only serves applications registered with Microsoft. Notch is registered in the author's personal Microsoft Entra directory, as an application usable by any organization. Its Application (client) ID is then written in the code; no directory ID is stored in Notch.
+Microsoft Graph only serves applications registered with Microsoft. Notch is registered in the author's personal Microsoft Entra directory, as an application usable by any organization. Its Application (client) ID is then committed encrypted with SOPS (spec OTK, design D2), as Google's client ID is (`gmail-registration.md`); no directory ID is stored in Notch.
 
 ## 1. Personal directory
 
@@ -35,9 +35,23 @@ In the [Microsoft Entra admin center](https://entra.microsoft.com), signed in wi
 
 Each component asks for its own permission when it is first enabled: Mail.Read for Outlook 365, Calendars.Read for Outlook 365 calendar.
 
-## 5. Application ID in the code
+## 5. Encrypted application ID
 
-Set the Application (client) ID in `CLIENT_ID`, in `src/microsoft365/auth.rs`, and commit it. It is not a secret: a desktop application has no secret, and its identifier appears in every sign-in page it opens.
+The Application (client) ID lives in `secrets/microsoft.enc.env`, encrypted by SOPS for the same age key as `secrets/google.enc.env` (`gmail-registration.md`, section 5). `build.rs` decrypts it at each build; continuous integration uses the same `SOPS_AGE_KEY` secret.
+
+Write the value in a file outside the repository:
+
+```text
+NOTCH_MICROSOFT_CLIENT_ID=<Application (client) ID>
+```
+
+From the repository root, encrypt it with the rule of `.sops.yaml`, then delete the file in clear:
+
+```powershell
+sops encrypt --filename-override secrets/microsoft.enc.env --output secrets/microsoft.enc.env <file>
+```
+
+Commit `secrets/microsoft.enc.env`; `.gitattributes` already keeps `secrets/*.enc.env` with LF line endings. To change the value later: `sops edit secrets/microsoft.enc.env`. Continuous integration needs nothing more: the `SOPS_AGE_KEY` secret is the same.
 
 ## 6. Check
 

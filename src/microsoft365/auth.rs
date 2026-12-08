@@ -13,8 +13,12 @@ use windows::Win32::System::WinRT::IWebAuthenticationCoreManagerInterop;
 use windows::core::{HSTRING, factory};
 
 /// Application (client) ID of Notch's registration, made once by the author
-/// (`docs/maintainer/outlook365-registration.md`). Not a secret.
-pub const CLIENT_ID: &str = "c9a66575-e23a-44bd-8eb4-3bc8e9662432";
+/// (`docs/maintainer/outlook365-registration.md`), decrypted by `build.rs`
+/// (spec OTK, design D2). Empty in a build without it: the sign-in then fails.
+pub const CLIENT_ID: &str = match option_env!("NOTCH_MICROSOFT_CLIENT_ID") {
+    Some(id) => id,
+    None => "",
+};
 
 /// Generic endpoint: Microsoft resolves the user's own directory from the account.
 const AUTHORITY: &str = "https://login.microsoftonline.com/organizations";
@@ -63,7 +67,7 @@ impl Auth {
     pub fn new(scope: &'static str) -> Result<Self, TokenError> {
         if CLIENT_ID.is_empty() {
             return Err(TokenError::Failed(
-                "CLIENT_ID is not set (docs/maintainer/outlook365-registration.md)".into(),
+                "CLIENT_ID is not set (docs/installation.md)".into(),
             ));
         }
         let provider = WebAuthenticationCoreManager::FindAccountProviderWithAuthorityAsync(

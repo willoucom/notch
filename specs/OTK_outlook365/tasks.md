@@ -11,6 +11,7 @@
 - [x] T9 — Update specs SKL and CMP (variable expanded height, component options)
 - [x] T10 — Check AC1 to AC13 (with AC1b, AC1c) by hand
 - [x] T11 — Measure AC14 (`measure.ps1 -IdleSeconds 120`) and AC15, record the results below
+- [x] T12 — `secrets/microsoft.enc.env`, decrypted by `build.rs` with its own warning; `auth.rs` reads `CLIENT_ID` with `option_env!`; registration and installation docs, `examples/outlook365_probe.rs`. Check a build with and without the key; record the results below (D2; AC1, AC1b)
 
 ## Verification results
 
@@ -70,3 +71,10 @@ AC15, 8 s after launch:
 | Every component disabled | 0 | 4.85 MB | 8 |
 
 Every component disabled: 4.85 MB, against 4.89 MB for the build without components measured for CMP AC10: CMP AC10 holds.
+
+### Encrypted application ID (T12)
+
+| Build | Result |
+| --- | --- |
+| Release, with the key | No `build.rs` warning; the client ID is in `notch.exe`; clippy (`--all-targets`): no finding; `cargo test`: all passed |
+| Release, without the key (`APPDATA` and `SOPS_AGE_KEY_FILE` pointing elsewhere) | Warning `Outlook 365 sign-in disabled in this build: sops could not decrypt secrets/microsoft.enc.env`, next to the Gmail and GitLab.com ones; the client ID is not in `notch.exe` |
