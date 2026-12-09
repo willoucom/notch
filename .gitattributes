@@ -1,1 +1,5 @@
+# Every text file is stored and checked out with LF line endings, whatever
+# the tool that wrote it.
+* text=auto eol=lf
+*.ico binary
 secrets/*.enc.env -text
