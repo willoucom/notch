@@ -100,7 +100,7 @@ fn query_error(error: GqlError) -> AddError {
     match error {
         GqlError::Schema => AddError::TooOld,
         GqlError::Unauthorized => AddError::BadToken,
-        GqlError::Unavailable => AddError::Failed("GitLab did not answer".into()),
+        GqlError::Unavailable | GqlError::TooComplex => AddError::Failed("GitLab did not answer".into()),
     }
 }
 
@@ -349,6 +349,8 @@ mod tests {
         assert_eq!(query_error(GqlError::Schema), AddError::TooOld);
         // GLB AC34: a token GitLab refuses.
         assert_eq!(query_error(GqlError::Unauthorized), AddError::BadToken);
+        // GLB AC2: a query the instance finds too complex is a failure, not a refusal.
+        assert!(matches!(query_error(GqlError::TooComplex), AddError::Failed(_)));
     }
 
     #[test]
