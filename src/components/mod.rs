@@ -19,6 +19,7 @@ pub mod mailbox;
 pub mod notifications;
 pub mod outlook365;
 pub mod outlook365_calendar;
+pub mod pin;
 #[cfg(debug_assertions)]
 pub mod simulated_mailbox;
 pub mod tabs;
@@ -32,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::Result;
 
 use notifications::{CARD_HEIGHT, Notification, Notifications, Sender};
+use pin::Pin;
 use tabs::{Headers, Tab};
 
 /// Posted by a component (from any thread) to the island window:
@@ -61,6 +63,8 @@ pub struct Frame {
     pub scale: f32,
     /// The row of tab headers, when shown (SKL "Tabs").
     pub headers: Option<D2D_RECT_F>,
+    /// The pin, when shown: pushed in (SKL "Minimizing to a line").
+    pub pin: Option<bool>,
     /// The area of a component tab, below the headers; unused on "Home".
     pub tab: D2D_RECT_F,
 }
@@ -405,6 +409,8 @@ pub struct Components {
     /// The tab shown in the expanded island (SKL "Tabs").
     tab: Tab,
     headers: Option<Headers>,
+    /// Lives as long as `headers` (CMP AC10).
+    pin: Option<Pin>,
 }
 
 impl Components {
@@ -422,6 +428,7 @@ impl Components {
             mail_step: 0,
             tab: None,
             headers: None,
+            pin: None,
         }
     }
 
@@ -555,6 +562,7 @@ impl Components {
                 // No component left: no DirectWrite factory either (CMP AC10).
                 if self.all().next().is_none() {
                     self.headers = None;
+                    self.pin = None;
                 }
                 self.notifications.drop_sender(Sender::Component(index));
                 Ok(true)
@@ -625,6 +633,11 @@ impl Components {
             self.notifications.rescale(scale);
         }
         self.each(|component| component.on_event(event))
+    }
+
+    /// Whether a point of the last frame is on the pin (SKL AC46, AC47).
+    pub fn pin_hit(&self, point: Point) -> bool {
+        self.pin.as_ref().is_some_and(|pin| pin.hit(point))
     }
 
     /// While a notification is shown, the components' bodies are not drawn and
@@ -727,8 +740,14 @@ impl Components {
         };
         if self.all().next().is_none() {
             self.headers = None;
-        } else if let Some(headers) = self.headers.as_mut() {
-            headers.hide();
+            self.pin = None;
+        } else {
+            if let Some(headers) = self.headers.as_mut() {
+                headers.hide();
+            }
+            if let Some(pin) = self.pin.as_mut() {
+                pin.hide();
+            }
         }
         closed
     }
@@ -819,6 +838,21 @@ impl Components {
                 }
             }
         }
+        match frame.pin {
+            Some(pushed) => {
+                if self.pin.is_none() {
+                    self.pin = Pin::new(s).ok();
+                }
+                if let Some(pin) = self.pin.as_mut() {
+                    pin.draw(target, &frame.row, pushed, s);
+                }
+            }
+            None => {
+                if let Some(pin) = self.pin.as_mut() {
+                    pin.hide();
+                }
+            }
+        }
         if let Some(component) = self.tab.and_then(|index| self.slots.get_mut(index)).and_then(Option::as_mut) {
             component.draw_tab(target, &frame.tab, s);
         }
@@ -897,7 +931,7 @@ mod tests {
         renderer.resize(windows::Win32::Foundation::SIZE { cx: 420, cy: 110 }).unwrap();
         let row = D2D_RECT_F { left: 0.0, top: 0.0, right: 420.0, bottom: 34.0 };
         let headers = D2D_RECT_F { left: 20.0, top: 34.0, right: 400.0, bottom: 62.0 };
-        let frame = Frame { row, slot: row, body: headers, expanded: true, scale: 1.0, headers: Some(headers), tab: headers };
+        let frame = Frame { row, slot: row, body: headers, expanded: true, scale: 1.0, headers: Some(headers), pin: Some(true), tab: headers };
         renderer.draw(|target| components.draw(target, &frame)).unwrap();
         let point = (20..400)
             .map(|x| Point { x: x as f32, y: 48.0 })

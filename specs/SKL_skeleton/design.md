@@ -9,6 +9,7 @@
 | `src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |
 | `src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
 | `src/autostart.rs` | Start at sign-in: the only place that knows how it is stored (AC12 to AC14). |
+| `src/components/pin.rs` | The pin of the expanded island: drawing, click target (AC45 to AC51). |
 | `src/components/simulated_mailbox.rs` | Debug builds only: the two simulated mailboxes and their scenario (AC30 to AC34). |
 
 ## Window
@@ -115,13 +116,14 @@ None: a constant chosen at compile time.
 
 - A single `App` in a `thread_local` `RefCell`, borrowed with `try_borrow_mut`: a message received during a borrow is ignored instead of panicking.
 
-## Minimizing to a line (AC19 to AC29)
+## Minimizing to a line (AC19 to AC29, AC45 to AC51)
 
-The island often covers other applications (issue #16).
+The island often covers other applications (issue #16). Since issue #45, it is minimized and restored with a pin instead of a double-click.
 
 ### Decisions
 
-- **D1 — Single click and double click**: with `CS_DBLCLKS`, Windows sends the first click of a double click as an ordinary click before `WM_LBUTTONDBLCLK`. On a mail or event row, that first click would open the link before the island minimizes. The island therefore holds a single click back for `GetDoubleClickTime()` (one-shot timer `CLICK_TIMER_ID`) and hands it to the components only when no second click came. A click on a row opens its link that much later.
+- **D1 — Single click and double click**: replaced by D3. It held every single click back for `GetDoubleClickTime()` (timer `CLICK_TIMER_ID`), so that the first click of a double click did not open a row's link. Without the double-click, clicks reach the components at once: `CS_DBLCLKS`, `WM_LBUTTONDBLCLK`, `CLICK_TIMER_ID`, the held click and the skipped button release are removed.
+- **D3 — The pin**: a glyph of the icon font the lists already use (`list.rs`, `icon_family`: "Segoe Fluent Icons", else "Segoe MDL2 Assets"), so that no new drawing code or resource file is needed. Pushed in: **PinnedFill** (U+E842), a filled pin; released: **Pin** (U+E718), an outlined pin. Filled against outlined tells the two states apart in both fonts: in Segoe Fluent Icons, Pin and Pinned (U+E840) are the same outlined drawing (found in T36).
 - **D2 — Full-screen detection**: the island registers as an application desktop toolbar (`SHAppBarMessage(ABM_NEW)`) without reserving any screen space (no `ABM_SETPOS`), only to receive `ABN_FULLSCREENAPP`, which the shell sends when a full-screen application opens or closes. No hook, no timer: nothing runs between two notifications (P2).
 
 ### Risk checked first (task T18)
@@ -136,8 +138,9 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 
 ### Minimized state
 
-- `minimized_by_user: bool`: set by a double click on the island in its normal state; cleared by a double click on the island shown from the line.
-- `minimized_by_fullscreen: bool`: set by `ABN_FULLSCREENAPP(TRUE)` when the foreground window (`GetForegroundWindow`) is on the island's monitor (`MonitorFromWindow` compared to the primary monitor, AC28); cleared by `ABN_FULLSCREENAPP(FALSE)` and by a double click on the island shown from the line (spec: it stays in its normal state until an application goes full screen again).
+- `minimized_by_user: bool`: set by a click on the pushed-in pin; cleared by a click on the released pin.
+- `minimized_by_fullscreen: bool`: set by `ABN_FULLSCREENAPP(TRUE)` when the foreground window (`GetForegroundWindow`) is on the island's monitor (`MonitorFromWindow` compared to the primary monitor, AC28); cleared by `ABN_FULLSCREENAPP(FALSE)` and by a click on the released pin (spec: it stays in its normal state until an application goes full screen again, AC48).
+- The switch on a pin click is a pure function of the two flags, `toggle(user, fullscreen) -> (user, fullscreen)`, so that AC46 to AC49 have a unit test.
 - The island is minimized when either flag is set. Neither is saved: Notch starts in its normal state (AC22).
 
 ### Shape
@@ -146,15 +149,21 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 - Components are not drawn in the line.
 - The surface keeps its size: only its content changes, as for the other shapes. Zero-alpha pixels outside the line let clicks through (AC6 holds for the line).
 - Hover and notifications need no new code: hovering the line expands the island (`WM_MOUSEMOVE`), leaving it collapses it to the line (`WM_MOUSELEAVE`), and a notification collapses it to the line at its end (AC20, AC23).
-- After a double click that minimizes, the island collapses to the line at once even though the mouse is still over the window; it expands again only when the mouse leaves then comes back (AC19). The collapse goes through `App::set_expanded(false)`, so a notification shown at that moment ends as usual (`Components::end_notification`).
+- After a click on the pin, the island only redraws, with the other glyph: it stays expanded while the mouse is over it, and `WM_MOUSELEAVE` collapses it to the line or to the collapsed shape as for any hover out (AC46, AC47). No notification is shown at that moment: a notification shows no pin (AC51).
+
+### Pin
+
+- `src/components/pin.rs`: `Pin`, built like the tab headers (`tabs.rs`): a text format in the icon font at 14 DIP, one white brush, and the click target of the last frame. `draw(target, row, pushed, scale)`, `hit(point) -> bool`, `hide()`.
+- Owned by `Components` next to `headers`, with the same life: created at the first frame that shows it, hidden when it is not drawn, released in `close_tab` when no component is enabled, so that no DirectWrite factory is left (CMP AC10).
+- `Frame::pin: Option<bool>`: `Some(pushed)` when the headers are shown (`shows_headers`: expanded, no notification), so the pin shows on every tab and never on a notification (AC45, AC51); `pushed` is `!App::minimized()`.
+- Place: a 24 × 24 DIP target in the top row, its left edge 28 DIP right of the island's center, the glyph centered in it. The clock is centered in that row (spec CLK) and the pin does not depend on its text: with the clock disabled the pin stays at the same place. The right indicators cannot reach it: they fit beside the clock in the collapsed island (at most 88 DIP from the center), and in the expanded one they start 190 DIP from the center and go left by the same width, so they stop at least 122 DIP from the center; the target ends at 52.
+- Clicks: `WM_LBUTTONUP` asks `Components::pin_hit(point)` first. On the pin, `App::toggle_minimized` switches the flags with `toggle` and redraws; elsewhere the click goes to `Components::on_click` at once, as before D1.
 
 ### Messages
 
 | Message | Handling |
 | --- | --- |
-| `WM_LBUTTONUP` | Holds the click back: stores its point, starts `CLICK_TIMER_ID` (D1). Ignored right after a `WM_LBUTTONDBLCLK`. |
-| `WM_LBUTTONDBLCLK` | Kills `CLICK_TIMER_ID`, drops the held click, switches the minimized state. |
-| `WM_TIMER(CLICK_TIMER_ID)` | Kills the timer, hands the held click to the components. |
+| `WM_LBUTTONUP` | On the pin, switches the minimized state (D3); elsewhere, hands the click to the components. |
 | `WM_APPBAR` (`WM_APP + 3`), `ABN_FULLSCREENAPP` | Sets or clears `minimized_by_fullscreen`, redraws. |
 | `TaskbarCreated` | Registers the appbar again, as the tray icon (Explorer restart). |
 | `WM_DESTROY` | `ABM_REMOVE`. |
@@ -163,13 +172,16 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 
 | File | Change |
 | --- | --- |
-| `src/island.rs` | `CS_DBLCLKS`, `LINE` geometry, minimized state, held click, `WM_APPBAR` handling. |
+| `src/island.rs` | `LINE` geometry, minimized state and `toggle`, pin click, `Frame::pin`, `WM_APPBAR` handling; no more double click nor held click. |
 | `src/fullscreen.rs` | Appbar registration (`ABM_NEW`, `ABM_REMOVE`) and decoding of `ABN_FULLSCREENAPP`. |
+| `src/components/pin.rs` | New: the pin. |
+| `src/components/mod.rs` | `Frame::pin`, `Components::pin` with the headers' life, `pin_hit`. |
+| `src/components/list.rs` | `icon_family` shared with the pin. |
 
 ### Budget impact of minimizing
 
 - At rest: unchanged. The appbar registration costs no CPU; `ABN_FULLSCREENAPP` arrives only when a full-screen application opens or closes.
-- `CLICK_TIMER_ID` only exists between a click and the end of the double-click time, then stops by itself (P2).
+- The pin: one text format and one brush while the headers' resources exist, released with them; one render per click on it. `CLICK_TIMER_ID` is gone: a click no longer starts a timer.
 - The line is one render per switch, as the other shapes.
 - No new dependency: `SHAppBarMessage` is in the already enabled `Win32_UI_Shell` feature.
 
@@ -180,7 +192,7 @@ Added for the GitLab board (spec GLB, issue #42): a component can show content t
 - **State**: `Components::tab` (`None`: Home, otherwise the component's `REGISTRY` index), kept with the components because they own the clicks and the disabling; set back to Home when the island collapses, when a notification shows and when the component of the shown tab is disabled (AC38 to AC40). Not saved: every expansion starts on Home.
 - **Component side**: new `Component` methods with empty defaults, `tab_title`, `tab_size`, `draw_tab`, `on_tab_click`, `on_tab_closed`. The tabs are the enabled components whose `tab_title` is `Some`, in `REGISTRY` order.
 - **Header row**: 28 DIP high, below the clock's row, the headers centered: the island being centered too, a header stays at the same place on screen on every tab, so the mouse stays over the header just clicked when the island shrinks (found in T29). It is always drawn on the expanded island except while a notification is shown (AC35, AC39). The shown header in white on a dark grey pill, the others in grey; its resources (`components/tabs.rs`: text format, layouts of the titles, brushes) are made at the first expanded frame, rebuilt on a scale change or when a title changes, and released when no component is enabled, so that no DirectWrite factory is left (CMP AC10). With no component body, the clock now sits in the top row instead of being vertically centered in the 110 DIP shape: the header row is below it.
-- **Clicks**: a click on a header (held for the double-click time as every click, design "Minimizing to a line") changes `tab` and relayouts at once, in a single frame (AC37). On a component tab, clicks below the header row go to `on_tab_click` of that component only.
+- **Clicks**: a click on a header changes `tab` and relayouts at once, in a single frame (AC37). On a component tab, clicks below the header row go to `on_tab_click` of that component only.
 - **Surface**: `layout` sizes the canvas for the shown tab: on Home, today's size plus the header row; on a component tab, its `tab_size`, bounded by the monitor's work area less 16 DIP on each side (AC41), centered at the top. On collapse, `on_tab_closed` is called and the canvas goes back to the Home size: the larger bitmap is freed (AC42).
 
 ### Files changed for tabs

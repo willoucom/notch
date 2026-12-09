@@ -67,8 +67,6 @@ const MEASURE_TABS_CYCLES: u32 = 6;
 const SIMULATE_TIMER_ID: usize = 4;
 #[cfg(debug_assertions)]
 const SIMULATE_DELAY_MS: u32 = 10_000;
-/// End of the double-click time after a click held back.
-const CLICK_TIMER_ID: usize = 5;
 /// Debug builds: steps of the simulated mail scenario (spec SKL, AC31).
 #[cfg(debug_assertions)]
 const SIMULATE_MAIL_TIMER_ID: usize = 6;
@@ -86,15 +84,10 @@ struct App {
     tray: Option<Tray>,
     appbar: Option<AppBar>,
     expanded: bool,
-    /// Minimized by a double click.
+    /// Minimized with the pin.
     minimized_by_user: bool,
     /// Minimized because an application is full screen on the island's monitor.
     minimized_by_fullscreen: bool,
-    /// A click held back until the double-click time ends, so that the first
-    /// click of a double click does not reach the components.
-    held_click: Option<Point>,
-    /// The button release that ends a double click, not handed to the components.
-    skip_button_up: bool,
     tracking_mouse: bool,
     /// The display time of the notification shown is running.
     peek_timer: bool,
@@ -228,6 +221,8 @@ impl App {
             expanded: self.expanded,
             scale: s,
             headers: headers.then_some(header_row),
+            // With the headers: on every tab, never on a notification (SKL AC45, AC51).
+            pin: headers.then_some(!self.minimized()),
             tab: tab_area,
         };
 
@@ -251,20 +246,10 @@ impl App {
         self.minimized_by_user || self.minimized_by_fullscreen
     }
 
-    /// Double click: minimizes the island in its normal state, restores it
-    /// when shown from the line, also over a full-screen application.
+    /// Click on the pin: the island stays expanded while the mouse is over it,
+    /// the pin shows the new state (SKL AC46, AC47).
     fn toggle_minimized(&mut self) {
-        if self.minimized() {
-            self.minimized_by_user = false;
-            self.minimized_by_fullscreen = false;
-        } else {
-            self.minimized_by_user = true;
-            // The line shows at once, even with the mouse still over the window.
-            if self.expanded {
-                self.set_expanded(false);
-                return;
-            }
-        }
+        (self.minimized_by_user, self.minimized_by_fullscreen) = toggle(self.minimized_by_user, self.minimized_by_fullscreen);
         self.redraw();
     }
 
@@ -277,32 +262,13 @@ impl App {
         }
     }
 
-    /// Holds a click back for the double-click time.
-    fn hold_click(&mut self, point: Point) {
-        self.held_click = Some(point);
-        unsafe {
-            SetTimer(Some(self.hwnd), CLICK_TIMER_ID, GetDoubleClickTime(), None);
-        }
-    }
-
-    /// No second click came: the held click reaches the components.
-    fn release_click(&mut self) {
-        unsafe {
-            let _ = KillTimer(Some(self.hwnd), CLICK_TIMER_ID);
-        }
-        if let Some(point) = self.held_click.take() {
+    fn click(&mut self, point: Point) {
+        if self.components.pin_hit(point) {
+            self.toggle_minimized();
+        } else {
             let response = self.components.on_click(point);
             self.apply(response);
         }
-    }
-
-    fn double_click(&mut self) {
-        unsafe {
-            let _ = KillTimer(Some(self.hwnd), CLICK_TIMER_ID);
-        }
-        self.held_click = None;
-        self.skip_button_up = true;
-        self.toggle_minimized();
     }
 
     /// Resizes the surface for the current body heights, then redraws.
@@ -490,7 +456,7 @@ impl App {
         // The surface shrinks when the card or a component tab went away; the
         // next expansion shows "Home" (SKL AC38, AC42).
         if !expanded {
-            // A collapse by double-click ends the notification's display time too (SKL AC20).
+            // Any collapse ends the notification's display time too (SKL AC20).
             if self.peek_timer {
                 self.peek_timer = false;
                 unsafe {
@@ -646,6 +612,14 @@ fn shows_headers(expanded: bool, notification: bool) -> bool {
     expanded && !notification
 }
 
+/// A click on the pin, from the flags (minimized by the user, by a full-screen
+/// application) to the new ones: a minimized island, whatever minimized it,
+/// goes back to its normal state (SKL AC47, AC48); otherwise the user
+/// minimizes it (SKL AC46).
+fn toggle(user: bool, fullscreen: bool) -> (bool, bool) {
+    if user || fullscreen { (false, false) } else { (true, false) }
+}
+
 /// The island's size in DIPs for a component tab of `size` (width, content
 /// height), within `max`: the work area less the margins (SKL AC41).
 fn tab_canvas(size: (f32, f32), max: (f32, f32)) -> (f32, f32) {
@@ -669,7 +643,6 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
         let class_name = w!("NotchIsland");
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             hInstance: instance.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
@@ -711,8 +684,6 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
             expanded: false,
             minimized_by_user: false,
             minimized_by_fullscreen: false,
-            held_click: None,
-            skip_button_up: false,
             tracking_mouse: false,
             peek_timer: false,
             updates: saved.updates,
@@ -804,17 +775,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            with_app(|app| {
-                if app.skip_button_up {
-                    app.skip_button_up = false;
-                } else {
-                    app.hold_click(point(lparam));
-                }
-            });
-            LRESULT(0)
-        }
-        WM_LBUTTONDBLCLK => {
-            with_app(App::double_click);
+            with_app(|app| app.click(point(lparam)));
             LRESULT(0)
         }
         WM_APPBAR => {
@@ -860,8 +821,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     app.measure_tabs_step();
                 } else if id == PEEK_TIMER_ID {
                     app.end_notification();
-                } else if id == CLICK_TIMER_ID {
-                    app.release_click();
                 } else if let Some(response) = app.components.on_timer(id) {
                     app.apply(response);
                 }
@@ -946,6 +905,17 @@ mod tests {
         assert!(!shows_headers(true, true));
         assert!(shows_headers(true, false));
         assert!(!shows_headers(false, false));
+    }
+
+    #[test]
+    fn the_pin_minimizes_and_restores() {
+        // SKL AC46: in its normal state, the pin minimizes the island.
+        assert_eq!(toggle(false, false), (true, false));
+        // SKL AC47: minimized with the pin, it restores it.
+        assert_eq!(toggle(true, false), (false, false));
+        // SKL AC48: minimized by a full-screen application, it restores it too.
+        assert_eq!(toggle(false, true), (false, false));
+        assert_eq!(toggle(true, true), (false, false));
     }
 
     #[test]
