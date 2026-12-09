@@ -7,7 +7,7 @@
 | `src/components/mod.rs` | `Component` trait, static registry of descriptors, `Components` manager (slots, enable / disable, event dispatch, drawing). |
 | `src/settings/store.rs` | Loads and saves the enabled state of each component. |
 | `src/settings/window.rs` | Settings panel window, created on demand and destroyed on close. |
-| `src/tray.rs` | Notification area icon and the Settings / Quit menu. |
+| `src/tray.rs` | Notification area icon and the access menu (Settings…, Open log, Quit). |
 | `src/island.rs` | Owns the `Components` manager, routes messages to it, draws components after the shape, opens the menu on right click. |
 | `build.rs` + `app.manifest` | Embeds the application manifest in the binary. |
 
@@ -65,7 +65,7 @@ pub struct Host { pub hwnd: HWND, pub timer_id: usize, pub scale: f32 }
 - The icon is drawn at startup by the software Direct2D renderer: a white pill on a transparent background at the small-icon size for the current DPI (`GetSystemMetricsForDpi(SM_CXSMICON)`), turned into an `HICON` with `CreateIconIndirect`. No icon file and no resource compiler.
 - The registered message `TaskbarCreated` re-adds the icon when Explorer restarts.
 - `NIM_DELETE` on exit removes the icon (AC3).
-- Menu: `CreatePopupMenu` with "Settings…" and "Quit", shown with `TrackPopupMenuEx(TPM_RETURNCMD)` at the cursor, from the tray icon and from a right click on the island (AC2). `SetForegroundWindow` on the island window before showing it, so the menu closes when clicking elsewhere; checked at implementation that this does not break SKL AC5 (the island keeps not taking focus on a normal click).
+- Menu: `CreatePopupMenu` with "Settings…", "Open log" (spec LOG, design D7: opens the log with `log::open`) and "Quit", shown with `TrackPopupMenuEx(TPM_RETURNCMD)` at the cursor, from the tray icon and from a right click on the island (AC2). `SetForegroundWindow` on the island window before showing it, so the menu closes when clicking elsewhere; checked at implementation that this does not break SKL AC5 (the island keeps not taking focus on a normal click).
 - "Quit" → `DestroyWindow` on the island → `WM_DESTROY` removes the icon and posts the quit message.
 
 ## Settings panel

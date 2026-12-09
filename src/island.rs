@@ -594,6 +594,7 @@ fn open_settings() {
 fn show_menu(hwnd: HWND) {
     match tray::show_menu(hwnd) {
         Some(MenuCommand::Settings) => open_settings(),
+        Some(MenuCommand::OpenLog) => crate::log::open(),
         Some(MenuCommand::Quit) => unsafe {
             let _ = DestroyWindow(hwnd);
         },
@@ -638,6 +639,8 @@ fn point(lparam: LPARAM) -> Point {
 /// `simulate_mail`: debug builds play the simulated mail scenario (spec SKL,
 /// AC30); release builds ignore it (AC33).
 pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Result<()> {
+    // LOG AC2, AC3.
+    crate::log::event(&format!("Notch {} started", env!("CARGO_PKG_VERSION")));
     unsafe {
         let instance = GetModuleHandleW(None)?;
         let class_name = w!("NotchIsland");
@@ -737,6 +740,8 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
 
         APP.with(|cell| cell.borrow_mut().take());
     }
+    // LOG AC3.
+    crate::log::quit();
     Ok(())
 }
 
@@ -872,6 +877,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // Windows ends the session: the process may be stopped before the
+        // message loop ends (LOG design D6).
+        WM_ENDSESSION if wparam.0 != 0 => {
+            crate::log::quit();
+            LRESULT(0)
+        }
         WM_DESTROY => {
             with_app(|app| {
                 app.tray = None;

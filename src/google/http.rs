@@ -41,6 +41,24 @@ pub struct Response {
     pub body: String,
 }
 
+impl Response {
+    /// Why an API answer gives no data, for the log: the status, and the
+    /// `error.status` and `error.message` of Google's JSON error answer, never
+    /// the body as a whole (spec LOG, design D5).
+    pub fn cause(&self) -> String {
+        let error = windows::Data::Json::JsonObject::Parse(&HSTRING::from(&self.body))
+            .and_then(|json| json.GetNamedObject(&HSTRING::from("error")))
+            .ok();
+        let field = |name: &str| {
+            error.as_ref().and_then(|error| error.GetNamedString(&HSTRING::from(name)).ok()).map(|s| s.to_string()).unwrap_or_default()
+        };
+        let said: Vec<String> = [field("status"), field("message")].into_iter().filter(|part| !part.is_empty()).collect();
+        let cause = if said.is_empty() { format!("HTTP {}", self.status) } else { format!("HTTP {}: {}", self.status, said.join(": ")) };
+        // One line in the log.
+        cause.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+}
+
 /// WinHTTP handle closed on drop.
 struct Handle(*mut c_void);
 
@@ -152,5 +170,22 @@ impl Client {
             let body = String::from_utf8(data).map_err(|_| HttpError::Encoding)?;
             Ok(Response { status, body })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cause_names_what_google_said() {
+        // LOG AC10: the status and Google's error message, on one line, never the body.
+        let answer = Response {
+            status: 403,
+            body: r#"{"error":{"code":403,"message":"Request had insufficient\nauthentication scopes.","status":"PERMISSION_DENIED","details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}"#.into(),
+        };
+        assert_eq!(answer.cause(), "HTTP 403: PERMISSION_DENIED: Request had insufficient authentication scopes.");
+        let html = Response { status: 502, body: "<html>Bad gateway, subject: secret</html>".into() };
+        assert_eq!(html.cause(), "HTTP 502");
     }
 }

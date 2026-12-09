@@ -56,7 +56,10 @@ fn parse_batch(text: &str) -> Result<Inbox, GraphError> {
             200 => {}
             401 => return Err(GraphError::Unauthorized),
             429 => return Err(GraphError::Throttled(retry_after(&response))),
-            other => return Err(GraphError::Status(other)),
+            other => {
+                let said = response.GetNamedObject(&HSTRING::from("body")).map(|body| crate::microsoft365::graph::error_said(&body.Stringify().unwrap_or_default().to_string())).unwrap_or_default();
+                return Err(GraphError::Status(other, said));
+            }
         }
         let body = response.GetNamedObject(&HSTRING::from("body"))?;
         match response.GetNamedString(&HSTRING::from("id"))?.to_string().as_str() {
@@ -158,7 +161,7 @@ mod tests {
         let failed = |status: u32| format!(r#"{{"responses":[{{"id":"count","status":{status},"body":{{}}}}]}}"#);
         assert!(matches!(parse_batch(&failed(401)), Err(GraphError::Unauthorized)));
         assert!(matches!(parse_batch(&failed(429)), Err(GraphError::Throttled(None))));
-        assert!(matches!(parse_batch(&failed(500)), Err(GraphError::Status(500))));
+        assert!(matches!(parse_batch(&failed(500)), Err(GraphError::Status(500, _))));
         // Design OTK "Graph request": the sub-response's Retry-After is honored.
         let throttled = r#"{"responses":[{"id":"count","status":429,"headers":{"Retry-After":"30"},"body":{}}]}"#;
         assert!(matches!(parse_batch(throttled), Err(GraphError::Throttled(Some(30)))));

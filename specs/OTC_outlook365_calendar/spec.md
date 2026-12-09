@@ -26,6 +26,7 @@ Show the next events of the user's Microsoft 365 work calendar in the island: th
 - While the component is enabled, the calendar is checked **every 5 minutes**.
 - An immediate check also happens when the component is enabled, when the computer resumes from sleep and when the network comes back.
 - Events added, moved or cancelled elsewhere appear at the next check.
+- A check or a sign-in that fails is also written to the log, with its cause (spec LOG); what the component shows is unchanged.
 
 ### Display
 

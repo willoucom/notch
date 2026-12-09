@@ -34,7 +34,7 @@ pub struct Inbox {
 /// Blocks for the duration of the requests.
 pub fn fetch(client: &Client, token: &str, previous: Option<&Inbox>) -> Result<Inbox, FetchError> {
     let label = get(client, token, "/labels/INBOX")?;
-    let unread = label.GetNamedNumber(&HSTRING::from("messagesUnread")).map_err(|_| FetchError::Unavailable)? as u32;
+    let unread = label.GetNamedNumber(&HSTRING::from("messagesUnread")).map_err(|_| unexpected())? as u32;
     let list = get(client, token, &format!("/messages?labelIds=INBOX&labelIds=UNREAD&maxResults={MAX_MESSAGES}"))?;
     let mut latest = Vec::new();
     for id in ids(&list) {
@@ -44,7 +44,7 @@ pub fn fetch(client: &Client, token: &str, previous: Option<&Inbox>) -> Result<I
             None => {
                 let path =
                     format!("/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject");
-                parse_message(&get(client, token, &path)?).ok_or(FetchError::Unavailable)?
+                parse_message(&get(client, token, &path)?).ok_or_else(unexpected)?
             }
         };
         latest.push(message);
@@ -53,12 +53,19 @@ pub fn fetch(client: &Client, token: &str, previous: Option<&Inbox>) -> Result<I
 }
 
 fn get(client: &Client, token: &str, path: &str) -> Result<JsonObject, FetchError> {
-    let response = client.get(Host::Gmail, &format!("{BASE}{path}"), token).map_err(|_| FetchError::Unavailable)?;
+    let response = client
+        .get(Host::Gmail, &format!("{BASE}{path}"), token)
+        .map_err(|error| FetchError::Unavailable(error.to_string()))?;
     match response.status {
-        200 => JsonObject::Parse(&HSTRING::from(&response.body)).map_err(|_| FetchError::Unavailable),
+        200 => JsonObject::Parse(&HSTRING::from(&response.body)).map_err(|_| unexpected()),
         401 => Err(FetchError::Unauthorized),
-        _ => Err(FetchError::Unavailable),
+        _ => Err(FetchError::Unavailable(response.cause())),
     }
+}
+
+/// An answer that is not what the request asks for (spec LOG, design D5).
+fn unexpected() -> FetchError {
+    FetchError::Unavailable("unexpected answer".into())
 }
 
 /// Ids of `messages.list`, in its order (newest first). No `messages` member

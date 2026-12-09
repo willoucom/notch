@@ -75,8 +75,10 @@ impl Client {
     /// by another host). Any answer other than 200 is an error.
     pub fn get(&self, path: &str) -> Result<Vec<u8>> {
         let request = self.send(path, true)?;
-        if status(&request)? != 200 {
-            return Err(E_FAIL.into());
+        let status = status(&request)?;
+        if status != 200 {
+            // The status, for the log (spec LOG, design D5).
+            return Err(windows::core::Error::new(E_FAIL, format!("HTTP {status}")));
         }
         let mut data = Vec::new();
         loop {

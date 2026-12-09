@@ -109,7 +109,8 @@ struct Account {
     kept: Kept,
     access: Option<(String, Option<Instant>)>,
     /// GitLab refused the kept sign-in: no request until it signs in again.
-    refused: Option<Problem>,
+    /// With the cause GitLab gave, for the log (spec LOG, AC6).
+    refused: Option<(Problem, String)>,
     username: Option<String>,
     groups: Vec<String>,
     rounds: u32,
@@ -158,8 +159,11 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
                 .map(|account| {
                     let result = match client.as_ref() {
                         Some(client) => check(account, client, &ignored),
-                        None => Err(Problem::Unavailable),
+                        None => Err((Problem::Unavailable, "WinHTTP could not start".to_string())),
                     };
+                    // LOG AC4 to AC7: every account's round goes to the log.
+                    crate::log::check("GitLab", &account.kept.account, result.as_ref().map(|_| ()).map_err(|(_, cause)| cause.clone()));
+                    let result = result.map_err(|(problem, _)| problem);
                     if result.is_ok() && !account.first_done {
                         account.first_done = true;
                         first.push(account.kept.account.clone());
@@ -199,6 +203,8 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
                 }
                 Message::Command(Command::Remove(name)) => {
                     store::delete(&name);
+                    // LOG design D3: no failure left behind.
+                    crate::log::forget("GitLab", Some(&name));
                     accounts.retain(|account| account.kept.account != name);
                     post(listed(&accounts));
                     due = Instant::now();
@@ -209,6 +215,7 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
                 }
                 Message::Command(Command::Forget) => {
                     store::delete_all();
+                    crate::log::forget("GitLab", None);
                     break 'run;
                 }
                 Message::Added(Ok(added)) => {
@@ -262,10 +269,11 @@ fn insert(accounts: &mut Vec<Account>, account: Account) {
     accounts.insert(at, account);
 }
 
-/// One account's round (design "Queries").
-fn check(account: &mut Account, client: &Client, ignored: &[String]) -> Result<Vec<MergeRequest>, Problem> {
-    if let Some(problem) = account.refused {
-        return Err(problem);
+/// One account's round (design "Queries"), and why it failed (spec LOG,
+/// design D5).
+fn check(account: &mut Account, client: &Client, ignored: &[String]) -> Result<Vec<MergeRequest>, (Problem, String)> {
+    if let Some(refused) = &account.refused {
+        return Err(refused.clone());
     }
     for attempt in 0..2 {
         let token = access(account, client)?;
@@ -275,14 +283,14 @@ fn check(account: &mut Account, client: &Client, ignored: &[String]) -> Result<V
                 account.access = None;
             }
             Err(GqlError::Unauthorized) => {
-                let problem = refused(&account.kept.way);
-                account.refused = Some(problem);
-                return Err(problem);
+                let refused = (refused(&account.kept.way), GqlError::Unauthorized.to_string());
+                account.refused = Some(refused.clone());
+                return Err(refused);
             }
-            Err(_) => return Err(Problem::Unavailable),
+            Err(error) => return Err((Problem::Unavailable, error.to_string())),
         }
     }
-    Err(Problem::Unavailable)
+    Err((Problem::Unavailable, GqlError::Unauthorized.to_string()))
 }
 
 fn fetch(account: &mut Account, client: &Client, token: &str, ignored: &[String]) -> Result<Vec<MergeRequest>, GqlError> {
@@ -359,7 +367,7 @@ fn refused(way: &Way) -> Problem {
 
 /// A valid access token:the personal access token, or a browser sign-in's,
 /// refreshed when needed. A rotated refresh token is kept before use (T1).
-fn access(account: &mut Account, client: &Client) -> Result<String, Problem> {
+fn access(account: &mut Account, client: &Client) -> Result<String, (Problem, String)> {
     let client_id = match &account.kept.way {
         Way::Token => return Ok(account.kept.secret.clone()),
         Way::OAuth { client_id } => client_id.clone(),
@@ -378,12 +386,29 @@ fn access(account: &mut Account, client: &Client) -> Result<String, Problem> {
             account.access = Some((tokens.access.clone(), Some(Instant::now() + tokens.expires_in)));
             Ok(tokens.access)
         }
-        Err(RefreshError::Refused) => {
-            account.refused = Some(Problem::NeedsSignIn);
-            Err(Problem::NeedsSignIn)
+        Err(RefreshError::Refused(cause)) => {
+            let refused = (Problem::NeedsSignIn, format!("sign-in refused: {cause}"));
+            account.refused = Some(refused.clone());
+            Err(refused)
         }
-        Err(RefreshError::Unavailable) => Err(Problem::Unavailable),
+        Err(RefreshError::Unavailable(cause)) => Err((Problem::Unavailable, cause)),
     }
+}
+
+/// The cause of a failed "Add account" for the log; `None` when the user
+/// declined on GitLab's page (spec LOG, design D6).
+fn add_cause(error: &AddError) -> Option<String> {
+    Some(match error {
+        AddError::Declined => return None,
+        AddError::NotGitLab => "no GitLab instance answered at this address".into(),
+        AddError::OtherAddress(issuer) => format!("the instance's own address is {issuer}"),
+        AddError::UnknownApplication => "the instance does not know the application ID".into(),
+        AddError::BadToken => "token refused or without the read_api scope".into(),
+        AddError::TooOld => "the instance does not know a field Notch reads".into(),
+        AddError::PortInUse => format!("port {REDIRECT_PORT} is in use"),
+        AddError::TimedOut => "no answer from the browser in time".into(),
+        AddError::Failed(cause) => cause.clone(),
+    })
 }
 
 /// Adds an account on a short-lived thread with its own HTTP client; the
@@ -397,6 +422,12 @@ fn start_adding(entry: Entry, sender: Sender<Message>, cancel: Arc<AtomicBool>) 
                 .and_then(|client| auth::add(&client, &entry, &cancel)),
             Err(error) => Err(AddError::Failed(error.message())),
         };
+        // LOG design D6: a sign-in that fails; one the user declines is not a failure.
+        if let Err(error) = &result
+            && let Some(cause) = add_cause(error)
+        {
+            crate::log::event(&format!("GitLab, {}: sign-in failed: {cause}", entry.base()));
+        }
         let _ = sender.send(Message::Added(result));
         if initialized.is_ok() {
             unsafe { RoUninitialize() };

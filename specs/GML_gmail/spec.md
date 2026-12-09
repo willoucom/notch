@@ -32,6 +32,7 @@ Show the unread mail of the user's Gmail accounts, one or several, in the island
 - While the component is enabled, the Inbox of every account is checked **every 60 seconds**.
 - An immediate check also happens when the component is enabled, when the computer resumes from sleep and when the network comes back.
 - Changes made elsewhere (message read in Gmail, deleted, archived) appear at the next check.
+- A check or a sign-in that fails is also written to the log, with its cause (spec LOG); what the component shows is unchanged.
 
 ### Display
 

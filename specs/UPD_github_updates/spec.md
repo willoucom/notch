@@ -32,6 +32,7 @@ An installed Notch tells the user when a newer version is published on GitHub, a
 - Clicking the notification downloads the installer of that version from its GitHub release and checks it against the SHA-256 checksum published with it (spec REL).
 - When the installer matches its checksum, it is run without any window, question or elevation prompt; Notch closes, is upgraded in place as spec INS defines it (settings and start at sign-in kept), then starts again on the new version.
 - When the download fails or the installer does not match its checksum, nothing is installed, Notch keeps running, and a notification says `Notch X.Y.Z could not be installed`.
+- A check or an install that fails is also written to the log, with its cause (spec LOG); what the user sees is unchanged.
 
 ### Setting
 

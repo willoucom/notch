@@ -100,7 +100,7 @@ fn query_error(error: GqlError) -> AddError {
     match error {
         GqlError::Schema => AddError::TooOld,
         GqlError::Unauthorized => AddError::BadToken,
-        GqlError::Unavailable | GqlError::TooComplex => AddError::Failed("GitLab did not answer".into()),
+        error @ (GqlError::Unavailable(_) | GqlError::TooComplex) => AddError::Failed(error.to_string()),
     }
 }
 
@@ -162,6 +162,8 @@ fn sign_in(client: &Client, endpoints: &Endpoints, client_id: &str, cancel: &Ato
     super::open(&authorize_url(endpoints, client_id, &pkce.challenge, &pkce.state));
     let code = receive_code(&listener, &pkce.state, "GitLab", "gitlab-sign-in-timeout", cancel).map_err(|error| match error {
         CodeError::TimedOut => AddError::TimedOut,
+        // Notch stopped while waiting: not a failure (spec LOG, design D6).
+        CodeError::Cancelled => AddError::Declined,
         CodeError::Refused(error) if error == "access_denied" => AddError::Declined,
         error => AddError::Failed(error.to_string()),
     })?;
@@ -173,8 +175,7 @@ fn sign_in(client: &Client, endpoints: &Endpoints, client_id: &str, cancel: &Ato
         encode(REDIRECT_URI)
     );
     token_request(client, &endpoints.token, &body).map_err(|error| match error {
-        RefreshError::Refused => AddError::Failed("code refused".into()),
-        RefreshError::Unavailable => AddError::Failed("GitLab did not answer".into()),
+        RefreshError::Refused(cause) | RefreshError::Unavailable(cause) => AddError::Failed(cause),
     })
 }
 
@@ -192,8 +193,9 @@ fn authorize_url(endpoints: &Endpoints, client_id: &str, challenge: &str, state:
 #[derive(Debug, PartialEq)]
 pub enum RefreshError {
     /// The refresh token expired or was revoked, or the application was removed.
-    Refused,
-    Unavailable,
+    Refused(String),
+    /// With its cause for the log (spec LOG, design D5).
+    Unavailable(String),
 }
 
 /// A new access token, and a new refresh token: GitLab rotates them, the old
@@ -204,23 +206,26 @@ pub fn refresh(client: &Client, base: &str, client_id: &str, refresh_token: &str
 }
 
 fn token_request(client: &Client, url: &str, body: &str) -> Result<Tokens, RefreshError> {
-    let response = client.post_form(url, body).map_err(|_| RefreshError::Unavailable)?;
+    let response = client.post_form(url, body).map_err(|error| RefreshError::Unavailable(error.to_string()))?;
     tokens(response.status, &response.body)
 }
 
 /// The tokens of an answer of the token endpoint: GitLab refuses a refresh
 /// token that expired or was revoked, or an application removed (spec AC25).
 fn tokens(status: u32, body: &str) -> Result<Tokens, RefreshError> {
-    let json = parse(body).ok_or(RefreshError::Unavailable)?;
+    let json = parse(body).ok_or_else(|| RefreshError::Unavailable(format!("HTTP {status}, answer not JSON")))?;
     if status != 200 {
-        return Err(match string(&json, "error").as_str() {
-            "invalid_grant" | "invalid_client" | "unauthorized_client" => RefreshError::Refused,
-            _ => RefreshError::Unavailable,
+        let error = string(&json, "error");
+        // The error and its description, never the request (spec LOG, design D5).
+        let cause = format!("HTTP {status}: {error} {}", string(&json, "error_description")).trim_end().to_string();
+        return Err(match error.as_str() {
+            "invalid_grant" | "invalid_client" | "unauthorized_client" => RefreshError::Refused(cause),
+            _ => RefreshError::Unavailable(cause),
         });
     }
     let access = string(&json, "access_token");
     if access.is_empty() {
-        return Err(RefreshError::Unavailable);
+        return Err(RefreshError::Unavailable(format!("HTTP {status}, no access token")));
     }
     let expires_in = json.GetNamedNumber(&HSTRING::from("expires_in")).unwrap_or(0.0);
     let refresh = Some(string(&json, "refresh_token")).filter(|token| !token.is_empty());
@@ -338,9 +343,24 @@ mod tests {
         let tokens = tokens(200, answer).unwrap();
         assert_eq!((tokens.access.as_str(), tokens.expires_in.as_secs(), tokens.refresh.as_deref()), ("a1", 7200, Some("r2")));
         // GLB AC25: a refresh token refused, the access withdrawn: a sign-in again.
+        // LOG AC6: with the cause GitLab gave.
         let refused = r#"{"error":"invalid_grant","error_description":"The provided authorization grant is invalid"}"#;
-        assert_eq!(super::tokens(400, refused).err(), Some(RefreshError::Refused));
-        assert_eq!(super::tokens(503, "<html>").err(), Some(RefreshError::Unavailable));
+        assert_eq!(
+            super::tokens(400, refused).err(),
+            Some(RefreshError::Refused("HTTP 400: invalid_grant The provided authorization grant is invalid".into()))
+        );
+        assert_eq!(super::tokens(503, "<html>").err(), Some(RefreshError::Unavailable("HTTP 503, answer not JSON".into())));
+    }
+
+    #[test]
+    fn token_causes_keep_no_request() {
+        // LOG AC10: only the status and the error fields, never the rest of the answer.
+        let answer = r#"{"error":"invalid_request","error_description":"Missing parameter","access_token":"secret-token","code":"secret-code"}"#;
+        let cause = match super::tokens(400, answer) {
+            Err(RefreshError::Unavailable(cause)) => cause,
+            other => panic!("{:?}", other.err()),
+        };
+        assert_eq!(cause, "HTTP 400: invalid_request Missing parameter");
     }
 
     #[test]

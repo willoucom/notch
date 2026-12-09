@@ -40,11 +40,12 @@ pub fn fetch(client: &Client, token: &str, _previous: Option<&Vec<Event>>) -> Re
         iso(now),
         iso(now + DAYS * DAY),
     );
-    let response = client.get(Host::Calendar, &path, token).map_err(|_| FetchError::Unavailable)?;
+    let response = client.get(Host::Calendar, &path, token).map_err(|error| FetchError::Unavailable(error.to_string()))?;
     match response.status {
-        200 => parse(&response.body).ok_or(FetchError::Unavailable),
+        200 => parse(&response.body).ok_or_else(|| FetchError::Unavailable("unexpected answer".into())),
         401 => Err(FetchError::Unauthorized),
-        _ => Err(FetchError::Unavailable),
+        // The status and Google's error message (spec LOG, design D5).
+        _ => Err(FetchError::Unavailable(response.cause())),
     }
 }
 

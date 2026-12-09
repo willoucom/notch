@@ -28,7 +28,7 @@
 
 ## Hover
 
-- Right click: opens the Settings / Quit menu (spec CMP).
+- Right click: opens the access menu (spec CMP).
 - Hover: `WM_MOUSEMOVE` arms `TrackMouseEvent(TME_LEAVE)` and expands; `WM_MOUSELEAVE` collapses. Each switch draws a single frame: no animation, no frame timer (AC2, AC3, AC4).
 - The spring animation was removed: a software Direct2D frame costs 1.5 to 2.5 ms of CPU whatever its size and content (mostly `EndDraw`), so its 15 frames per transition went over the P2 budget (`specs/OTC_outlook365_calendar/tasks.md`).
 - `notch.exe --measure-toggle` switches the shape every 700 ms by itself, for `scripts/measure.ps1` (AC10), which therefore never moves the mouse.
@@ -57,7 +57,7 @@ Together with the settings panel checkbox (spec CMP) and the installer task (spe
 So that the notification scenarios can be tested without a Microsoft 365 account (issue #19).
 
 - Everything below is behind `#[cfg(debug_assertions)]`: the release binary contains none of it, neither the menu entry nor the code (AC15).
-- Menu: `tray::show_menu` appends a third entry, **Simulate new mail** (command 3), mapped to `MenuCommand::SimulateMail`.
+- Menu: `tray::show_menu` appends a last entry, after "Quit": **Simulate new mail** (command 3), mapped to `MenuCommand::SimulateMail`.
 - Delay: choosing it calls `SetTimer(SIMULATE_TIMER_ID, 10 000 ms)` on the island window. `SetTimer` with the same id replaces the running timer, so choosing again restarts the delay and only one notification follows. `SIMULATE_TIMER_ID` is 4, below the component timer ids (100 and up).
 - When the timer fires, it is killed at once (one shot). `Components::simulate()` puts a `Notification` (spec NTF) in the waiting line: title `Notch (simulated)`, text `Simulated new mail`, no note, no click, and no sending component. The island then shows it exactly like an OTK notification: the same waiting line, display time, hover rule and collapse, `WS_EX_NOACTIVATE` window (AC16, AC17).
 - It is not a registered component: it has no settings entry, no option and no worker. It does not read the "Notify on new mail" option, does not touch the Outlook 365 component and makes no request (AC16).
@@ -85,6 +85,7 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 
 - **One name for what Notch keeps**: `src/storage.rs` holds `ROOT`, `"Notch"` in release builds and `"NotchDev"` in debug builds (`cfg!(debug_assertions)`, the same switch as the simulations above). Everything Notch keeps on the computer is named after it, so that a debug build and a release build never share anything:
   - the settings file: `%APPDATA%\<ROOT>\settings.ini` (`settings/store.rs`);
+  - the log: `%APPDATA%\<ROOT>\notch.log` and `notch.old.log` (`log.rs`, spec LOG);
   - the kept sign-ins: the generic credential `<ROOT>/<service>/<address>` of the Credential Manager (`credentials.rs`, shared by the Google components and GitLab since spec GLB). `Service::prefix` loses its leading `Notch/` (`Gmail/`, `GoogleCalendar/`), as GitLab's prefix (`GitLab/`); the store puts `ROOT` before it. In a release build the names stay `Notch/Gmail/<address>`, `Notch/GoogleCalendar/<address>` and `Notch/GitLab/<account>`: an installed Notch keeps its accounts after the update.
 - A kept sign-in added later by another service goes through the same store, so it follows `ROOT` too.
 - Microsoft 365 accounts are Windows accounts, chosen through Web Account Manager: Notch keeps nothing of them, so there is nothing to keep apart.
@@ -100,6 +101,7 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 | `src/settings/store.rs` | Settings folder named `ROOT`. |
 | `src/credentials.rs` (was `src/google/store.rs`, spec GLB) | Target names `<ROOT>/<prefix><address>`. |
 | `src/google/mod.rs` | `prefix` without `Notch/`. |
+| `src/log.rs` (spec LOG) | Log folder named `ROOT`. |
 | `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs` | Include `src/storage.rs`. |
 
 ### Budget impact of debug builds kept apart

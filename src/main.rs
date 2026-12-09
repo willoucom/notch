@@ -9,6 +9,7 @@ mod github_updates;
 mod gitlab;
 mod google;
 mod island;
+mod log;
 mod microsoft365;
 mod oauth;
 mod render;
@@ -17,6 +18,12 @@ mod storage;
 mod tray;
 
 fn main() -> windows::core::Result<()> {
+    // LOG AC9: the reason of an unexpected stop, before it stops (design D4).
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::stopped(&log::panic_reason(info));
+        default_hook(info);
+    }));
     // Only used by scripts/measure.ps1.
     let measure_toggle = std::env::args().any(|arg| arg == "--measure-toggle");
     let measure_tabs = std::env::args().any(|arg| arg == "--measure-tabs");

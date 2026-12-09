@@ -15,7 +15,7 @@ The island often covers other applications: the user can minimize it to a thin l
 - Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec OTK). A component's tab may make it wider (see "Tabs").
 - The island switches from one shape to the other at once, with no animation: no intermediate shape is drawn.
 - Components may show indicators on the left and on the right of the collapsed island, around the clock (specs OTK, OTC).
-- Right-clicking the island opens the Settings / Quit menu (spec CMP).
+- Right-clicking the island opens the access menu (spec CMP).
 
 ### Tabs
 
@@ -65,7 +65,7 @@ The island often covers other applications: the user can minimize it to a thin l
 
 The new mail notification (OTK, "New mail notification") can only be seen with a Microsoft 365 work account and a mail arriving. Debug builds can simulate it, so that the scenarios that depend on it can be tested on any computer.
 
-- In a debug build, the Settings / Quit menu (tray icon or island) has one more entry: **Simulate new mail**. Release builds do not have it.
+- In a debug build, the access menu (tray icon or island, spec CMP) has one more entry: **Simulate new mail**. Release builds do not have it.
 - Choosing it shows, 10 seconds later, a new mail notification with a sample sender and subject (`Notch (simulated)`, `Simulated new mail`). The delay leaves time to move the mouse away from the island, minimize it or bring a full-screen application to the front.
 - The simulated notification is an island notification like a real one (spec NTF): the island expands for 5 seconds, stays expanded while the mouse is over it, then collapses; it never takes focus. When the mouse is over the island at that moment, it waits until the mouse leaves, as a real one does.
 - It works without any Microsoft 365 account and whether the Outlook 365 component is enabled or not. It makes no network request, and changes neither the unread counter nor the mail list. Clicking it does nothing.
@@ -91,7 +91,7 @@ The mailbox display (spec MBX) with two mailboxes, their counters, lists, notifi
 
 A debug build is run on the same computer as an installed Notch, often at the same time. It keeps its own settings and its own sign-ins, so that testing it changes nothing in the installed Notch, and the reverse.
 
-- A debug build keeps its settings (components, options, update checks) apart from a release build's: changing a setting in one leaves the other unchanged.
+- A debug build keeps its settings (components, options, update checks) apart from a release build's: changing a setting in one leaves the other unchanged. It keeps its own log as well (spec LOG).
 - A debug build keeps the sign-ins of its accounts apart from a release build's: signing in, signing out, disabling a component or a refused sign-in in one leaves the accounts of the other unchanged.
 - On its first launch, a debug build starts with the first-launch settings and no account, whatever the release build holds.
 
@@ -111,7 +111,7 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **AC12** — Given start at sign-in is off, when the user turns it on in the settings panel (CMP AC12) and then signs out and back in to Windows, then Notch starts by itself.
 - **AC13** — Given start at sign-in is on, when the user turns it off in the settings panel and then signs out and back in, then Notch does not start.
 - **AC14** — Given start at sign-in is on or off, then Notch at rest meets the P2 budgets unchanged (the option costs nothing while the panel is closed).
-- **AC15** — Given a debug build, when the menu opens, then it shows "Simulate new mail"; given a release build, then it shows only "Settings…" and "Quit".
+- **AC15** — Given a debug build, when the menu opens, then it shows "Simulate new mail"; given a release build, then it shows only "Settings…", "Open log" (spec LOG) and "Quit".
 - **AC16** — Given a debug build, no Microsoft 365 account and the Outlook 365 component disabled, when "Simulate new mail" is chosen and the mouse leaves the island, then 10 seconds later the island expands with "Notch (simulated)" and "Simulated new mail" for 5 seconds, without taking focus, then collapses; no network request is made.
 - **AC17** — Given a debug build and a simulated notification is shown, when the mouse stays over the island, then it stays expanded; when the mouse leaves, then it collapses.
 - **AC18** — Given a debug build and a simulated notification has ended, when the island has been at rest for 10 s, then no timer of the simulation is left and the simulated card is released.
@@ -151,7 +151,7 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 
 ## Impact on existing specs
 
-- **CMP**: the settings panel has the "Start at sign-in" checkbox (CMP AC12 to AC16). In debug builds only, the menu has a third entry, "Simulate new mail" (CMP AC2 holds for release builds).
+- **CMP**: the settings panel has the "Start at sign-in" checkbox (CMP AC12 to AC16). In debug builds only, the menu has a fourth entry, "Simulate new mail", after "Quit" (CMP AC2 holds for release builds).
 - **INS**: the installer's "Start Notch at sign-in" task turns on the same start at sign-in (AC12).
 - **OTK**: unchanged. The simulated notification uses the same island notification as OTK AC8, without its mail check.
 - **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.

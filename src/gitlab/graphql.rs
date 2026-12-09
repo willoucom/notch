@@ -19,8 +19,26 @@ pub enum GqlError {
     /// The query costs more than the instance's maximum complexity: a notes
     /// batch is split in two (design "Queries").
     TooComplex,
-    /// Network, rate limit, GitLab error.
-    Unavailable,
+    /// Network, rate limit, GitLab error, with its cause for the log (spec LOG,
+    /// design D5).
+    Unavailable(String),
+}
+
+/// The cause written to the log (spec LOG, design D5).
+impl std::fmt::Display for GqlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unauthorized => f.write_str("sign-in refused (HTTP 401)"),
+            Self::Schema => f.write_str("the instance does not know a field Notch reads"),
+            Self::TooComplex => f.write_str("query too complex for the instance, even for one merge request"),
+            Self::Unavailable(cause) => f.write_str(cause),
+        }
+    }
+}
+
+/// An answer that is not what the query asks for.
+fn unexpected() -> GqlError {
+    GqlError::Unavailable("unexpected answer".into())
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -88,11 +106,12 @@ fn query_partial(client: &Client, base: &str, token: &str, query: &str, variable
 
 fn run(client: &Client, base: &str, token: &str, query: &str, variables: &str, partial: bool) -> Result<JsonObject, GqlError> {
     let body = format!("{{\"query\":{},\"variables\":{variables}}}", quote(query));
-    let response = client.post_json(&format!("{base}/api/graphql"), token, &body).map_err(|_| GqlError::Unavailable)?;
+    let response =
+        client.post_json(&format!("{base}/api/graphql"), token, &body).map_err(|error| GqlError::Unavailable(error.to_string()))?;
     if response.status == 401 {
         return Err(GqlError::Unauthorized);
     }
-    let json = parse(&response.body).ok_or(GqlError::Unavailable)?;
+    let json = parse(&response.body).ok_or_else(|| GqlError::Unavailable(format!("HTTP {}, answer not JSON", response.status)))?;
     data(&json, response.status, partial)
 }
 
@@ -111,19 +130,20 @@ fn data(json: &JsonObject, status: u32, partial: bool) -> Result<JsonObject, Gql
             return Err(GqlError::TooComplex);
         }
         if !partial || status != 200 {
-            return Err(GqlError::Unavailable);
+            let messages: Vec<String> = objects(&errors).map(|error| string(&error, "message")).collect();
+            return Err(GqlError::Unavailable(format!("HTTP {status}: {}", messages.join("; "))));
         }
     }
     if status != 200 {
-        return Err(GqlError::Unavailable);
+        return Err(GqlError::Unavailable(format!("HTTP {status}")));
     }
-    json.GetNamedObject(&HSTRING::from("data")).map_err(|_| GqlError::Unavailable)
+    json.GetNamedObject(&HSTRING::from("data")).map_err(|_| GqlError::Unavailable(format!("HTTP {status}, no data in the answer")))
 }
 
 pub fn username(client: &Client, base: &str, token: &str) -> Result<String, GqlError> {
     let data = query(client, base, token, "{ currentUser { username } }", "{}")?;
-    let user = object(&data, "currentUser").ok_or(GqlError::Unavailable)?;
-    Some(string(&user, "username")).filter(|name| !name.is_empty()).ok_or(GqlError::Unavailable)
+    let user = object(&data, "currentUser").ok_or_else(unexpected)?;
+    Some(string(&user, "username")).filter(|name| !name.is_empty()).ok_or_else(unexpected)
 }
 
 /// The groups to query: those whose parent is not a group of the account,
@@ -140,7 +160,7 @@ pub fn groups(client: &Client, base: &str, token: &str) -> Result<Vec<String>, G
             "query($after: String) { currentUser { groups(first: 100, after: $after) { nodes { fullPath parent { fullPath } } pageInfo { hasNextPage endCursor } } } }",
             &variables,
         )?;
-        let connection = object(&data, "currentUser").and_then(|user| object(&user, "groups")).ok_or(GqlError::Unavailable)?;
+        let connection = object(&data, "currentUser").and_then(|user| object(&user, "groups")).ok_or_else(unexpected)?;
         all.extend(nodes(&connection).map(|group| {
             (string(&group, "fullPath"), object(&group, "parent").map(|parent| string(&parent, "fullPath")))
         }));
@@ -445,10 +465,27 @@ mod tests {
         assert_eq!(data(&refused, 200, false).err(), Some(GqlError::Schema));
         assert_eq!(data(&refused, 200, true).err(), Some(GqlError::Schema));
         let other = parse(r#"{"errors":[{"message":"Internal server error"}]}"#).unwrap();
-        assert_eq!(data(&other, 200, false).err(), Some(GqlError::Unavailable));
-        assert_eq!(data(&other, 200, true).err(), Some(GqlError::Unavailable));
+        assert_eq!(data(&other, 200, false).err(), Some(GqlError::Unavailable("HTTP 200: Internal server error".into())));
+        assert_eq!(data(&other, 200, true).err(), Some(GqlError::Unavailable("HTTP 200, no data in the answer".into())));
         let no_data = parse(r#"{"message":"500"}"#).unwrap();
-        assert_eq!(data(&no_data, 500, false).err(), Some(GqlError::Unavailable));
+        assert_eq!(data(&no_data, 500, false).err(), Some(GqlError::Unavailable("HTTP 500".into())));
+    }
+
+    #[test]
+    fn no_network_is_the_cause() {
+        // LOG AC7: without network, the cause is the WinHTTP error.
+        let unresolved = windows::core::Error::from_hresult(windows::core::HRESULT(0x8007_2EE7_u32 as i32));
+        let cause = GqlError::Unavailable(super::super::http::HttpError::Network(unresolved).to_string()).to_string();
+        assert!(cause.starts_with("network: 0x80072ee7"), "{cause}");
+    }
+
+    #[test]
+    fn causes_name_what_gitlab_said() {
+        // LOG AC4: GitLab's error message is the cause; LOG AC6: a refused sign-in.
+        let refused = parse(r#"{"errors":[{"message":"Rate limit exceeded"},{"message":"Try later"}]}"#).unwrap();
+        let error = data(&refused, 429, false).unwrap_err();
+        assert_eq!(error.to_string(), "HTTP 429: Rate limit exceeded; Try later");
+        assert_eq!(GqlError::Unauthorized.to_string(), "sign-in refused (HTTP 401)");
     }
 
     #[test]
@@ -500,7 +537,7 @@ mod tests {
         )
         .unwrap();
         // The light query and the others stay strict.
-        assert_eq!(data(&json, 200, false).err(), Some(GqlError::Unavailable));
+        assert_eq!(data(&json, 200, false).err(), Some(GqlError::Unavailable("HTTP 200: Internal server error".into())));
         let notes = batch_notes(&data(&json, 200, true).unwrap(), 2);
         assert_eq!(notes[0].as_ref().map(Vec::len), Some(1));
         assert_eq!(notes[1], None);

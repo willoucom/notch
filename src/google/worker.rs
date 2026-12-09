@@ -56,8 +56,9 @@ pub enum Problem {
 pub enum FetchError {
     /// HTTP 401: the access token is no longer valid.
     Unauthorized,
-    /// Network, service error, rate limit.
-    Unavailable,
+    /// Network, service error, rate limit, with its cause for the log (spec
+    /// LOG, design D5).
+    Unavailable(String),
 }
 
 /// The requests of one account (blocking), given its previous result to
@@ -114,14 +115,14 @@ struct Account<T> {
     refresh: String,
     access: Option<(String, Instant)>,
     /// Google refused the refresh token: no request until it signs in again
-    /// (design, decision on `invalid_grant`).
-    refused: bool,
+    /// (design, decision on `invalid_grant`). The cause, for the log (spec LOG, AC6).
+    refused: Option<String>,
     last: Option<T>,
 }
 
 impl<T> Account<T> {
     fn new(address: String, refresh: String) -> Self {
-        Self { address, refresh, access: None, refused: false, last: None }
+        Self { address, refresh, access: None, refused: None, last: None }
     }
 }
 
@@ -155,7 +156,7 @@ fn run<T: Clone>(
             let round = if accounts.is_empty() {
                 vec![(String::new(), Err(alone))]
             } else {
-                check_all(&mut accounts, &mut client, fetch)
+                check_all(&mut accounts, &mut client, service, fetch)
             };
             if !post(Update::Round { accounts: round, signed_in: signed_in.take() }) {
                 break;
@@ -177,12 +178,15 @@ fn run<T: Clone>(
                 }
                 Message::Command(Command::Remove(address)) => {
                     store::delete(service.prefix, &address);
+                    // LOG design D3: no failure left behind.
+                    crate::log::forget(service.name, Some(&address));
                     accounts.retain(|account| account.address != address);
                     post(Update::Accounts(addresses(&accounts)));
                     due = Instant::now();
                 }
                 Message::Command(Command::Forget) => {
                     store::delete_all(service.prefix);
+                    crate::log::forget(service.name, None);
                     break 'run;
                 }
                 Message::SignedIn(Ok(new)) => {
@@ -227,6 +231,7 @@ fn insert<T>(accounts: &mut Vec<Account<T>>, account: Account<T>) {
 fn check_all<T: Clone>(
     accounts: &mut [Account<T>],
     client: &mut Option<Client>,
+    service: &Service,
     fetch: Fetch<T>,
 ) -> Vec<(String, Result<T, Problem>)> {
     if client.is_none() {
@@ -237,16 +242,19 @@ fn check_all<T: Clone>(
         .map(|account| {
             let result = match client.as_ref() {
                 Some(client) => check(account, client, fetch),
-                None => Err(Problem::Unavailable),
+                None => Err((Problem::Unavailable, "WinHTTP could not start".to_string())),
             };
-            (account.address.clone(), result)
+            // LOG AC5 to AC7: every account's check goes to the log.
+            crate::log::check(service.name, &account.address, result.as_ref().map(|_| ()).map_err(|(_, cause)| cause.clone()));
+            (account.address.clone(), result.map_err(|(problem, _)| problem))
         })
         .collect()
 }
 
-fn check<T: Clone>(account: &mut Account<T>, client: &Client, fetch: Fetch<T>) -> Result<T, Problem> {
-    if account.refused {
-        return Err(Problem::NeedsSignIn);
+/// One account's check, and why it failed (spec LOG, design D5).
+fn check<T: Clone>(account: &mut Account<T>, client: &Client, fetch: Fetch<T>) -> Result<T, (Problem, String)> {
+    if let Some(cause) = &account.refused {
+        return Err((Problem::NeedsSignIn, cause.clone()));
     }
     for attempt in 0..2 {
         let token = access(account, client)?;
@@ -257,15 +265,15 @@ fn check<T: Clone>(account: &mut Account<T>, client: &Client, fetch: Fetch<T>) -
             }
             // Expired or revoked: one more try with a fresh token.
             Err(FetchError::Unauthorized) if attempt == 0 => account.access = None,
-            Err(FetchError::Unauthorized) => return Err(Problem::NeedsSignIn),
-            Err(FetchError::Unavailable) => return Err(Problem::Unavailable),
+            Err(FetchError::Unauthorized) => return Err((Problem::NeedsSignIn, "sign-in refused (HTTP 401)".into())),
+            Err(FetchError::Unavailable(cause)) => return Err((Problem::Unavailable, cause)),
         }
     }
-    Err(Problem::Unavailable)
+    Err((Problem::Unavailable, "sign-in refused (HTTP 401)".into()))
 }
 
 /// A valid access token, refreshed when needed.
-fn access<T>(account: &mut Account<T>, client: &Client) -> Result<String, Problem> {
+fn access<T>(account: &mut Account<T>, client: &Client) -> Result<String, (Problem, String)> {
     if let Some((token, expiry)) = &account.access
         && *expiry > Instant::now() + EXPIRY_MARGIN
     {
@@ -276,12 +284,22 @@ fn access<T>(account: &mut Account<T>, client: &Client) -> Result<String, Proble
             account.access = Some((tokens.access.clone(), Instant::now() + tokens.expires_in));
             Ok(tokens.access)
         }
-        Err(AuthError::InvalidGrant) => {
-            account.refused = true;
-            Err(Problem::NeedsSignIn)
+        Err(error) => {
+            let failed = refresh_failure(&error);
+            if matches!(error, AuthError::InvalidGrant) {
+                account.refused = Some(failed.1.clone());
+            }
+            Err(failed)
         }
-        Err(AuthError::AdminPolicy) => Err(Problem::AdminApproval),
-        Err(_) => Err(Problem::Unavailable),
+    }
+}
+
+/// What a refresh that fails shows, and its cause for the log (spec LOG, AC6).
+fn refresh_failure(error: &AuthError) -> (Problem, String) {
+    match error {
+        AuthError::InvalidGrant => (Problem::NeedsSignIn, format!("sign-in refused: {error}")),
+        AuthError::AdminPolicy => (Problem::AdminApproval, format!("sign-in refused: {error}")),
+        error => (Problem::Unavailable, error.to_string()),
     }
 }
 
@@ -296,6 +314,13 @@ fn start_sign_in(service: &'static Service, hint: Option<String>, sender: Sender
                 .and_then(|client| auth::sign_in(&client, service, hint.as_deref())),
             Err(error) => Err(AuthError::Failed(error.message())),
         };
+        // LOG design D6: a sign-in that fails; one the user declines is not a failure.
+        if let Err(error) = &result
+            && !matches!(error, AuthError::Declined)
+        {
+            let account = hint.as_deref().map(|address| format!(", {address}")).unwrap_or_default();
+            crate::log::event(&format!("{}{account}: sign-in failed: {error}", service.name));
+        }
         let _ = sender.send(Message::SignedIn(result));
         if initialized.is_ok() {
             unsafe { RoUninitialize() };
@@ -326,6 +351,16 @@ mod tests {
 
     fn addresses(accounts: &[Account<()>]) -> Vec<&str> {
         accounts.iter().map(|account| account.address.as_str()).collect()
+    }
+
+    #[test]
+    fn refused_sign_in_tells_why() {
+        // LOG AC6: a kept sign-in Google no longer accepts, with its cause.
+        assert_eq!(
+            refresh_failure(&AuthError::InvalidGrant),
+            (Problem::NeedsSignIn, "sign-in refused: sign-in expired or revoked".into())
+        );
+        assert_eq!(refresh_failure(&AuthError::Failed("HTTP 500".into())), (Problem::Unavailable, "HTTP 500".into()));
     }
 
     #[test]
