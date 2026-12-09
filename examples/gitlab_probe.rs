@@ -20,6 +20,8 @@ mod http;
 mod oauth;
 #[path = "../src/storage.rs"]
 mod storage;
+#[path = "../src/fixed_data/mod.rs"]
+mod fixed_data;
 #[path = "../src/credentials.rs"]
 mod credentials;
 

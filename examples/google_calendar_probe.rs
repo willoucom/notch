@@ -15,6 +15,8 @@
 
 #[path = "../src/storage.rs"]
 mod storage;
+#[path = "../src/fixed_data/mod.rs"]
+mod fixed_data;
 #[path = "../src/google/mod.rs"]
 mod google;
 #[path = "../src/oauth.rs"]

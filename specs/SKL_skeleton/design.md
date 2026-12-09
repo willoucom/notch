@@ -11,6 +11,8 @@
 | `src/autostart.rs` | Start at sign-in: the only place that knows how it is stored (AC12 to AC14). |
 | `src/components/pin.rs` | The pin of the expanded island: drawing, click target (AC45 to AC51). |
 | `src/components/simulated_mailbox.rs` | Debug builds only: the two simulated mailboxes and their scenario (AC30 to AC34). |
+| `src/fixed_data/` | Measurement builds only: the `--fixed-data` mode and the fixed data set (AC52 to AC60). |
+| `examples/fixed_data/` | The local HTTPS server that `scripts/measure.ps1` starts for the measurement, with the fixed data set (AC57). |
 
 ## Window
 
@@ -107,6 +109,102 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 ### Budget impact of debug builds kept apart
 
 None: a constant chosen at compile time.
+
+## Measurement with a fixed data set (AC52 to AC60)
+
+The memory at rest depended on the user's mail, events and merge requests, and was measured on an island never expanded (issue #46). The measurement build feeds the components a fixed data set through their real network path, so that everything but the sign-in is measured.
+
+### Decisions for the fixed data set
+
+- **D4 — A cargo feature, not a runtime switch of the delivered build**: everything that serves the fixed data set is behind `#[cfg(feature = "fixed-data")]`. The delivered build (`cargo build --release`) contains none of it and ignores `--fixed-data` (AC59). The measurement build is `cargo build --release --features fixed-data --target-dir target/measure`: its own target folder, so that it never replaces the delivered `target/release/notch.exe`.
+- **D5 — A local server rather than data injected in the components**: the components send their usual requests, over WinHTTP and TLS, to a server on `127.0.0.1`. The WinHTTP sessions and connections, the TLS contexts, the response buffers, the JSON parsing and the workers are the delivered code, measured as they run with an account. The only difference in the measurement build is where requests go and where tokens come from (D7).
+- **D6 — The server in Rust, TLS through Schannel**: the project stays in one language. No crate can be a TLS server without a new dependency (P1), and the HTTP Server API (`http.sys`) needs an administrator to bind a certificate to a port. The server is the example `examples/fixed_data/`: HTTP over `std::net::TcpListener`, TLS through Schannel, the TLS of Windows, with the SSPI functions of the `windows` crate (`AcquireCredentialsHandleW`, `AcceptSecurityContext`, `DecryptMessage`, `EncryptMessage`). An example is not part of `notch.exe`: the delivered build is unchanged. It needs the `windows` feature `Win32_Security_Authentication_Identity`; `notch.exe` links none of its functions.
+- **D7 — Tokens**: Microsoft 365 tokens come from Web Account Manager, which no local server can stand in for: in fixed-data mode the Microsoft 365 worker uses the token `fixed-data` without calling WAM. Google and GitLab keep their own flows: the Google refresh token is exchanged for an access token by a `POST /token` that the local server answers, and the GitLab accounts use personal access tokens. WAM is the only part left out; `-Live` measures it (AC58).
+- **D8 — Certificate**: the server makes a self-signed certificate for `127.0.0.1` at each start (`CertCreateSelfSignCertificate`), never added to a certificate store. Schannel uses the private key from the system's security process, so it cannot be a key held in memory: it is a CNG key named `NotchFixedData` (`NCryptCreatePersistedKey`), deleted (`NCryptDeleteKey`) when the server stops, and replaced at start when a stopped run left it (`NCRYPT_OVERWRITE_KEY_FLAG`). In fixed-data mode only, each request sets `WINHTTP_OPTION_SECURITY_FLAGS` to accept the certificate (`SECURITY_FLAG_IGNORE_UNKNOWN_CA`, `SECURITY_FLAG_IGNORE_CERT_CN_INVALID`, `SECURITY_FLAG_IGNORE_CERT_DATE_INVALID`). Requests only go to `127.0.0.1` in that mode (see "Requests"), and the delivered build has no such code (D4).
+- **D9 — The data set is written by Rust, in one file**: `src/fixed_data/answers.rs` builds every answer (JSON bodies, the update redirect) from a launch time. It uses nothing else of the crate, so that it is used both by the unit tests, which run the components' real parsers on it (AC52, AC53), and by the server, which includes it (`#[path]`) and serves its answers.
+
+### Mode
+
+- `src/fixed_data/mod.rs`: `struct FixedData { components: Vec<&'static str>, port: u16 }`, the enabled component ids in `REGISTRY` order, kept in a `OnceLock` by `main.rs` (`init`) from the arguments `--fixed-data[=id,id…]` and `--fixed-data-port=N`. `fixed_data::active() -> Option<&FixedData>`.
+- Argument parsing (`parse(args, known) -> Result<Option<FixedData>, String>`) is a pure function, unit-tested (AC54): no list means every component; the clock is always added; an unknown id is an error and `notch.exe` exits with code 2.
+- The module is always compiled, as the probes of `examples/` include the network clients that call its hooks; `MODE` and `init` exist with the feature only, the parsing and `answers` with the feature or in tests. Without the feature, `active()` is a constant `None`: the plain `cargo test` of the CI checks the parsing and the data set, and only the measurement build links the mode into `notch.exe`.
+- `storage::ROOT` is `"NotchMeasure"` in the measurement build: its settings, log and kept sign-ins are apart from the delivered build's and from a debug build's (AC56). Its start-at-sign-in value (`autostart::VALUE_NAME`, in the `Run` and `StartupApproved` keys) is `NotchMeasure` too, as a debug build's is `NotchDev`: its settings panel never turns the installed Notch's on or off.
+- Settings: in fixed-data mode, `settings::store::load` builds the settings from the mode instead of reading the file: the listed components enabled, in `REGISTRY` order, the others disabled, options at their default, GitLab's review command set to `/review` so that the Copy buttons show. Nothing is read from or written to the delivered build's settings.
+
+### Requests
+
+Each of the four WinHTTP clients goes through one function at `WinHttpConnect` and one at `WinHttpOpenRequest`, in `src/fixed_data/mod.rs`:
+
+- `connect_target(host, port) -> (host, port)`: in fixed-data mode, **every** host becomes `127.0.0.1` and the mode's port, so that no request can leave the computer (AC52); otherwise unchanged.
+- `accept_local_certificate(request)`: in fixed-data mode, sets the security flags of D8; otherwise nothing.
+- In builds without the feature, both are `#[inline(always)]` no-ops: the delivered code is unchanged.
+
+| Client | File | What the server answers |
+| --- | --- | --- |
+| Microsoft Graph | `src/microsoft365/graph.rs` | `POST /v1.0/$batch` (unread count and 5 messages), `GET /v1.0/me/calendarView` |
+| Google | `src/google/http.rs` | `POST /token`, `GET /gmail/v1/users/me/labels/INBOX`, `/messages`, `/messages/{id}`, `GET /calendar/v3/calendars/primary/events` |
+| GitLab | `src/gitlab/http.rs` | `POST /api/graphql`, told apart by the query: `currentUser`, `groups`, `group(fullPath …) { mergeRequests`, notes |
+| GitHub | `src/github_updates/http.rs` | `GET /willoucom/notch/releases/latest`: a redirect to the tag of the running version |
+
+- Two GitLab accounts on two hosts (`gitlab-a.example.test`, `gitlab-b.example.test`): both lead to the server, which tells them apart by their token.
+- Accounts: in fixed-data mode, `google::store::load_all` returns one Google account per Google service (`someone@example.test` and a refresh token) and `gitlab::store::load_all` the two GitLab accounts; nothing is read from or written to the Credential Manager.
+- Updates: in fixed-data mode, `github_updates::is_installed` is true, so that the check runs (UPD AC7); the answer names the running version: no newer release, no notification.
+- Without the server, the connection is refused: each component shows what it shows when the network is cut (AC60).
+
+### Data set
+
+`src/fixed_data/answers.rs`: `DataSet::new(launch, version)`, the launch in seconds since 1970, `.scaled(n)` for `--scale=N`, and `DataSet::answer(method, path, body, token) -> Option<Answer>`, `Answer { status, headers, body }`; `None` when the data set has no answer. Every time is relative to `launch` (received times, event times, merge request ages, comment times), so that two launches on different days show the same rows (AC53). Names are generic: example people, `example.test` addresses, projects `group-a/app`…
+
+- Mail: `unreadItemCount` / `messagesUnread` 120; 5 messages, senders of 40 characters, subjects of 120.
+- Calendars: one event started 30 minutes before launch, then 20 events over 7 days, titles of 100 characters, locations of 60.
+- GitLab: per account, 3 groups with a subgroup each, 6 projects; per lane and column at least 12 merge requests, 120 in the action columns in total; titles of 120 characters, 3 reviewers, 2 approvers, notes so that "Feedback to address" counts new comments.
+- The unit tests (cited with `SKL AC52`, `SKL AC53`) run the components' parsers and the board's columns (`gitlab::facts`) on these answers: counts, 5 listed messages, event in progress first, every column over 10.
+
+### Server
+
+- `examples/fixed_data/main.rs`: makes the data set from its start time and the package version, the one of `notch.exe` built from the same package, listens on `127.0.0.1` on a free port and prints it on its first line of output. One thread accepts; each connection runs on its own thread, keep-alive, as WinHTTP reuses its connections. A request is matched to an answer by method, path and, for GraphQL, the query's first field and the token; anything else gets 404 and is counted as `NO ANSWER` in the report printed at the stop, so that a missing answer shows in the measurement.
+- `examples/fixed_data/tls.rs`: the certificate and its key (D8), the Schannel handshake, then decrypting requests and encrypting answers, record by record.
+- `--scale=N`: N times the merge requests of each GitLab column. The GitLab component keeps every open merge request of the account's groups, not only the 10 a column shows: measuring at several scales gives what one kept merge request costs.
+- Stop: when its standard input closes, the server prints the requests it answered and the ones it could not, deletes its key and exits.
+- The data set is made once at start and every answer is built from it: every check gets the same bytes (AC55).
+
+### `scripts/measure.ps1`
+
+- Default: builds the measurement build (D4) and the server (`cargo build --release --example fixed_data`), starts the server and reads its port, then runs the three phases as today with `--fixed-data --fixed-data-port=N`: at rest never expanded, `--measure-toggle`, `--measure-tabs` then at rest. Closes the server's standard input in `finally`, then shows the requests it could not answer.
+- `-Components clock,gitlab`: passed as `--fixed-data=clock,gitlab`.
+- `-Scale N`: passed to the server as `--scale=N`.
+- `-MemoryOnly`: the memory only, in about a minute: never expanded after 30 s at rest, then 10 s at rest after the tab switches; no CPU measurement and no `--measure-toggle`. It serves to compare memory across configurations and scales (cost of one kept merge request); the CPU, which needs 120 s at rest with a periodic check, is measured by a full run.
+- Memory: checked against the budgets on the measurement after the tab switches; the never-expanded measurement is shown with `info` as its result (AC57). CPU at rest is checked in both, as before.
+- At rest: 120 s when a component with a periodic check is enabled (Outlook 365, Gmail, the calendars, GitLab), 10 s otherwise; `-IdleSeconds` still overrides it.
+- `-Live`: the delivered `target/release/notch.exe` with the user's settings and accounts, no server, the same phases; every result is `info` and the exit code is 0 (AC58).
+- The mouse is never moved: the island is driven by `--measure-toggle` and `--measure-tabs`, as today. It runs on a desktop of its own (`CreateDesktopW`, then `CreateProcessW` with that desktop in `STARTUPINFO`), never switched to: nothing shows on the user's screen while it expands and switches tabs.
+
+### Files changed for the fixed data set
+
+| File | Change |
+| --- | --- |
+| `Cargo.toml` | Feature `fixed-data`; `windows` feature `Win32_Security_Authentication_Identity`. |
+| `src/main.rs` | `mod fixed_data`; reads `--fixed-data` and `--fixed-data-port`. |
+| `src/fixed_data/mod.rs` | New: the mode, `connect_target`, `accept_local_certificate`, the accounts. |
+| `src/fixed_data/answers.rs` | New: the data set. |
+| `examples/fixed_data/main.rs`, `examples/fixed_data/tls.rs` | New: the local server. |
+| `src/storage.rs` | `ROOT` is `NotchMeasure` in the measurement build. |
+| `src/autostart.rs` | The start-at-sign-in value is `NotchMeasure` in the measurement build (AC56). |
+| `specs/principles.md` | P2: the budgets are checked on the measurement build, after the tab switches. |
+| `src/settings/store.rs` | Settings from the mode. |
+| `src/google/store.rs`, `src/gitlab/store.rs` | Accounts from the mode. |
+| `src/credentials.rs` | Tests of the debug build's own names left out of the measurement build. |
+| `src/microsoft365/worker.rs` | Fixed token, no WAM, in fixed-data mode. |
+| `src/microsoft365/graph.rs`, `src/google/http.rs`, `src/gitlab/http.rs`, `src/github_updates/http.rs` | `connect_target`, `accept_local_certificate`. |
+| `src/github_updates/mod.rs` | `is_installed` in fixed-data mode. |
+| `scripts/measure.ps1` | Measurement build, server, `-Components`, `-Live`, memory checked after the tab switches, `-MemoryOnly`, the island on a desktop of its own. |
+| `AGENTS.md` | The measurement command. |
+
+### Budget impact of the fixed data set
+
+- Delivered build: none. The feature is off; the two request hooks are empty inline functions.
+- Measurement build: the mode's few bytes, one `WinHttpSetOption` per request, and no WAM. It measures the delivered code otherwise; WAM's cost is seen with `-Live` only.
+- No new crate. One more `windows` feature, used by the server only: `notch.exe` links nothing more.
 
 ## DPI and displays
 

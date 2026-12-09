@@ -8,6 +8,8 @@ Notch can start by itself when the user signs in to Windows, so that the island 
 
 The island often covers other applications: the user can minimize it to a thin line at the very top of the screen with a pin in the expanded island, and it minimizes by itself while an application is full screen on its monitor.
 
+Its memory at rest depends on what the components show: the number of unread messages, of events, of merge requests. So that the P2 budgets are checked on the same content at every run and on any computer, a measurement build shows a fixed data set instead of the user's accounts.
+
 ## Expected behavior
 
 - On launch, a black shape appears at the top of the primary monitor, horizontally centered, stuck to the top edge. Only its bottom corners are rounded.
@@ -95,6 +97,24 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - A debug build keeps the sign-ins of its accounts apart from a release build's: signing in, signing out, disabling a component or a refused sign-in in one leaves the accounts of the other unchanged.
 - On its first launch, a debug build starts with the first-launch settings and no account, whatever the release build holds.
 
+### Measurement with a fixed data set
+
+The memory budgets of P2 are checked on the island in the state the user leaves it in at the first hover: expanded, its tabs shown, then collapsed. What the components show changes from one day to the next and from one user to the next, so the check uses a fixed data set, the largest content the island can show.
+
+- A **measurement build** is a release build made apart from the delivered one, only to measure. The delivered build does not have the fixed data set.
+- A measurement build started with `--fixed-data` enables every component, in the settings panel order, and feeds them the fixed data set instead of their accounts. `--fixed-data=clock,gitlab` enables only the listed components, by their ids; the clock is always enabled.
+- The fixed data set fills what each component can show:
+  - mail components (Outlook 365, Gmail): 120 unread messages each, so the counter shows `99+`; the 5 listed messages have a sender name and a subject longer than their row;
+  - calendar components (Outlook 365 calendar, Google Calendar): one event in progress, then events over the next 7 days, each with a title longer than its row and a location; the times are set from the launch time, so that the island shows the same rows whatever the day, only their times differing;
+  - GitLab: two accounts, several projects in several groups, more than 10 merge requests in every column of both lanes, so that every column ends with an "N more" row, and 120 merge requests in the action columns, so that the counter shows `99+`; titles longer than their row, several reviewers and approvers;
+  - update checks: no newer release.
+- It needs no account and no sign-in. Its components send their requests as with an account, over a secure connection, but to a local server that `scripts/measure.ps1` starts before the measurement and stops after it, and that answers with the fixed data set: no request leaves the computer. Started without that server, the components show what they show when the network is cut.
+- The periodic checks of the components happen at the same times as with an account, and each one gets the same data: nothing changes after launch and no notification shows.
+- It keeps its settings and sign-ins apart from the delivered build's, as a debug build does: it changes neither.
+- `scripts/measure.ps1` measures the measurement build with the fixed data set: at rest, never expanded, then at rest after the tab switches of `--measure-tabs` (AC42). The memory budgets of P2 are checked on the measurement after the tab switches; the never-expanded measurement is shown for information. With a component that has a periodic check enabled, the measurement at rest lasts 120 s.
+- `scripts/measure.ps1 -Live` measures the delivered release build with the user's own settings and accounts, the same way, and shows the figures for information, without checking them against the budgets. It is the only measurement that includes signing in to the services, which the local server does not replace.
+- Neither measurement moves the mouse.
+
 ## Acceptance criteria
 
 - **AC1** — Given the application is running, when nothing happens, then the collapsed island is visible at the top center of the primary monitor.
@@ -105,7 +125,7 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **AC6** — Given a transparent area of the island surface, when it is clicked, then the click reaches the window below.
 - **AC7** — Given the application is running, then it appears neither in the taskbar nor in Alt+Tab.
 - **AC8** — Given a display at 100 %, 150 % then 200 % scale, then the island is sharp and keeps its DIP dimensions; a scale change at runtime repositions it.
-- **AC9** — Given the island has been at rest for 10 s, then `scripts/measure.ps1` measures 0.0 % CPU and the P2 memory budgets are met.
+- **AC9** — Replaced by AC57 (the budgets are checked on the fixed data set, after the tab switches).
 - **AC10** — Given the island expands and collapses every 700 ms (`notch.exe --measure-toggle`, used by `scripts/measure.ps1`), then the average CPU stays under 2 % of one core.
 - **AC11** — Replaced by CMP AC2 (right click opens the menu) and CMP AC3 (Quit exits).
 - **AC12** — Given start at sign-in is off, when the user turns it on in the settings panel (CMP AC12) and then signs out and back in to Windows, then Notch starts by itself.
@@ -148,6 +168,15 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **AC49** — Given the island minimized with the pin, when an application goes full screen then leaves the foreground, then the island stays minimized.
 - **AC50** — Given the island in its normal state or shown by hovering the line, when it is double-clicked outside the pin, then it neither minimizes nor restores.
 - **AC51** — Given a notification shows, expanded island or over the line, then the island shows no pin.
+- **AC52** — Given a measurement build started with `--fixed-data`, then every component is enabled and shows the fixed data set: `99+` for each mail component and for GitLab, 5 messages in each mail list, an event in progress at the top of each calendar list, and an "N more" row at the bottom of every GitLab column; no sign-in is asked and every request goes to the local server, none leaves the computer.
+- **AC53** — Given a measurement build started with `--fixed-data` on two different days, then the island shows the same counters, lists and GitLab board; only the clock and the times shown differ.
+- **AC54** — Given a measurement build started with `--fixed-data=clock,gitlab`, then only the clock and GitLab are enabled.
+- **AC55** — Given a measurement build started with `--fixed-data` and GitLab enabled, when its periodic check happens, then the island shows the same content as before and no notification shows.
+- **AC56** — Given an installed Notch with its settings and accounts, when a measurement build is started with `--fixed-data` and then quits, then the installed Notch, restarted, shows its own settings and accounts unchanged.
+- **AC57** — Given the measurement build, when `scripts/measure.ps1` runs, then it shows the figures at rest never expanded and after the tab switches of `--measure-tabs`, and checks the P2 budgets on the figures after the tab switches; with GitLab or another component with a periodic check enabled, the measurement at rest lasts 120 s.
+- **AC58** — Given the delivered release build and the user's own accounts, when `scripts/measure.ps1 -Live` runs, then it shows the same figures for information and does not check them against the budgets.
+- **AC59** — Given the delivered release build started with `--fixed-data`, then it ignores the argument and starts with its own settings and accounts.
+- **AC60** — Given a measurement build started with `--fixed-data` and no local server, then each component with an account shows what it shows when the network is cut.
 
 ## Impact on existing specs
 
@@ -160,8 +189,12 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **MBX, CAL**: their lists are on the main tab, below the "Home" header row instead of right below the clock; nothing else changes. The expanded island is higher by the height of the header row.
 - **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged.
 - **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
+- **OTK**, **GML**, **OTC**, **GCL**, **GLB**, **UPD**: none. Their behavior is unchanged; in a measurement build started with `--fixed-data`, they show the fixed data set instead of their accounts (AC52 to AC55).
+- **Principles, P2**: the budgets are checked by `scripts/measure.ps1` on a measurement build with the fixed data set, after the tab switches (AC57). The budgets are unchanged.
 
 ## Changes
+
+- Measurement with a fixed data set (section "Measurement with a fixed data set", AC52 to AC60, issue #46): the memory measured at rest depended on the user's mail, events and merge requests, and was taken on an island never expanded. AC9 is replaced by AC57.
 
 - The island is minimized and restored with a pin right of the clock instead of a double-click (AC45 to AC51, issue #45). AC19, AC21 and AC27 are replaced; AC29 now names the pin instead of the double-click.
 

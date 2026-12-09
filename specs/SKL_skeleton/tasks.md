@@ -36,6 +36,16 @@
 - [x] T34 — Island: `toggle` and its unit test, pin click on `WM_LBUTTONUP`, `Frame::pin` from `shows_headers` and `minimized`; remove `CS_DBLCLKS`, `WM_LBUTTONDBLCLK`, `CLICK_TIMER_ID`, the held click and the skipped button release (AC46 to AC50)
 - [x] T35 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, `cargo test`, fix findings
 - [x] T36 — Check AC45 to AC51 by hand, `scripts/measure.ps1` on a release build (AC9, AC10, AC29); record the results below
+- [x] T37 — Risk first (design D6, D8): `examples/fixed_data/` answering one request over HTTPS through Schannel, with its self-signed certificate and CNG key; a WinHTTP request with the D8 security flags reaches it twice on one connection, one without them is refused, and no key or certificate is left after the server stops or is killed then restarted. Stop and come back to the design if not (AC52, AC57)
+- [x] T38 — Feature `fixed-data` in `Cargo.toml`; `src/fixed_data/mod.rs`: `parse`, `active`, the `OnceLock` filled by `main.rs`; unit test of the parsing (AC54, AC59)
+- [x] T39 — `storage::ROOT` `NotchMeasure` in the measurement build; settings from the mode in `settings::store::load`; unit tests of both (AC54, AC56)
+- [x] T40 — `connect_target` and `accept_local_certificate` in the four WinHTTP clients; accounts from the mode in `credentials::load_all` and `gitlab::store::load_all`; fixed Microsoft token without WAM; `is_installed` in fixed-data mode (AC52, AC59, AC60)
+- [x] T41 — `src/fixed_data/answers.rs`: the data set relative to the launch time; unit tests running the components' parsers and the GitLab board's columns on it (AC52, AC53)
+- [x] T42 — The server complete: answers of `answers.rs`, keep-alive connections, matching by method, path, GraphQL query and token, 404 reported, stop on closed standard input (AC52, AC55)
+- [x] T43 — `scripts/measure.ps1`: measurement build, answers and server, `-Components`, 120 s at rest with a periodic check, memory checked after the tab switches and `info` never expanded, `-Live`; `AGENTS.md` command (AC57, AC58)
+- [x] T44 — Build in debug, release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, fix findings
+- [x] T45 — Check AC52 to AC56, AC59 and AC60 by hand (island with the fixed data set, two launches, `--fixed-data=clock,gitlab`, a periodic check, installed Notch unchanged, delivered build, no server); record the results below
+- [x] T46 — Measure with `scripts/measure.ps1`, medians of 3 runs, for: the clock alone; the clock and Outlook 365; the clock and GitLab; every component; and once with `-Live`. The clock and GitLab at `-Scale` 1, 2 and 4, for what one kept merge request costs. Record the results below (AC57, AC58)
 
 ## Verification results
 
@@ -272,3 +282,51 @@ Unit tests:
 The pin adds nothing measurable after tab switches: the branch with the pin drawn in the text font instead of the icon font (12.6 MB, 8.43 MB) and the branch with the pin never drawn (12.91 MB, 8.59 MB) measured the same, and `main` varied between 11.57 and 12.77 MB over three runs.
 
 AC29 is not measured again: the minimized state and the line are unchanged in the code, and the pin is only drawn on the expanded island.
+
+### Local server (T37)
+
+`examples/fixed_data/` built with `cargo build --release --example fixed_data`, driven by a PowerShell 7.6 script calling WinHTTP through P/Invoke, as the components' clients do (`WINHTTP_FLAG_SECURE`, port of the server's first line of output):
+
+| Check | Result |
+| --- | --- |
+| Two `GET` on one WinHTTP connection, with the D8 security flags | `200` and the answer, twice |
+| The same request without the flags | refused by WinHTTP, `ERROR_WINHTTP_SECURE_FAILURE` (12175) |
+| A path with no answer | `404`; the server prints `no answer: GET /nothing` |
+| CNG key while the server runs | 1 file in `%APPDATA%\Microsoft\Crypto\Keys` |
+| Standard input closed | exits with 0 within 5 s; no key file left |
+| Server killed (`Stop-Process -Force`) | its key file is left; at the next start the key is replaced (`NCRYPT_OVERWRITE_KEY_FLAG`), the server answers, and once stopped no key file is left |
+| Certificates in `Cert:\CurrentUser\My` | unchanged (4 before, 4 after) |
+
+The refused request shows in the server's output as `connection: … (os error 10054)`: WinHTTP closes the connection during the handshake.
+
+### Fixed data set (T38 to T45)
+
+| AC | How it was checked | Result |
+| --- | --- | --- |
+| AC52 | Unit tests `outlook365::inbox::tests::reads_the_fixed_data_set`, `outlook365_calendar::events::tests::reads_the_fixed_data_set`, `gmail::inbox::tests::reads_the_fixed_data_set`, `google_calendar::events::tests::reads_the_fixed_data_set`, `gitlab::graphql::tests::reads_the_fixed_data_set`, `gitlab::store::tests::fixed_data_accounts_are_two_tokens`, `fixed_data::tests::no_list_enables_every_component`. By hand: the measurement build with `--fixed-data --measure-tabs` and the local server, screen captures without moving the mouse | Collapsed: `now` on the left, `99+` for GitLab and both mailboxes. Home: 5 messages in each mailbox, senders and subjects cut with an ellipsis; 3 events in each calendar, the first `now–…`. GitLab tab: `GitLab 99+`; columns 40, 24, 24 (mine) and 40, 40, 24 (others'), each ending with "N more". The server answered every request; the log shows no failure |
+| AC53 | Unit test `fixed_data::answers::tests::two_launches_show_the_same_rows` (launches 3 days 5 hours 17 minutes apart) | Same answers once times are set aside |
+| AC54 | Unit tests `fixed_data::tests::a_list_enables_only_its_components_and_the_clock`, `settings::store::tests::fixed_data_settings_enable_the_listed_components`. By hand: `--fixed-data=clock,gitlab` for 75 s | The clock and `99+` for GitLab only; the server only got GitLab queries and the update check |
+| AC55 | By hand, same run: captures every 0.6 s from 60 s to 69 s | The periodic check ran (36 GitLab queries: 30 at the first round, 6 at the second); the island stayed collapsed, no notification |
+| AC56 | Unit tests `storage::tests::the_measurement_build_keeps_its_own_folder` and `autostart::tests::the_measurement_build_keeps_its_own_start_at_sign_in` (with `--features fixed-data`). By hand, same run: hash of `%APPDATA%\Notch\settings.ini` and `cmdkey /list` before and after | Settings file unchanged; 3 Notch credentials before and after, none under `NotchMeasure`; `%APPDATA%\NotchMeasure` holds only `notch.log` |
+| AC59 | Unit test `fixed_data::tests::without_the_argument_the_mode_is_off`. The delivered `target/release/notch.exe` searched for the mode's strings (`NotchMeasure`, `fixed-data-port`, `gitlab-a.example.test`); not run with `--fixed-data`, as it would use the user's own accounts and log | None of the strings in the delivered build (851,456 bytes); all three in the measurement build (863,744 bytes) |
+| AC60 | Unit test `fixed_data::tests::without_a_port_connections_are_refused`. By hand: `--fixed-data` without a server, 14 s | Every component logs `network: 0x80072efd` (cannot connect), as with the network cut; the island shows the clock only |
+
+`cargo build`, `cargo build --release`, the measurement build, `cargo clippy --all-targets -- -D warnings` with and without `--features fixed-data`, and `cargo test` with and without it (191 and 189 tests) pass (T44).
+
+### Memory after the tab switches (T46)
+
+Measurement build with the local server, `scripts/measure.ps1 -NoBuild`; `-MemoryOnly` where the table says so (never expanded after 30 s at rest, then 10 s at rest after `--measure-tabs`). Memory in MB, private memory / private working set; median of the runs.
+
+| Configuration | Runs | Never expanded | After the tab switches | CPU at rest | CPU expanding and collapsing |
+| --- | --- | --- | --- | --- | --- |
+| The clock alone | 3 full, `-NoToggle` | 7.73 / 5.68 | 9.59 / 6.30 | 0 % (10 s) | — |
+| The clock and Outlook 365 | 2 full, `-NoToggle`; 1 `-MemoryOnly` | 8.69 / 6.49 | 11.59 / 7.91 | 0 to 0.01 % (120 s) | — |
+| The clock and GitLab, 192 merge requests | 3 `-MemoryOnly` | 10.07 / 7.71 | 25.98 / 16.78 | — | — |
+| The clock and GitLab, 384 (`-Scale 2`) | 2 `-MemoryOnly` | 11.46 / 9.11 | 25.39 / 16.65 | — | — |
+| The clock and GitLab, 768 (`-Scale 4`) | 2 `-MemoryOnly` | 13.92 / 11.10 | 26.55 / 18.65 | — | — |
+| Every component | 3 full, 1 with `--measure-toggle` | 13.84 / 10.90 | 30.80 / 20.85 | 0.04 to 0.08 % (120 s) | 0.16 % (runs 0.94 / 0 / 0.16) |
+| `-Live`, the user's own accounts (AC58) | 1 `-MemoryOnly` | 13.38 / 8.09 | 14.50 / 9.06 | — | — |
+
+The short measurement agrees with the full one: the clock and Outlook 365 gave 11.59 / 7.79 with `-MemoryOnly`, 11.66 / 7.91 and 11.50 / 7.99 with full runs.
+
+One kept merge request, from 192 to 768: never expanded, 6.8 KB of private memory and 6.0 KB of private working set; after the tab switches, 1 KB and 3.3 KB. With the same rows shown at every scale (10 per column and "N more"), the memory after the tab switches barely depends on the number of kept merge requests: GitLab's 16 MB over the clock alone come from showing its expanded tab.

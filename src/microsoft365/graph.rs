@@ -87,8 +87,9 @@ impl Client {
                 0,
             ))?;
             WinHttpSetTimeouts(session.0, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS).map_err(GraphError::Network)?;
-            let connection =
-                Handle::new(WinHttpConnect(session.0, &HSTRING::from(HOST), INTERNET_DEFAULT_HTTPS_PORT, 0))?;
+            // Spec SKL, fixed-data mode: the local server instead.
+            let (host, port) = crate::fixed_data::connect_target(HOST, INTERNET_DEFAULT_HTTPS_PORT);
+            let connection = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
             Ok(Self { connection, _session: session })
         }
     }
@@ -115,6 +116,7 @@ impl Client {
                 std::ptr::null(),
                 WINHTTP_FLAG_SECURE,
             ))?;
+            crate::fixed_data::accept_local_certificate(request.0);
             let headers: Vec<u16> = format!(
                 "Authorization: Bearer {token}\r\nContent-Type: application/json\r\nAccept: application/json\r\nPrefer: outlook.timezone=\"UTC\"\r\n"
             )

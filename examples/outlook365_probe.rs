@@ -19,6 +19,8 @@ mod inbox;
 mod log;
 #[path = "../src/storage.rs"]
 mod storage;
+#[path = "../src/fixed_data/mod.rs"]
+mod fixed_data;
 
 use microsoft365::auth::{Auth, TokenError};
 use microsoft365::graph::{Client, GraphError};

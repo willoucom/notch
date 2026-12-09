@@ -397,6 +397,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_the_fixed_data_set() {
+        // SKL AC52: two accounts, 120 merge requests in the action columns
+        // (`99+`), more than 10 in every column of both lanes ("N more").
+        use crate::components::gitlab::columns::{self, Column, MAX_ROWS};
+        use crate::fixed_data::answers::{self, test_body};
+        use crate::gitlab::facts::{MergeRequest, summarize};
+
+        let ask = |token: &str, query: &str, variables: &str| {
+            let body = format!("{{\"query\":{},\"variables\":{variables}}}", quote(query));
+            data(&parse(&test_body("POST", "/api/graphql", &body, token)).unwrap(), 200, true).unwrap()
+        };
+        let mut accounts = Vec::new();
+        for token in [answers::GITLAB_TOKEN_A, answers::GITLAB_TOKEN_B] {
+            let user = ask(token, "{ currentUser { username } }", "{}");
+            let me = string(&object(&user, "currentUser").unwrap(), "username");
+            assert_eq!(me, answers::GITLAB_USER);
+            let groups = ask(token, "query($after: String) { currentUser { groups(first: 100, after: $after) { nodes { fullPath parent { fullPath } } } } }", "{}");
+            let connection = object(&object(&groups, "currentUser").unwrap(), "groups").unwrap();
+            assert_eq!(next_page(&connection), None);
+            let all = nodes(&connection)
+                .map(|group| (string(&group, "fullPath"), object(&group, "parent").map(|parent| string(&parent, "fullPath"))))
+                .collect();
+            let mut lights = Vec::new();
+            for group in top_groups(all) {
+                let answer = ask(token, "query($path: ID!) { group(fullPath: $path) { mergeRequests(state: opened, first: 100) { nodes } } }", &format!("{{\"path\":{}}}", quote(&group)));
+                let connection = object(&object(&answer, "group").unwrap(), "mergeRequests").unwrap();
+                lights.extend(nodes(&connection).map(|node| light(&node)));
+            }
+            let mut requests = Vec::new();
+            for batch in lights.chunks(NOTES_BATCH) {
+                let wanted: Vec<(String, String)> =
+                    batch.iter().map(|light| (light.project_path.clone(), light.iid.clone())).collect();
+                let (query, variables) = notes_query(&wanted);
+                for (light, notes) in batch.iter().zip(batch_notes(&ask(token, &query, &variables), batch.len())) {
+                    let notes = notes.expect("the notes of every merge request");
+                    assert!(!notes.is_empty());
+                    requests.push(MergeRequest { light: light.clone(), summary: summarize(&notes, &me) });
+                }
+            }
+            assert!(requests.iter().all(|request| request.light.title.len() == 120 && request.light.reviewers.len() == 3));
+            accounts.push((format!("{me}@{token}"), me, requests));
+        }
+        let board: Vec<columns::Placed> =
+            accounts.iter().flat_map(|(account, me, requests)| columns::place(account, me, requests)).collect();
+        assert_eq!(columns::count(&board), 120);
+        assert_eq!(columns::counter(columns::count(&board)).as_deref(), Some("99+"));
+        for column in Column::MINE.into_iter().chain(Column::OTHERS) {
+            let shown = columns::show(&board, column, MAX_ROWS);
+            assert!(shown.total > MAX_ROWS && shown.more > 0, "{}: {} merge requests", column.name(), shown.total);
+        }
+    }
+
+    #[test]
     fn only_top_most_groups_are_queried() {
         // T1: `includeSubgroups` returns the merge requests of the subgroups.
         let groups = vec![

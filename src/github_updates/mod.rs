@@ -48,6 +48,10 @@ enum Message {
 /// True when this copy is the one the installer put in place (design D1):
 /// its folder is the `InstallLocation` of Notch's uninstall entry.
 pub fn is_installed() -> bool {
+    // Spec SKL, fixed-data mode: the update check runs (design "Requests").
+    if crate::fixed_data::active().is_some() {
+        return true;
+    }
     let (Some(installed), Ok(exe)) = (install_location(), std::env::current_exe()) else { return false };
     exe.parent().is_some_and(|folder| same_folder(folder, &installed))
 }

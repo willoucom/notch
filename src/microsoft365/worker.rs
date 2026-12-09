@@ -355,6 +355,10 @@ fn token(entry: &mut Entry, sign_in: bool) -> Result<String, Failure> {
     if let Some(token) = &entry.token {
         return Ok(token.clone());
     }
+    // Spec SKL, fixed-data mode: a fixed token, without WAM (design D7).
+    if let Some(token) = crate::fixed_data::microsoft_token() {
+        return Ok(token.into());
+    }
     if entry.auth.is_none() {
         entry.auth = Some(Auth::new(entry.scope).map_err(|error| Failure::Problem(problem(&error), period, error.to_string()))?);
     }

@@ -4,6 +4,7 @@
 mod autostart;
 mod components;
 mod credentials;
+mod fixed_data;
 mod fullscreen;
 mod github_updates;
 mod gitlab;
@@ -24,6 +25,15 @@ fn main() -> windows::core::Result<()> {
         log::stopped(&log::panic_reason(info));
         default_hook(info);
     }));
+    // Measurement build only (spec SKL, AC52 to AC60): the delivered build ignores it (AC59).
+    #[cfg(feature = "fixed-data")]
+    if let Err(error) = fixed_data::init(
+        &std::env::args().collect::<Vec<_>>(),
+        &components::REGISTRY.iter().map(|descriptor| descriptor.id).collect::<Vec<_>>(),
+    ) {
+        eprintln!("--fixed-data: {error}");
+        std::process::exit(2);
+    }
     // Only used by scripts/measure.ps1.
     let measure_toggle = std::env::args().any(|arg| arg == "--measure-toggle");
     let measure_tabs = std::env::args().any(|arg| arg == "--measure-tabs");

@@ -200,6 +200,8 @@ mod tests {
         dir
     }
 
+    // The measurement build has its own name (SKL AC56).
+    #[cfg(not(feature = "fixed-data"))]
     #[test]
     fn debug_log_is_kept_apart() {
         // LOG AC12: the debug build's log is under NotchDev, as its settings.

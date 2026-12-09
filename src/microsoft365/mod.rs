@@ -2,8 +2,8 @@
 //! D6): WAM sign-in, Graph client, worker thread. The enabled components
 //! share one worker thread and one HTTP session; each has its own token.
 //!
-//! Self-contained (no `crate::` import outside this module): also compiled
-//! by `examples/outlook365_probe.rs`.
+//! Self-contained (no `crate::` import outside this module, `crate::log` and
+//! `crate::fixed_data` aside): also compiled by `examples/outlook365_probe.rs`.
 
 pub mod auth;
 pub mod graph;
