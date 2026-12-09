@@ -21,6 +21,8 @@ mod google;
 mod oauth;
 #[path = "../src/credentials.rs"]
 mod credentials;
+#[path = "../src/log.rs"]
+mod log;
 
 use google::GOOGLE_CALENDAR;
 use google::auth::{self, AuthError};

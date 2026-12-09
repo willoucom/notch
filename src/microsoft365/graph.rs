@@ -17,7 +17,8 @@ pub enum GraphError {
     Unauthorized,
     /// 429: retry after the given number of seconds, when known.
     Throttled(Option<u32>),
-    Status(u32),
+    /// Another status, with the error Graph gave, for the log (spec LOG, design D5).
+    Status(u32, String),
     /// No connection, DNS, TLS or timeout.
     Network(windows::core::Error),
     Parse(String),
@@ -27,8 +28,10 @@ impl fmt::Display for GraphError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unauthorized => f.write_str("HTTP 401"),
-            Self::Throttled(after) => write!(f, "HTTP 429 (retry after {after:?} s)"),
-            Self::Status(status) => write!(f, "HTTP {status}"),
+            // Without the delay: the same cause while throttling goes on (spec LOG, design D3).
+            Self::Throttled(_) => f.write_str("HTTP 429 (throttled)"),
+            Self::Status(status, said) if said.is_empty() => write!(f, "HTTP {status}"),
+            Self::Status(status, said) => write!(f, "HTTP {status}: {said}"),
             Self::Network(error) => write!(f, "network: {:#010x} {}", error.code().0, error.message()),
             Self::Parse(message) => write!(f, "parse: {message}"),
         }
@@ -124,29 +127,43 @@ impl Client {
 
             let status = query_number(&request, WINHTTP_QUERY_STATUS_CODE).unwrap_or(0);
             match status {
-                200 => {}
-                401 => return Err(GraphError::Unauthorized),
-                429 => return Err(GraphError::Throttled(query_number(&request, WINHTTP_QUERY_RETRY_AFTER))),
-                other => return Err(GraphError::Status(other)),
+                200 => read_body(&request),
+                401 => Err(GraphError::Unauthorized),
+                429 => Err(GraphError::Throttled(query_number(&request, WINHTTP_QUERY_RETRY_AFTER))),
+                other => Err(GraphError::Status(other, read_body(&request).map(|body| error_said(&body)).unwrap_or_default())),
             }
-
-            let mut data = Vec::new();
-            loop {
-                let mut available = 0u32;
-                WinHttpQueryDataAvailable(request.0, &mut available).map_err(GraphError::Network)?;
-                if available == 0 {
-                    break;
-                }
-                let start = data.len();
-                data.resize(start + available as usize, 0);
-                let mut read = 0u32;
-                WinHttpReadData(request.0, data[start..].as_mut_ptr().cast(), available, &mut read)
-                    .map_err(GraphError::Network)?;
-                data.truncate(start + read as usize);
-            }
-            String::from_utf8(data).map_err(|e| GraphError::Parse(e.to_string()))
         }
     }
+}
+
+/// The `error.code` and `error.message` of a Graph error answer, on one line,
+/// never the body as a whole (spec LOG, design D5).
+pub fn error_said(body: &str) -> String {
+    let Ok(error) = JsonObject::Parse(&HSTRING::from(body)).and_then(|json| json.GetNamedObject(&HSTRING::from("error")))
+    else {
+        return String::new();
+    };
+    let said: Vec<String> =
+        [string_or_empty(&error, "code"), string_or_empty(&error, "message")].into_iter().filter(|s| !s.is_empty()).collect();
+    said.join(": ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn read_body(request: &Handle) -> Result<String, GraphError> {
+    let mut data = Vec::new();
+    loop {
+        let mut available = 0u32;
+        unsafe { WinHttpQueryDataAvailable(request.0, &mut available) }.map_err(GraphError::Network)?;
+        if available == 0 {
+            break;
+        }
+        let start = data.len();
+        data.resize(start + available as usize, 0);
+        let mut read = 0u32;
+        unsafe { WinHttpReadData(request.0, data[start..].as_mut_ptr().cast(), available, &mut read) }
+            .map_err(GraphError::Network)?;
+        data.truncate(start + read as usize);
+    }
+    String::from_utf8(data).map_err(|e| GraphError::Parse(e.to_string()))
 }
 
 fn query_number(request: &Handle, info: u32) -> Option<u32> {
@@ -180,4 +197,19 @@ pub fn string_or_empty(object: &JsonObject, name: &str) -> String {
 /// Boolean member, false when missing or `null`.
 pub fn bool_or_false(object: &JsonObject, name: &str) -> bool {
     object.GetNamedBoolean(&HSTRING::from(name)).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cause_names_what_graph_said() {
+        // LOG AC10: Graph's error code and message on one line, never the body.
+        let body = r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied.\r\nCheck credentials.","innerError":{"request-id":"x"}}}"#;
+        assert_eq!(GraphError::Status(403, error_said(body)).to_string(), "HTTP 403: ErrorAccessDenied: Access is denied. Check credentials.");
+        assert_eq!(GraphError::Status(502, error_said("<html>subject</html>")).to_string(), "HTTP 502");
+        // LOG AC6: a kept sign-in Graph no longer accepts.
+        assert_eq!(GraphError::Unauthorized.to_string(), "HTTP 401");
+    }
 }

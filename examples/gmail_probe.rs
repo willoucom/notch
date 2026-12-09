@@ -19,6 +19,8 @@ mod google;
 mod oauth;
 #[path = "../src/credentials.rs"]
 mod credentials;
+#[path = "../src/log.rs"]
+mod log;
 
 use google::GMAIL;
 use google::auth::{self, AuthError};

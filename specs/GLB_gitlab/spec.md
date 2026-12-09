@@ -123,6 +123,7 @@ Under the component, while it is checked, besides its accounts and the "Notify" 
 - When that sign-in cannot start (the instance no longer knows the application, it does not answer), the settings panel opens on "Add account" for that instance and says why.
 - An account whose personal access token expired or was revoked: the same, with the row "Your GitLab token has expired" followed by the account. Clicking it opens the settings panel on "Add account" for that instance, with "Personal access token" chosen; the new token replaces the old one (AC26).
 - Network unavailable or GitLab error: the last known counter and board stay shown, the icon dimmed; normal display resumes at the next successful check.
+- A check or a sign-in that fails is also written to the log, with its cause (spec LOG); what the component shows is unchanged.
 
 ### Disabled
 

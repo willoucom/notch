@@ -16,35 +16,37 @@ use super::release::{self, Version};
 const ARGUMENTS: PCWSTR = w!("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1");
 
 /// Downloads the installer of `version`, checks it and starts it; the
-/// installer then closes Notch. False when nothing was started (UPD AC6).
-pub fn install(version: Version) -> bool {
+/// installer then closes Notch. The cause when nothing was started (UPD AC6,
+/// LOG AC8).
+pub fn install(version: Version) -> Result<(), String> {
     let dir = std::env::temp_dir().join("Notch");
     // What a previous update left.
     let _ = fs::remove_dir_all(&dir);
-    let started = download_and_start(&dir, version).is_some();
-    if !started {
+    let started = download_and_start(&dir, version);
+    if started.is_err() {
         let _ = fs::remove_dir_all(&dir);
     }
     started
 }
 
-fn download_and_start(dir: &Path, version: Version) -> Option<()> {
-    let client = Client::new().ok()?;
+fn download_and_start(dir: &Path, version: Version) -> Result<(), String> {
+    let network = |error: windows::core::Error| format!("{:#010x} {}", error.code().0, error.message());
+    let client = Client::new().map_err(network)?;
     let name = format!("notch-setup-{version}.exe");
     let path = format!("/willoucom/notch/releases/download/v{version}/{name}");
-    let installer = client.get(&path).ok()?;
-    let checksum = client.get(&format!("{path}.sha256")).ok()?;
-    let expected = release::checksum(std::str::from_utf8(&checksum).ok()?)?;
+    let installer = client.get(&path).map_err(|error| format!("installer: {}", network(error)))?;
+    let checksum = client.get(&format!("{path}.sha256")).map_err(|error| format!("checksum: {}", network(error)))?;
+    let expected = std::str::from_utf8(&checksum).ok().and_then(release::checksum).ok_or("checksum file not readable")?;
     if !matches(&installer, &expected) {
-        return None;
+        return Err("the installer does not match its checksum".into());
     }
-    fs::create_dir_all(dir).ok()?;
+    fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     let file = dir.join(name);
-    fs::write(&file, &installer).ok()?;
+    fs::write(&file, &installer).map_err(|error| error.to_string())?;
     let instance =
         unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(file.as_os_str()), ARGUMENTS, PCWSTR::null(), SW_HIDE) };
     // Above 32: started.
-    (instance.0 as isize > 32).then_some(())
+    if instance.0 as isize > 32 { Ok(()) } else { Err(format!("the installer could not start ({})", instance.0 as isize)) }
 }
 
 /// True when the SHA-256 of `data` is `expected`.

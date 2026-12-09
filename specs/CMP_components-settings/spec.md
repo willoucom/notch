@@ -18,7 +18,7 @@ The island's content is made of components that the user turns on or off. A turn
 ### Access menu
 
 - The application has an icon in the notification area (system tray).
-- Right-clicking the tray icon or the island opens a menu with two entries: **Settings…** and **Quit**.
+- Right-clicking the tray icon or the island opens a menu with three entries: **Settings…**, **Open log** (spec LOG) and **Quit**.
 - Left-clicking the tray icon opens the settings panel.
 - **Quit** exits the application.
 
@@ -39,7 +39,7 @@ The island's content is made of components that the user turns on or off. A turn
 ## Acceptance criteria
 
 - **AC1** — Given the application is running, then an icon is visible in the notification area.
-- **AC2** — Given the application is running, when the tray icon or the island is right-clicked, then a menu with "Settings…" and "Quit" appears.
+- **AC2** — Given the application is running, when the tray icon or the island is right-clicked, then a menu with "Settings…", "Open log" (spec LOG) and "Quit" appears.
 - **AC3** — Given the menu, when "Quit" is chosen, then the application exits and the tray icon disappears.
 - **AC4** — Given the application is running, when "Settings…" is chosen or the tray icon is left-clicked, then the settings panel opens with one checkbox per component reflecting its current state.
 - **AC5** — Given the settings panel is open, when it is requested again, then the existing window comes to the front and no second window opens.
@@ -69,6 +69,7 @@ The island's content is made of components that the user turns on or off. A turn
 - Amended by **GCL**: Google Calendar also starts disabled (AC9), and lists its accounts in the panel (AC17 to AC19).
 - Amended by **GLB**: GitLab also starts disabled (AC9) and lists its accounts in the panel (AC17 to AC19); its "Add account" asks for the instance's address, and for a self-managed instance an application ID or a personal access token; its options include a text field and a list of projects.
 - Amended by **UPD**: the panel has a "Check for updates" checkbox in installed copies (AC20 to AC22).
+- Amended by **LOG**: the access menu has a third entry, "Open log", between "Settings…" and "Quit" (AC2).
 - Start at sign-in (AC12 to AC16): the behavior itself is in **SKL** (SKL AC12 to AC14); **INS** turns on the same start at sign-in (AC14).
 
 - Replaces **SKL AC11** (right-click on the island quits): right-clicking the island now opens the menu (AC2), and quitting goes through the menu (AC3). Spec SKL is updated accordingly at implementation time.

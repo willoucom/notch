@@ -31,6 +31,7 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
 };
 
 const JOB: Job<Vec<Event>> = Job {
+    name: "Outlook 365 calendar",
     scope: "https://graph.microsoft.com/Calendars.Read",
     period: Duration::from_secs(5 * 60),
     fetch: events::fetch,

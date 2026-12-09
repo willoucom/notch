@@ -20,6 +20,8 @@ const ICON_ID: u32 = 1;
 
 pub enum MenuCommand {
     Settings,
+    /// "Open log" (spec LOG, AC1).
+    OpenLog,
     Quit,
     /// Debug builds: "Simulate new mail" (spec SKL, AC15).
     #[cfg(debug_assertions)]
@@ -95,6 +97,7 @@ pub fn show_menu(hwnd: HWND) -> Option<MenuCommand> {
     unsafe {
         let menu = CreatePopupMenu().ok()?;
         let _ = AppendMenuW(menu, MF_STRING, 1, w!("Settings…"));
+        let _ = AppendMenuW(menu, MF_STRING, 4, w!("Open log"));
         let _ = AppendMenuW(menu, MF_STRING, 2, w!("Quit"));
         #[cfg(debug_assertions)]
         let _ = AppendMenuW(menu, MF_STRING, 3, w!("Simulate new mail"));
@@ -108,6 +111,7 @@ pub fn show_menu(hwnd: HWND) -> Option<MenuCommand> {
         match command.0 {
             1 => Some(MenuCommand::Settings),
             2 => Some(MenuCommand::Quit),
+            4 => Some(MenuCommand::OpenLog),
             #[cfg(debug_assertions)]
             3 => Some(MenuCommand::SimulateMail),
             _ => None,

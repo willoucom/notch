@@ -15,6 +15,10 @@ mod microsoft365;
 mod events;
 #[path = "../src/components/outlook365/inbox.rs"]
 mod inbox;
+#[path = "../src/log.rs"]
+mod log;
+#[path = "../src/storage.rs"]
+mod storage;
 
 use microsoft365::auth::{Auth, TokenError};
 use microsoft365::graph::{Client, GraphError};

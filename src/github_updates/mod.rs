@@ -138,7 +138,7 @@ fn run(receiver: Receiver<Message>, network: Sender<Message>, post: impl Fn(Upda
         return;
     }
     let cookie = watch_network(network);
-    serve(&receiver, latest, install::install, post);
+    serve(&receiver, latest, install::install, post, crate::log::event);
     if let Some(cookie) = cookie {
         let _ = NetworkInformation::RemoveNetworkStatusChanged(cookie);
     }
@@ -146,26 +146,31 @@ fn run(receiver: Receiver<Message>, network: Sender<Message>, post: impl Fn(Upda
 }
 
 /// The worker's loop, apart from the network: `check` gives the latest
-/// version (`None`: the check failed), `install` starts the installer of a
-/// version (false: it could not).
+/// version or why the check failed, `install` starts the installer of a
+/// version or says why it could not; `log` writes a failure to the log
+/// (spec LOG, AC8).
 fn serve(
     receiver: &Receiver<Message>,
-    check: impl Fn() -> Option<Version>,
-    install: impl Fn(Version) -> bool,
+    check: impl Fn() -> Result<Version, String>,
+    install: impl Fn(Version) -> Result<(), String>,
     post: impl Fn(Update) -> bool,
+    log: impl Fn(&str),
 ) {
     let mut due = Instant::now();
     let mut failed = false;
     loop {
         if due <= Instant::now() {
             match check() {
-                Some(version) => {
+                Ok(version) => {
                     failed = false;
                     if !post(Update::Latest(version)) {
                         break;
                     }
                 }
-                None => failed = true,
+                Err(cause) => {
+                    failed = true;
+                    log(&format!("Update check failed: {cause}"));
+                }
             }
             due = Instant::now() + PERIOD;
         }
@@ -173,8 +178,11 @@ fn serve(
             Ok(Message::NetworkBack) if failed => due = Instant::now(),
             Ok(Message::NetworkBack) | Err(RecvTimeoutError::Timeout) => {}
             Ok(Message::Install(version)) => {
-                if !install(version) && !post(Update::InstallFailed(version)) {
-                    break;
+                if let Err(cause) = install(version) {
+                    log(&format!("Update to {version} could not be installed: {cause}"));
+                    if !post(Update::InstallFailed(version)) {
+                        break;
+                    }
                 }
             }
             Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => break,
@@ -182,10 +190,16 @@ fn serve(
     }
 }
 
-/// The version of the latest release; `None` when the check failed (UPD AC10).
-fn latest() -> Option<Version> {
-    let location = Client::new().ok()?.redirect("/willoucom/notch/releases/latest").ok()??;
-    release::from_location(&location)
+/// The version of the latest release, or why the check failed (UPD AC10,
+/// LOG AC8).
+fn latest() -> Result<Version, String> {
+    let network = |error: windows::core::Error| format!("{:#010x} {}", error.code().0, error.message());
+    let location = Client::new()
+        .map_err(network)?
+        .redirect("/willoucom/notch/releases/latest")
+        .map_err(network)?
+        .ok_or("GitHub did not redirect to the latest release")?;
+    release::from_location(&location).ok_or_else(|| "no version in the latest release's address".into())
 }
 
 /// Sends `NetworkBack` whenever the internet connection becomes available (UPD AC12).
@@ -218,6 +232,15 @@ mod tests {
     /// Runs the loop over `messages`, then `Stop`. `results` gives each
     /// check's result in turn; returns the number of checks and what was posted.
     fn serve_messages(messages: Vec<Message>, results: &[Option<Version>], install: bool) -> (usize, Vec<Update>) {
+        serve_logged(messages, results, install).0
+    }
+
+    /// Same, with the lines written to the log.
+    fn serve_logged(
+        messages: Vec<Message>,
+        results: &[Option<Version>],
+        install: bool,
+    ) -> ((usize, Vec<Update>), Vec<String>) {
         let (sender, receiver) = mpsc::channel();
         for message in messages.into_iter().chain([Message::Stop]) {
             sender.send(message).unwrap();
@@ -226,13 +249,20 @@ mod tests {
         let posted = RefCell::new(Vec::new());
         let check = || {
             checks.set(checks.get() + 1);
-            results.get(checks.get() - 1).copied().flatten()
+            results.get(checks.get() - 1).copied().flatten().ok_or_else(|| "HTTP 503".to_string())
         };
-        serve(&receiver, check, |_| install, |update| {
-            posted.borrow_mut().push(update);
-            true
-        });
-        (checks.get(), posted.into_inner())
+        let logged = RefCell::new(Vec::new());
+        serve(
+            &receiver,
+            check,
+            |_| if install { Ok(()) } else { Err("the installer does not match its checksum".into()) },
+            |update| {
+                posted.borrow_mut().push(update);
+                true
+            },
+            |line| logged.borrow_mut().push(line.to_string()),
+        );
+        ((checks.get(), posted.into_inner()), logged.into_inner())
     }
 
     #[test]
@@ -271,6 +301,16 @@ mod tests {
         // UPD AC6: an installer that could not be started is reported.
         let (_, posted) = serve_messages(vec![Message::Install(version("0.2.0"))], &[None], false);
         assert_eq!(posted, [Update::InstallFailed(version("0.2.0"))]);
+    }
+
+    #[test]
+    fn failed_check_and_install_are_logged() {
+        // LOG AC8: a failed check and a failed install, each with its cause.
+        let (_, logged) = serve_logged(vec![Message::Install(version("0.2.0"))], &[None], false);
+        assert_eq!(
+            logged,
+            ["Update check failed: HTTP 503", "Update to 0.2.0 could not be installed: the installer does not match its checksum"]
+        );
     }
 
     #[test]

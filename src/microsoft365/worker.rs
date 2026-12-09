@@ -22,6 +22,8 @@ use super::graph::{Client, GraphError};
 
 /// What a component checks.
 pub struct Job<T> {
+    /// The component's name in the log (spec LOG, design D1).
+    pub name: &'static str,
     /// Graph permission, e.g. `https://graph.microsoft.com/Mail.Read`.
     pub scope: &'static str,
     /// Delay between two checks.
@@ -65,7 +67,9 @@ enum Message {
 
 /// Why a check posted no data.
 enum Failure {
-    Problem(Problem, Duration),
+    /// The problem, the delay before the next check, and the cause for the log
+    /// (spec LOG, design D5).
+    Problem(Problem, Duration, String),
     /// The sign-in dialog is needed.
     Dialog,
 }
@@ -126,6 +130,7 @@ impl Worker {
         let post_problem = post.clone();
         let fetch = job.fetch;
         let entry = Entry {
+            name: job.name,
             scope: job.scope,
             period: job.period,
             owner: owner.0 as isize,
@@ -165,6 +170,7 @@ type RunJob = Box<dyn Fn(&Client, &str, bool) -> Result<bool, GraphError> + Send
 
 /// A job on the thread.
 struct Entry {
+    name: &'static str,
     scope: &'static str,
     period: Duration,
     owner: isize,
@@ -218,7 +224,13 @@ fn run(receiver: Receiver<Message>, network: Sender<Message>) {
             let now = Instant::now();
             match message {
                 Message::Add(id, entry) => entries.push((id, entry)),
-                Message::Remove(id) => entries.retain(|(other, _)| *other != id),
+                Message::Remove(id) => {
+                    // LOG design D3: a removed job leaves no failure in progress.
+                    for (_, entry) in entries.iter().filter(|(other, _)| *other == id) {
+                        crate::log::forget(entry.name, None);
+                    }
+                    entries.retain(|(other, _)| *other != id);
+                }
                 Message::CheckNow(None) => entries.iter_mut().for_each(|(_, entry)| entry.due = now),
                 Message::CheckNow(Some(id)) | Message::SignIn(id) => {
                     if let Some((_, entry)) = entries.iter_mut().find(|(other, _)| *other == id) {
@@ -238,7 +250,11 @@ fn run(receiver: Receiver<Message>, network: Sender<Message>) {
                                 entry.signed_in = true;
                             }
                             Err(error) => {
-                                (entry.problem)(problem(error));
+                                // LOG design D6: a sign-in that fails; one the user closes is not a failure.
+                                if !matches!(error, TokenError::Cancelled) {
+                                    log_event(entry, &format!("sign-in failed: {error}"));
+                                }
+                                (entry.problem)(problem(&error));
                                 entry.due = now + entry.period;
                             }
                         }
@@ -278,8 +294,14 @@ fn check(id: u32, entry: &mut Entry, client: &mut Option<Client>, sender: &Sende
     let sign_in = std::mem::take(&mut entry.sign_in);
     let signed_in = std::mem::take(&mut entry.signed_in);
     match fetch(entry, client, sign_in, signed_in) {
-        Ok(()) => entry.period,
-        Err(Failure::Problem(problem, delay)) => {
+        Ok(()) => {
+            // LOG AC5: a check that succeeds ends a failure in progress.
+            crate::log::check(entry.name, "", Ok(()));
+            entry.period
+        }
+        Err(Failure::Problem(problem, delay, cause)) => {
+            // LOG AC5 to AC7.
+            crate::log::check(entry.name, "", Err(cause));
             (entry.problem)(problem);
             delay
         }
@@ -289,6 +311,7 @@ fn check(id: u32, entry: &mut Entry, client: &mut Option<Client>, sender: &Sende
             if opened {
                 entry.signing_in = true;
             } else {
+                crate::log::check(entry.name, "", Err("the Windows sign-in dialog could not open".into()));
                 (entry.problem)(Problem::Unavailable);
             }
             entry.period
@@ -298,14 +321,14 @@ fn check(id: u32, entry: &mut Entry, client: &mut Option<Client>, sender: &Sende
 
 fn fetch(entry: &mut Entry, client: &mut Option<Client>, sign_in: bool, signed_in: bool) -> Result<(), Failure> {
     let period = entry.period;
-    let unavailable = || Failure::Problem(Problem::Unavailable, period);
+    let unavailable = |cause: String| Failure::Problem(Problem::Unavailable, period, cause);
     if sign_in {
         entry.token = None;
     }
     if client.is_none() {
-        *client = Some(Client::new().map_err(|_| unavailable())?);
+        *client = Some(Client::new().map_err(|error| unavailable(error.to_string()))?);
     }
-    let client = client.as_ref().ok_or_else(unavailable)?;
+    let client = client.as_ref().ok_or_else(|| unavailable("WinHTTP could not start".into()))?;
     for attempt in 0..2 {
         // Only the first attempt may open the dialog.
         let token = token(entry, sign_in && attempt == 0)?;
@@ -313,18 +336,18 @@ fn fetch(entry: &mut Entry, client: &mut Option<Client>, sign_in: bool, signed_i
             Ok(_) => return Ok(()),
             // Expired or revoked: one more try with a fresh token.
             Err(GraphError::Unauthorized) if attempt == 0 => entry.token = None,
-            Err(GraphError::Unauthorized) => {
+            Err(error @ GraphError::Unauthorized) => {
                 entry.token = None;
-                return Err(Failure::Problem(Problem::NeedsSignIn, period));
+                return Err(Failure::Problem(Problem::NeedsSignIn, period, format!("sign-in refused ({error})")));
             }
-            Err(GraphError::Throttled(after)) => {
+            Err(error @ GraphError::Throttled(after)) => {
                 let delay = Duration::from_secs(after.unwrap_or(0).into()).max(period);
-                return Err(Failure::Problem(Problem::Unavailable, delay));
+                return Err(Failure::Problem(Problem::Unavailable, delay, error.to_string()));
             }
-            Err(_) => return Err(unavailable()),
+            Err(error) => return Err(unavailable(error.to_string())),
         }
     }
-    Err(unavailable())
+    Err(unavailable("sign-in refused (HTTP 401)".into()))
 }
 
 fn token(entry: &mut Entry, sign_in: bool) -> Result<String, Failure> {
@@ -333,16 +356,16 @@ fn token(entry: &mut Entry, sign_in: bool) -> Result<String, Failure> {
         return Ok(token.clone());
     }
     if entry.auth.is_none() {
-        entry.auth = Some(Auth::new(entry.scope).map_err(|error| Failure::Problem(problem(error), period))?);
+        entry.auth = Some(Auth::new(entry.scope).map_err(|error| Failure::Problem(problem(&error), period, error.to_string()))?);
     }
-    let auth = entry.auth.as_mut().ok_or(Failure::Problem(Problem::Unavailable, period))?;
+    let auth = entry.auth.as_mut().ok_or_else(|| Failure::Problem(Problem::Unavailable, period, "no account broker".into()))?;
     match auth.silent() {
         Ok(token) => {
             entry.token = Some(token.clone());
             Ok(token)
         }
-        Err(TokenError::Failed(_)) if !sign_in => Err(Failure::Problem(Problem::Unavailable, period)),
-        Err(error) if !sign_in => Err(Failure::Problem(problem(error), period)),
+        Err(error @ TokenError::Failed(_)) if !sign_in => Err(Failure::Problem(Problem::Unavailable, period, error.to_string())),
+        Err(error) if !sign_in => Err(Failure::Problem(problem(&error), period, format!("sign-in refused: {error}"))),
         // Any failure when the user asked to sign in: show the dialog.
         Err(_) => Err(Failure::Dialog),
     }
@@ -367,7 +390,13 @@ fn open_dialog(id: u32, mut auth: Auth, owner: isize, sender: Sender<Message>) -
     Ok(())
 }
 
-fn problem(error: TokenError) -> Problem {
+/// A line of a job that is not the result of a check (spec LOG, design D6).
+/// Without an account: it is the work account Windows gives (design D1).
+fn log_event(entry: &Entry, text: &str) {
+    crate::log::event(&format!("{}: {text}", entry.name));
+}
+
+fn problem(error: &TokenError) -> Problem {
     match error {
         TokenError::NeedsSignIn | TokenError::Cancelled => Problem::NeedsSignIn,
         TokenError::AdminApprovalRequired => Problem::AdminApproval,

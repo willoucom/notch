@@ -33,6 +33,7 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
 const NOTIFY: usize = 0;
 
 const JOB: Job<Inbox> = Job {
+    name: "Outlook 365",
     scope: "https://graph.microsoft.com/Mail.Read",
     period: Duration::from_secs(60),
     fetch: inbox::fetch,
