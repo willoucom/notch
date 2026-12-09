@@ -6,6 +6,7 @@
 //! the personal access token.
 
 use crate::credentials;
+use crate::fixed_data;
 
 /// After `storage::ROOT` and a slash.
 pub const PREFIX: &str = "GitLab/";
@@ -55,26 +56,58 @@ impl Kept {
 }
 
 /// Stores `kept`, replacing the sign-in kept for the same account (spec AC26).
+/// In fixed-data mode (spec SKL), nothing is written.
 pub fn save(kept: &Kept) -> windows::core::Result<()> {
+    if fixed_data::active().is_some() {
+        return Ok(());
+    }
     credentials::save(PREFIX, &kept.account, &kept.encode()).map(|_| ())
 }
 
 /// Every kept sign-in, sorted by account; one that cannot be read is left out.
+/// In fixed-data mode (spec SKL), the two fixed accounts.
 pub fn load_all() -> Vec<Kept> {
-    credentials::load_all(PREFIX).into_iter().filter_map(|(account, text)| Kept::decode(account, &text)).collect()
+    let kept = fixed_data::kept_sign_ins(PREFIX).unwrap_or_else(|| credentials::load_all(PREFIX));
+    kept.into_iter().filter_map(|(account, text)| Kept::decode(account, &text)).collect()
 }
 
 pub fn delete(account: &str) {
-    credentials::delete(PREFIX, account);
+    if fixed_data::active().is_none() {
+        credentials::delete(PREFIX, account);
+    }
 }
 
 pub fn delete_all() {
-    credentials::delete_all(PREFIX);
+    if fixed_data::active().is_none() {
+        credentials::delete_all(PREFIX);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixed_data::answers;
+
+    #[test]
+    fn fixed_data_accounts_are_two_tokens() {
+        // SKL AC52: two GitLab accounts, no sign-in asked (design D7).
+        let kept: Vec<Kept> = answers::kept_sign_ins(PREFIX)
+            .into_iter()
+            .filter_map(|(account, text)| Kept::decode(account, &text))
+            .collect();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].account, "someone@gitlab-a.example.test");
+        assert_eq!((kept[0].base.as_str(), kept[0].secret.as_str()), (answers::GITLAB_A, answers::GITLAB_TOKEN_A));
+        assert_eq!((kept[1].base.as_str(), kept[1].secret.as_str()), (answers::GITLAB_B, answers::GITLAB_TOKEN_B));
+        assert!(kept.iter().all(|kept| kept.way == Way::Token));
+        // SKL AC52: one Google account per Google component.
+        for prefix in [crate::google::GMAIL.prefix, crate::google::GOOGLE_CALENDAR.prefix] {
+            assert_eq!(
+                answers::kept_sign_ins(prefix),
+                [(answers::GOOGLE_ADDRESS.to_string(), answers::GOOGLE_REFRESH_TOKEN.to_string())]
+            );
+        }
+    }
 
     #[test]
     fn kept_sign_in_round_trip() {

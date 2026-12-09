@@ -12,8 +12,15 @@ const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 /// Written by Windows Settings and Task Manager when a startup app is turned off or on.
 const STARTUP_APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
 /// Value name in both keys, `storage::ROOT`: `installer/notch.iss` writes
-/// `Notch`, and a debug build leaves it alone (SKL "Debug builds kept apart").
-const VALUE_NAME: PCWSTR = if cfg!(debug_assertions) { w!("NotchDev") } else { w!("Notch") };
+/// `Notch`, and a debug build (SKL "Debug builds kept apart") or the
+/// measurement build (SKL AC56) leaves it alone.
+const VALUE_NAME: PCWSTR = if cfg!(feature = "fixed-data") {
+    w!("NotchMeasure")
+} else if cfg!(debug_assertions) {
+    w!("NotchDev")
+} else {
+    w!("Notch")
+};
 
 /// True when Notch will start at the next sign-in: the `Run` value exists and
 /// Windows does not mark it as turned off (CMP AC14, AC15).
@@ -103,8 +110,16 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(feature = "fixed-data"))]
     fn debug_builds_keep_their_own_start_at_sign_in() {
         // SKL "Debug builds kept apart": the tests run a debug build.
         assert_eq!(unsafe { VALUE_NAME.to_string() }.unwrap(), "NotchDev");
+    }
+
+    #[test]
+    #[cfg(feature = "fixed-data")]
+    fn the_measurement_build_keeps_its_own_start_at_sign_in() {
+        // SKL AC56: its settings panel never turns the installed Notch's on or off.
+        assert_eq!(unsafe { VALUE_NAME.to_string() }.unwrap(), "NotchMeasure");
     }
 }

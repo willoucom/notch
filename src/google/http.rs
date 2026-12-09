@@ -98,8 +98,11 @@ impl Client {
                 0,
             ))?;
             WinHttpSetTimeouts(session.0, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS).map_err(HttpError::Network)?;
-            let connect =
-                |host: &str| Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0));
+            // Spec SKL, fixed-data mode: the local server instead.
+            let connect = |host: &str| {
+                let (host, port) = crate::fixed_data::connect_target(host, INTERNET_DEFAULT_HTTPS_PORT);
+                Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))
+            };
             let oauth = connect("oauth2.googleapis.com")?;
             let gmail = connect("gmail.googleapis.com")?;
             let calendar = connect("www.googleapis.com")?;
@@ -135,6 +138,7 @@ impl Client {
                 std::ptr::null(),
                 WINHTTP_FLAG_SECURE,
             ))?;
+            crate::fixed_data::accept_local_certificate(request.0);
             let headers: Vec<u16> = headers.encode_utf16().collect();
             let length = body.len() as u32;
             let data = if body.is_empty() { None } else { Some(body.as_ptr().cast()) };

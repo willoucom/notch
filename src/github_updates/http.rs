@@ -44,7 +44,9 @@ impl Client {
                 0,
             ))?;
             WinHttpSetTimeouts(session.0, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS)?;
-            let github = Handle::new(WinHttpConnect(session.0, w!("github.com"), INTERNET_DEFAULT_HTTPS_PORT, 0))?;
+            // Spec SKL, fixed-data mode: the local server instead.
+            let (host, port) = crate::fixed_data::connect_target("github.com", INTERNET_DEFAULT_HTTPS_PORT);
+            let github = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
             Ok(Self { github, _session: session })
         }
     }
@@ -106,6 +108,7 @@ impl Client {
                 std::ptr::null(),
                 WINHTTP_FLAG_SECURE,
             ))?;
+            crate::fixed_data::accept_local_certificate(request.0);
             if !follow_redirects {
                 let option = WINHTTP_DISABLE_REDIRECTS.to_ne_bytes();
                 WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&option))?;

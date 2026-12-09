@@ -17,7 +17,7 @@ No feature code without a spec approved by the user. Specs carry no status: a sp
 5. Write `design.md` (the *how*: modules, system APIs, impact on the P2 budgets, justification of every new dependency), then **wait for approval**.
 6. Write `tasks.md`: ordered tasks, each linked to the ACs it covers.
 7. Implement task by task, checking them off in `tasks.md`.
-8. Check every AC; for budgets, run `scripts/measure.ps1` on a release build and record the figures in the "Verification results" section of `tasks.md`.
+8. Check every AC; for budgets, run `scripts/measure.ps1` (measurement build with the fixed data set, spec SKL) and record the figures in the "Verification results" section of `tasks.md`.
 9. Before opening the pull request, check that the spec and the code agree:
    - commit, then run `scripts/check-spec.ps1` and fix every failure (the CI runs it too, spec REL "Spec conformance");
    - have the change reviewed against its spec by an agent that did not write it: skill `spec-conformance-review`. The script only checks what the documents announce; this review checks what they mean;
@@ -68,9 +68,10 @@ Build prerequisites (Rust, MSVC Build Tools): `docs/installation.md`. Every buil
 
 ```powershell
 cargo build              # debug, with console
-cargo build --release    # measurement and delivery binary, no console
+cargo build --release    # delivery binary, no console
 cargo run
-./scripts/measure.ps1    # CPU/RAM budgets (P2) on the release build
+./scripts/measure.ps1    # CPU/RAM budgets (P2): builds the measurement build, fixed data set (spec SKL)
+./scripts/measure.ps1 -Live   # the same figures on the delivered build with your own accounts, for information
 ```
 
 ## Architecture

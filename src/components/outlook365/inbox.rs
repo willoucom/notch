@@ -110,6 +110,15 @@ fn parse_messages(body: &JsonObject) -> Result<Vec<Message>, GraphError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reads_the_fixed_data_set() {
+        // SKL AC52: 120 unread (`99+`), 5 listed messages longer than their row.
+        let inbox = parse_batch(&crate::fixed_data::answers::test_body("POST", BATCH_PATH, "", "")).unwrap();
+        assert_eq!(inbox.unread, 120);
+        assert_eq!(inbox.latest.len(), MAX_MESSAGES);
+        assert!(inbox.latest.iter().all(|message| message.sender.len() == 40 && message.subject.len() == 120));
+    }
+
     fn message(id: &str, from: &str) -> String {
         format!(
             r#"{{"id":"{id}","subject":"Subject {id}","from":{from},

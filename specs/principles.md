@@ -10,7 +10,7 @@ Permanent rules. Every spec, every design and every code change complies with th
 
 ## P2 — Measured frugality
 
-Budgets checked by `scripts/measure.ps1` on a release build:
+Budgets checked by `scripts/measure.ps1` on the measurement build with the fixed data set, after the tab switches (spec SKL, AC57):
 
 | Measure | Budget |
 | --- | --- |

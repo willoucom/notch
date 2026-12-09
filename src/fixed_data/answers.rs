@@ -1,0 +1,636 @@
+//! The fixed data set (spec SKL, AC52, AC53, design "Data set"): the
+//! accounts of fixed-data mode and the answers of the local server. Every
+//! time is relative to the launch time, so that two launches on different
+//! days show the same rows; names are generic.
+//!
+//! Self-contained (no `crate::` import, standard library only): also compiled
+//! by the local server, `examples/fixed_data/`.
+
+use std::fmt::Write;
+
+/// GitLab instances of the two fixed accounts; requests to them reach the
+/// local server, which tells them apart by their token.
+pub const GITLAB_A: &str = "https://gitlab-a.example.test";
+pub const GITLAB_B: &str = "https://gitlab-b.example.test";
+pub const GITLAB_TOKEN_A: &str = "fixed-data-gitlab-a";
+pub const GITLAB_TOKEN_B: &str = "fixed-data-gitlab-b";
+/// The user of both GitLab accounts.
+pub const GITLAB_USER: &str = "someone";
+/// The Google account of each Google component, and its refresh token.
+pub const GOOGLE_ADDRESS: &str = "someone@example.test";
+pub const GOOGLE_REFRESH_TOKEN: &str = "fixed-data-google";
+
+/// Unread messages of each mailbox: the counter shows `99+`.
+pub const UNREAD: u32 = 120;
+/// Messages listed by a mailbox (spec MBX).
+pub const LISTED: usize = 5;
+/// Events after the one in progress, over the next 7 days.
+pub const EVENTS: u64 = 20;
+/// Merge requests per account in each action column ("Feedback to address",
+/// "Updated since your feedback", "To review"): 120 for the two accounts.
+pub const PER_ACTION_COLUMN: usize = 20;
+/// Merge requests per account in each other column.
+pub const PER_OTHER_COLUMN: usize = 12;
+
+/// The kept sign-ins of a credential prefix (`src/credentials.rs`), as
+/// `(address, secret)`: one Google account per Google component, two GitLab
+/// accounts with personal access tokens (design D7).
+pub fn kept_sign_ins(prefix: &str) -> Vec<(String, String)> {
+    match prefix {
+        "Gmail/" | "GoogleCalendar/" => vec![(GOOGLE_ADDRESS.into(), GOOGLE_REFRESH_TOKEN.into())],
+        // `gitlab::store::Kept` encoding: way, base, application ID, secret.
+        "GitLab/" => [(GITLAB_A, GITLAB_TOKEN_A), (GITLAB_B, GITLAB_TOKEN_B)]
+            .iter()
+            .map(|(base, token)| (format!("{GITLAB_USER}@{}", host(base)), format!("token\n{base}\n\n{token}")))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// An answer of the local server.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub status: u16,
+    /// Extra header lines, each ending with `\r\n`.
+    pub headers: String,
+    pub body: String,
+}
+
+impl Answer {
+    fn json(body: String) -> Self {
+        Self { status: 200, headers: String::new(), body }
+    }
+}
+
+/// The data set of one launch.
+pub struct DataSet {
+    /// Seconds since 1970-01-01 UTC.
+    launch: u64,
+    /// The running version: the update check finds no newer release.
+    version: String,
+    /// Multiplies the merge requests of each column, to measure what one more
+    /// kept merge request costs (`scripts/measure.ps1 -Scale`); 1 by default.
+    scale: usize,
+}
+
+const MINUTE: u64 = 60;
+const HOUR: u64 = 60 * MINUTE;
+const DAY: u64 = 24 * HOUR;
+
+impl DataSet {
+    pub fn new(launch: u64, version: &str) -> Self {
+        Self { launch, version: version.into(), scale: 1 }
+    }
+
+    pub fn scaled(self, scale: usize) -> Self {
+        Self { scale: scale.max(1), ..self }
+    }
+
+    /// The answer to a request, by method, path (without the query), body and
+    /// bearer token; `None` when the data set has none.
+    pub fn answer(&self, method: &str, path: &str, body: &str, token: &str) -> Option<Answer> {
+        match (method, path) {
+            // Microsoft Graph (spec OTK, OTC).
+            ("POST", "/v1.0/$batch") => Some(Answer::json(self.graph_inbox())),
+            ("GET", "/v1.0/me/calendarView") => Some(Answer::json(self.graph_events())),
+            // Google (spec GML, GCL).
+            ("POST", "/token") => Some(Answer::json(
+                r#"{"access_token":"fixed-data-google-access","expires_in":3600,"token_type":"Bearer"}"#.into(),
+            )),
+            ("GET", "/gmail/v1/users/me/labels/INBOX") => {
+                Some(Answer::json(format!(r#"{{"id":"INBOX","messagesTotal":{UNREAD},"messagesUnread":{UNREAD}}}"#)))
+            }
+            ("GET", "/gmail/v1/users/me/messages") => Some(Answer::json(gmail_list())),
+            ("GET", "/calendar/v3/calendars/primary/events") => Some(Answer::json(self.google_events())),
+            // GitHub releases (spec UPD).
+            ("GET", "/willoucom/notch/releases/latest") => Some(Answer {
+                status: 302,
+                headers: format!("Location: https://github.com/willoucom/notch/releases/tag/v{}\r\n", self.version),
+                body: String::new(),
+            }),
+            // GitLab (spec GLB).
+            ("POST", "/api/graphql") => self.gitlab(body, token).map(Answer::json),
+            ("GET", path) => {
+                let id = path.strip_prefix("/gmail/v1/users/me/messages/")?;
+                self.gmail_message(id).map(Answer::json)
+            }
+            _ => None,
+        }
+    }
+
+    // --- Mail ---
+
+    /// The listed messages, newest first: `(sender, address, subject, received)`.
+    fn messages(&self) -> Vec<(String, String, String, u64)> {
+        (0..LISTED)
+            .map(|index| {
+                let sender = text(&SENDERS[index % SENDERS.len()..], 40);
+                let address = format!("sender{index}@example.test");
+                let subject = text(&SUBJECTS[index % SUBJECTS.len()..], 120);
+                (sender, address, subject, self.launch - (index as u64 * 7 + 3) * MINUTE)
+            })
+            .collect()
+    }
+
+    fn graph_inbox(&self) -> String {
+        let values: Vec<String> = self
+            .messages()
+            .iter()
+            .enumerate()
+            .map(|(index, (sender, address, subject, received))| {
+                format!(
+                    r#"{{"id":"message-{index}","subject":{},"from":{{"emailAddress":{{"name":{},"address":{}}}}},"receivedDateTime":"{}","webLink":"https://outlook.office365.com/owa/?ItemID=message-{index}"}}"#,
+                    quote(subject),
+                    quote(sender),
+                    quote(address),
+                    iso(*received),
+                )
+            })
+            .collect();
+        format!(
+            r#"{{"responses":[{{"id":"count","status":200,"body":{{"unreadItemCount":{UNREAD}}}}},{{"id":"latest","status":200,"body":{{"value":[{}]}}}}]}}"#,
+            values.join(",")
+        )
+    }
+
+    fn gmail_message(&self, id: &str) -> Option<String> {
+        let index: usize = id.strip_prefix("message-")?.parse().ok()?;
+        let (sender, address, subject, received) = self.messages().into_iter().nth(index)?;
+        Some(format!(
+            r#"{{"id":"{id}","threadId":"{id}","labelIds":["INBOX","UNREAD"],"internalDate":"{}","payload":{{"headers":[{{"name":"From","value":{}}},{{"name":"Subject","value":{}}}]}}}}"#,
+            received * 1000,
+            quote(&format!("\"{sender}\" <{address}>")),
+            quote(&subject),
+        ))
+    }
+
+    // --- Calendars ---
+
+    /// One event in progress, then `EVENTS` over the next 7 days:
+    /// `(title, location, start, end)`.
+    fn events(&self) -> Vec<(String, String, u64, u64)> {
+        let first = (self.launch - 30 * MINUTE, self.launch + 30 * MINUTE);
+        let next = (1..=EVENTS).map(|index| {
+            let start = self.launch + index * (7 * DAY - DAY / 2) / EVENTS;
+            (start, start + HOUR)
+        });
+        std::iter::once(first)
+            .chain(next)
+            .enumerate()
+            .map(|(index, (start, end))| {
+                (text(&SUBJECTS[index % SUBJECTS.len()..], 100), text(&PLACES[index % PLACES.len()..], 60), start, end)
+            })
+            .collect()
+    }
+
+    fn graph_events(&self) -> String {
+        let values: Vec<String> = self
+            .events()
+            .iter()
+            .enumerate()
+            .map(|(index, (title, location, start, end))| {
+                format!(
+                    r#"{{"subject":{},"start":{{"dateTime":"{}","timeZone":"UTC"}},"end":{{"dateTime":"{}","timeZone":"UTC"}},"location":{{"displayName":{}}},"isAllDay":false,"isCancelled":false,"responseStatus":{{"response":"accepted"}},"webLink":"https://outlook.office365.com/owa/?ItemID=event-{index}"}}"#,
+                    quote(title),
+                    graph_time(*start),
+                    graph_time(*end),
+                    quote(location),
+                )
+            })
+            .collect();
+        format!(r#"{{"value":[{}]}}"#, values.join(","))
+    }
+
+    fn google_events(&self) -> String {
+        let items: Vec<String> = self
+            .events()
+            .iter()
+            .enumerate()
+            .map(|(index, (title, location, start, end))| {
+                format!(
+                    r#"{{"id":"event-{index}","status":"confirmed","summary":{},"location":{},"start":{{"dateTime":"{}"}},"end":{{"dateTime":"{}"}},"htmlLink":"https://www.google.com/calendar/event?eid=event-{index}"}}"#,
+                    quote(title),
+                    quote(location),
+                    iso(*start),
+                    iso(*end),
+                )
+            })
+            .collect();
+        format!(r#"{{"items":[{}]}}"#, items.join(","))
+    }
+
+    // --- GitLab ---
+
+    fn gitlab(&self, body: &str, token: &str) -> Option<String> {
+        let account = match token {
+            GITLAB_TOKEN_A => 0,
+            GITLAB_TOKEN_B => 1,
+            _ => return None,
+        };
+        if body.contains("currentUser { username }") {
+            return Some(format!(r#"{{"data":{{"currentUser":{{"username":"{GITLAB_USER}"}}}}}}"#));
+        }
+        if body.contains("currentUser { groups(") {
+            let nodes: Vec<String> = GROUPS
+                .iter()
+                .flat_map(|group| {
+                    let top = format!("{}-{group}", ACCOUNTS[account]);
+                    [
+                        format!(r#"{{"fullPath":"{top}","parent":null}}"#),
+                        format!(r#"{{"fullPath":"{top}/platform","parent":{{"fullPath":"{top}"}}}}"#),
+                    ]
+                })
+                .collect();
+            return Some(format!(
+                r#"{{"data":{{"currentUser":{{"groups":{{"nodes":[{}],"pageInfo":{{"hasNextPage":false,"endCursor":null}}}}}}}}}}"#,
+                nodes.join(",")
+            ));
+        }
+        if body.contains("mergeRequests(state: opened") {
+            let group = variable(body, "path")?;
+            let nodes: Vec<String> = self
+                .merge_requests(account)
+                .iter()
+                .filter(|request| request.project.starts_with(&format!("{group}/")))
+                .map(|request| self.light(account, request))
+                .collect();
+            return Some(format!(
+                r#"{{"data":{{"group":{{"mergeRequests":{{"nodes":[{}],"pageInfo":{{"hasNextPage":false,"endCursor":null}}}}}}}}}}"#,
+                nodes.join(",")
+            ));
+        }
+        if body.contains("mergeRequest(iid: ") {
+            let requests = self.merge_requests(account);
+            let mut fields = Vec::new();
+            for index in 0.. {
+                let (Some(path), Some(iid)) = (variable(body, &format!("p{index}")), variable(body, &format!("i{index}")))
+                else {
+                    break;
+                };
+                let notes = requests
+                    .iter()
+                    .find(|request| request.project == path && request.iid.to_string() == iid)
+                    .map(|request| self.notes(request))
+                    .unwrap_or_default();
+                fields.push(format!(r#""m{index}":{{"mergeRequest":{{"notes":{{"nodes":[{notes}]}}}}}}"#));
+            }
+            return Some(format!(r#"{{"data":{{{}}}}}"#, fields.join(",")));
+        }
+        None
+    }
+
+    /// The open merge requests of an account, column by column.
+    fn merge_requests(&self, account: usize) -> Vec<Request> {
+        let columns = [
+            (Kind::Feedback, PER_ACTION_COLUMN),
+            (Kind::Ready, PER_OTHER_COLUMN),
+            (Kind::Waiting, PER_OTHER_COLUMN),
+            (Kind::Updated, PER_ACTION_COLUMN),
+            (Kind::ToReview, PER_ACTION_COLUMN),
+            (Kind::WaitingForAuthor, PER_OTHER_COLUMN),
+        ];
+        let projects = projects(account);
+        let mut requests = Vec::new();
+        for (kind, count) in columns {
+            for _ in 0..count * self.scale {
+                let number = requests.len();
+                requests.push(Request {
+                    kind,
+                    number,
+                    project: projects[number % projects.len()].clone(),
+                    iid: 100 + number,
+                    // From 2 hours to about 20 days old.
+                    age: 2 * HOUR + (number as u64 * 5 * HOUR),
+                });
+            }
+        }
+        requests
+    }
+
+    fn light(&self, account: usize, request: &Request) -> String {
+        let mine = matches!(request.kind, Kind::Feedback | Kind::Ready | Kind::Waiting);
+        let author = if mine { GITLAB_USER } else { PEOPLE[request.number % PEOPLE.len()] };
+        let reviewers: Vec<&str> = if mine {
+            (0..3).map(|offset| PEOPLE[(request.number + offset) % PEOPLE.len()]).collect()
+        } else {
+            vec![GITLAB_USER, PEOPLE[(request.number + 1) % PEOPLE.len()], PEOPLE[(request.number + 2) % PEOPLE.len()]]
+        };
+        // Two approvers that are not the user nor the author, one of them not a reviewer.
+        let approvers = [PEOPLE[(request.number + 1) % PEOPLE.len()], PEOPLE[(request.number + 4) % PEOPLE.len()]];
+        let approved = request.kind == Kind::Ready;
+        let draft = request.kind == Kind::Waiting && request.number.is_multiple_of(2);
+        let name = request.project.rsplit('/').next().unwrap_or_default();
+        format!(
+            r#"{{"id":"gid://gitlab/MergeRequest/{account}{number}","iid":"{iid}","title":{title},"webUrl":"{base}/{project}/-/merge_requests/{iid}","draft":{draft},"createdAt":"{created}","updatedAt":"{updated}","diffHeadSha":"{sha:08x}","userNotesCount":4,"resolvableDiscussionsCount":2,"resolvedDiscussionsCount":0,"approved":{approved},"author":{author},"project":{{"fullPath":"{project}","name":"{name}"}},"approvedBy":{{"nodes":[{approvers}]}},"reviewers":{{"nodes":[{reviewers}]}}}}"#,
+            number = request.number,
+            iid = request.iid,
+            title = quote(&text(&SUBJECTS[request.number % SUBJECTS.len()..], 120)),
+            base = [GITLAB_A, GITLAB_B][account],
+            project = request.project,
+            created = iso(self.launch - request.age),
+            updated = iso(self.launch - HOUR),
+            sha = 0x1000_0000 + request.number * 7919,
+            author = person(author),
+            approvers = approvers.iter().map(|username| person(username)).collect::<Vec<_>>().join(","),
+            reviewers = reviewers.iter().map(|username| person(username)).collect::<Vec<_>>().join(","),
+        )
+    }
+
+    /// The notes that put a merge request in its column (`gitlab::facts`,
+    /// `components::gitlab::columns`).
+    fn notes(&self, request: &Request) -> String {
+        let at = |hours: u64| iso(self.launch - hours * HOUR);
+        let author = PEOPLE[request.number % PEOPLE.len()];
+        let other = PEOPLE[(request.number + 2) % PEOPLE.len()];
+        let third = PEOPLE[(request.number + 3) % PEOPLE.len()];
+        let notes: Vec<String> = match request.kind {
+            // The user pushed, then two people commented in open threads.
+            Kind::Feedback => vec![
+                push(GITLAB_USER, &at(30)),
+                comment(other, &at(20), true, false),
+                comment(third, &at(10), true, false),
+                comment(other, &at(5), true, false),
+            ],
+            Kind::Ready | Kind::Waiting => vec![push(GITLAB_USER, &at(30)), comment(other, &at(40), true, true)],
+            // The user commented, then the author pushed.
+            Kind::Updated => vec![comment(GITLAB_USER, &at(30), true, false), push(author, &at(6))],
+            Kind::ToReview => vec![push(author, &at(30)), comment(other, &at(20), false, false)],
+            // The author pushed, then the user commented.
+            Kind::WaitingForAuthor => vec![push(author, &at(30)), comment(GITLAB_USER, &at(6), true, false)],
+        };
+        notes.join(",")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Feedback,
+    Ready,
+    Waiting,
+    Updated,
+    ToReview,
+    WaitingForAuthor,
+}
+
+struct Request {
+    kind: Kind,
+    /// Index among the account's merge requests.
+    number: usize,
+    /// Project path.
+    project: String,
+    iid: usize,
+    /// Seconds since it was opened.
+    age: u64,
+}
+
+/// The two accounts' group prefixes.
+const ACCOUNTS: [&str; 2] = ["north", "south"];
+const GROUPS: [&str; 3] = ["apps", "services", "tools"];
+
+/// 6 projects: one in each group and one in each subgroup.
+fn projects(account: usize) -> Vec<String> {
+    GROUPS
+        .iter()
+        .flat_map(|group| {
+            let top = format!("{}-{group}", ACCOUNTS[account]);
+            [format!("{top}/{group}-core"), format!("{top}/platform/{group}-platform")]
+        })
+        .collect()
+}
+
+const PEOPLE: [&str; 6] = ["alex.martin", "sam.bernard", "robin.petit", "camille.durand", "noa.leroy", "eden.moreau"];
+
+fn person(username: &str) -> String {
+    let name: Vec<String> = username
+        .split('.')
+        .map(|part| part[..1].to_uppercase() + &part[1..])
+        .collect();
+    format!(r#"{{"username":"{username}","name":"{}"}}"#, name.join(" "))
+}
+
+fn push(author: &str, at: &str) -> String {
+    format!(
+        r#"{{"system":true,"body":"added 2 commits\n\n* 1a2b3c4d - Update the configuration","createdAt":"{at}","author":{},"discussion":{{"id":"push-{at}","resolvable":false,"resolved":false}}}}"#,
+        person(author)
+    )
+}
+
+fn comment(author: &str, at: &str, thread: bool, resolved: bool) -> String {
+    format!(
+        r#"{{"system":false,"body":"Could this case be covered by a test?","createdAt":"{at}","author":{},"discussion":{{"id":"comment-{author}-{at}","resolvable":{thread},"resolved":{resolved}}}}}"#,
+        person(author)
+    )
+}
+
+fn gmail_list() -> String {
+    let ids: Vec<String> =
+        (0..LISTED).map(|index| format!(r#"{{"id":"message-{index}","threadId":"message-{index}"}}"#)).collect();
+    format!(r#"{{"messages":[{}],"resultSizeEstimate":{UNREAD}}}"#, ids.join(","))
+}
+
+const SENDERS: [&str; 8] = ["Alexandra", "Maximilian", "Montgomery-Fitzgerald", "Bartholomew", "Wellington", "Christiansen", "Valentina", "Rosenberg"];
+const SUBJECTS: [&str; 12] = [
+    "Quarterly", "planning", "review", "of", "the", "platform", "roadmap", "with", "the", "partner", "teams", "and",
+];
+const PLACES: [&str; 8] = ["Building", "North", "meeting", "room", "Atlantic", "third", "floor", "east wing"];
+
+/// Words of `words`, cycled, joined by spaces, cut to exactly `length` characters.
+fn text(words: &[&str], length: usize) -> String {
+    let mut text = String::new();
+    for word in words.iter().cycle() {
+        if text.len() >= length {
+            break;
+        }
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(word);
+    }
+    text.truncate(length);
+    // A cut right after a word would end with a space.
+    if text.ends_with(' ') {
+        text.pop();
+        text.push('.');
+    }
+    text
+}
+
+/// A JSON string.
+fn quote(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(quoted, "\\u{:04x}", c as u32);
+            }
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The value of a string variable `"name":"value"` of a GraphQL request body.
+fn variable(body: &str, name: &str) -> Option<String> {
+    let start = body.find(&format!("\"{name}\":\""))? + name.len() + 4;
+    let end = body[start..].find('"')?;
+    Some(body[start..start + end].to_string())
+}
+
+fn host(base: &str) -> &str {
+    base.trim_start_matches("https://")
+}
+
+/// `2026-12-04T09:05:33Z`.
+pub fn iso(seconds: u64) -> String {
+    let (year, month, day) = civil(seconds / DAY);
+    let time = seconds % DAY;
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", time / HOUR, time % HOUR / MINUTE, time % MINUTE)
+}
+
+/// `2026-12-04T09:05:33.0000000`, as Graph gives times with `timeZone` UTC.
+fn graph_time(seconds: u64) -> String {
+    let iso = iso(seconds);
+    format!("{}.0000000", iso.trim_end_matches('Z'))
+}
+
+/// Year, month and day of a day count since 1970-01-01 (proleptic Gregorian).
+fn civil(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    (year, month, day)
+}
+
+/// A launch time for the tests: 2026-12-09 09:25:33 UTC.
+#[cfg(test)]
+pub const TEST_LAUNCH: u64 = 1_796_808_333;
+
+/// `TEST_LAUNCH` in 100 ns ticks since 1601-01-01, as the parsers give times.
+#[cfg(test)]
+pub const TEST_LAUNCH_TICKS: u64 = (TEST_LAUNCH + 11_644_473_600) * 10_000_000;
+
+/// The answer's body, which the data set must have.
+#[cfg(test)]
+pub fn test_body(method: &str, path: &str, body: &str, token: &str) -> String {
+    DataSet::new(TEST_LAUNCH, "1.0.0").answer(method, path, body, token).expect("an answer").body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The body with its times and dates replaced, so that two launches compare.
+    fn without_times(text: &str) -> String {
+        let mut out = String::new();
+        let mut run = String::new();
+        let flush = |run: &mut String, out: &mut String| {
+            let digits = run.chars().filter(char::is_ascii_digit).count();
+            if run.contains('T') && digits >= 14 {
+                out.push_str("<time>");
+            } else if digits >= 12 && digits == run.len() {
+                out.push_str("<milliseconds>");
+            } else {
+                out.push_str(run);
+            }
+            run.clear();
+        };
+        for c in text.chars() {
+            if c.is_ascii_digit() || matches!(c, '-' | ':' | '.' | 'T') {
+                run.push(c);
+            } else {
+                flush(&mut run, &mut out);
+                out.push(c);
+            }
+        }
+        flush(&mut run, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_scale_multiplies_the_merge_requests() {
+        // SKL design "Server", `--scale=N`: N times the merge requests of a group.
+        let request = r#"{"query":"mergeRequests(state: opened","variables":{"path":"south-apps"}}"#;
+        let count = |set: DataSet| set.answer("POST", "/api/graphql", request, GITLAB_TOKEN_B).expect("an answer").body.matches(r#""iid""#).count();
+        let one = count(DataSet::new(TEST_LAUNCH, "1.0.0"));
+        assert!(one > 0);
+        assert_eq!(count(DataSet::new(TEST_LAUNCH, "1.0.0").scaled(3)), 3 * one);
+        assert_eq!(count(DataSet::new(TEST_LAUNCH, "1.0.0").scaled(0)), one);
+    }
+
+    #[test]
+    fn two_launches_show_the_same_rows() {
+        // SKL AC53: launched on another day, at another hour, only the times differ.
+        let first = DataSet::new(TEST_LAUNCH, "1.0.0");
+        let later = DataSet::new(TEST_LAUNCH + 3 * DAY + 5 * HOUR + 17 * MINUTE, "1.0.0");
+        let requests = [
+            ("POST", "/v1.0/$batch", "", ""),
+            ("GET", "/v1.0/me/calendarView", "", ""),
+            ("GET", "/gmail/v1/users/me/labels/INBOX", "", ""),
+            ("GET", "/gmail/v1/users/me/messages", "", ""),
+            ("GET", "/gmail/v1/users/me/messages/message-3", "", ""),
+            ("GET", "/calendar/v3/calendars/primary/events", "", ""),
+            ("POST", "/api/graphql", r#"{"query":"{ currentUser { groups(first: 100) }"}"#, GITLAB_TOKEN_A),
+            ("POST", "/api/graphql", r#"{"query":"mergeRequests(state: opened","variables":{"path":"south-apps"}}"#, GITLAB_TOKEN_B),
+            (
+                "POST",
+                "/api/graphql",
+                r#"{"query":"mergeRequest(iid: ","variables":{"p0":"north-tools/tools-core","i0":"104","p1":"north-apps/platform/apps-platform","i1":"101"}}"#,
+                GITLAB_TOKEN_A,
+            ),
+        ];
+        for (method, path, body, token) in requests {
+            let a = first.answer(method, path, body, token).expect("an answer");
+            let b = later.answer(method, path, body, token).expect("an answer");
+            assert_eq!(without_times(&a.body), without_times(&b.body), "{method} {path}");
+        }
+    }
+
+    #[test]
+    fn unknown_requests_have_no_answer() {
+        let data = DataSet::new(TEST_LAUNCH, "1.0.0");
+        assert_eq!(data.answer("GET", "/nothing", "", ""), None);
+        assert_eq!(data.answer("POST", "/api/graphql", "{ currentUser { username } }", "another-token"), None);
+        assert_eq!(data.answer("GET", "/gmail/v1/users/me/messages/message-9", "", ""), None);
+    }
+
+    #[test]
+    fn the_update_check_finds_the_running_version() {
+        // SKL AC52: no newer release, no notification.
+        let answer = DataSet::new(TEST_LAUNCH, "2026.12.3").answer("GET", "/willoucom/notch/releases/latest", "", "").unwrap();
+        assert_eq!(answer.status, 302);
+        assert_eq!(answer.headers, "Location: https://github.com/willoucom/notch/releases/tag/v2026.12.3\r\n");
+    }
+
+    #[test]
+    fn dates_are_utc() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(1_796_808_333), "2026-12-09T09:25:33Z");
+        assert_eq!(graph_time(1_796_808_333), "2026-12-09T09:25:33.0000000");
+    }
+
+    #[test]
+    fn texts_have_their_length() {
+        assert_eq!(text(&SUBJECTS, 120).len(), 120);
+        assert_eq!(text(&SENDERS[2..], 40).len(), 40);
+        assert_eq!(quote("a \"b\"\n"), r#""a \"b\"\n""#);
+    }
+
+    #[test]
+    fn graphql_variables_are_read() {
+        let body = r#"{"query":"query($p0: ID!, $i0: String!) { ... }","variables":{"p0":"north-apps/apps-core","i0":"104"}}"#;
+        assert_eq!(variable(body, "p0").as_deref(), Some("north-apps/apps-core"));
+        assert_eq!(variable(body, "i0").as_deref(), Some("104"));
+        assert_eq!(variable(body, "p1"), None);
+    }
+}

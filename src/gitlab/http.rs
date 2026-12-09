@@ -137,7 +137,9 @@ impl Client {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let handle = unsafe {
-                    Handle::new(WinHttpConnect(self.session.0, &HSTRING::from(target.host), target.port, 0))?
+                    // Spec SKL, fixed-data mode: the local server instead.
+                    let (host, port) = crate::fixed_data::connect_target(target.host, target.port);
+                    Handle::new(WinHttpConnect(self.session.0, &HSTRING::from(host), port, 0))?
                 };
                 entry.insert(handle)
             }
@@ -152,6 +154,7 @@ impl Client {
                 std::ptr::null(),
                 WINHTTP_FLAG_SECURE,
             ))?;
+            crate::fixed_data::accept_local_certificate(request.0);
             let headers: Vec<u16> = headers.encode_utf16().collect();
             let length = body.len() as u32;
             let data = if body.is_empty() { None } else { Some(body.as_ptr().cast()) };

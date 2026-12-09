@@ -24,6 +24,8 @@ features = [
     "Security_Credentials",
     "Win32_Foundation",
     "Win32_Networking_WinHttp",
+    # TLS of the local server of the measurement (examples/fixed_data, spec SKL, design D6).
+    "Win32_Security_Authentication_Identity",
     "Win32_Security_Credentials",
     "Win32_Security_Cryptography",
     "Win32_System_Time",
@@ -45,6 +47,11 @@ features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]
+
+[features]
+# Measurement build (spec SKL, design D4): `notch.exe --fixed-data` shows the
+# fixed data set served by examples/fixed_data. Never in the delivered build.
+fixed-data = []
 
 [profile.release]
 opt-level = 3

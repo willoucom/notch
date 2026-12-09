@@ -114,7 +114,8 @@ unsafe fn take(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     }
 }
 
-#[cfg(test)]
+// The measurement build has its own name (SKL AC56).
+#[cfg(all(test, not(feature = "fixed-data")))]
 mod tests {
     use super::*;
 

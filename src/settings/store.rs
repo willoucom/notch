@@ -54,9 +54,29 @@ fn value(text: &str, key: &str) -> Option<bool> {
     raw(text, key).map(|value| value != "0")
 }
 
-/// A missing file, key or value gives the descriptor's default.
+/// A missing file, key or value gives the descriptor's default. In
+/// fixed-data mode, the settings come from the mode and the file is not read
+/// (spec SKL AC52, AC54).
 pub fn load() -> Settings {
+    if let Some(mode) = crate::fixed_data::active() {
+        return parse(&fixed_data_text(&mode.components));
+    }
     parse(&path().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default())
+}
+
+/// The settings of fixed-data mode, as a settings file: the listed components
+/// enabled, the others disabled, options at their default, GitLab's review
+/// command set so that the Copy buttons show, update checks on.
+#[cfg_attr(not(any(test, feature = "fixed-data")), allow(dead_code))]
+fn fixed_data_text(components: &[&str]) -> String {
+    let mut text: String =
+        REGISTRY.iter().map(|descriptor| format!("{}={}
+", descriptor.id, u8::from(components.contains(&descriptor.id)))).collect();
+    text += "gitlab.review_command=/review
+";
+    text += &format!("{UPDATES_KEY}=1
+");
+    text
 }
 
 fn parse(text: &str) -> Settings {
@@ -138,6 +158,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fixed_data_settings_enable_the_listed_components() {
+        // SKL AC54: only the listed components are enabled; SKL AC52: GitLab shows its Copy buttons.
+        let settings = parse(&fixed_data_text(&["clock", "gitlab"]));
+        let enabled: Vec<&str> =
+            REGISTRY.iter().zip(&settings.enabled).filter(|(_, on)| **on).map(|(descriptor, _)| descriptor.id).collect();
+        assert_eq!(enabled, ["clock", "gitlab"]);
+        let gitlab = REGISTRY.iter().position(|descriptor| descriptor.id == "gitlab").unwrap();
+        assert_eq!(settings.texts[gitlab], ["/review"]);
+        assert!(settings.options.iter().zip(REGISTRY).all(|(options, descriptor)| {
+            options.iter().zip(descriptor.options).all(|(value, option)| *value == option.default)
+        }));
+        assert_eq!(settings.updates, Updates { check: true, notified: None });
+    }
+
+    #[test]
     fn first_launch_defaults() {
         // CMP AC9: every component enabled, except the ones that sign in.
         let settings = parse("");
@@ -159,6 +194,8 @@ mod tests {
         assert_eq!(loaded.options, options);
     }
 
+    // The measurement build has its own name (SKL AC56).
+    #[cfg(not(feature = "fixed-data"))]
     #[test]
     fn debug_builds_keep_their_own_settings() {
         // SKL AC43: tests run in debug builds.

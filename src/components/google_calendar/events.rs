@@ -148,6 +148,17 @@ fn string(object: &JsonObject, name: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reads_the_fixed_data_set() {
+        // SKL AC52: an event in progress first, then events with long titles and a location.
+        use crate::fixed_data::answers::{TEST_LAUNCH_TICKS, test_body};
+        let events = parse(&test_body("GET", "/calendar/v3/calendars/primary/events", "", "")).unwrap();
+        assert_eq!(events.len(), KEPT);
+        assert!(events[0].start <= TEST_LAUNCH_TICKS && TEST_LAUNCH_TICKS < events[0].end);
+        assert!(events[1..].iter().all(|event| event.start > TEST_LAUNCH_TICKS));
+        assert!(events.iter().all(|event| event.subject.len() == 100 && event.location.len() == 60));
+    }
+
     fn item(summary: &str, fields: &str) -> String {
         format!(
             r#"{{"summary":"{summary}","start":{{"dateTime":"2026-12-08T09:00:00Z"}},"end":{{"dateTime":"2026-12-08T09:30:00Z"}},

@@ -3,31 +3,64 @@
     Measures the island's CPU and memory and checks them against the budgets of specs/principles.md (P2).
 
 .DESCRIPTION
-    Starts the binary, lets the application settle and measures at rest. Then
-    (unless -NoToggle) starts a second run with --measure-toggle, where the
-    island expands and collapses by itself every 700 ms, and measures that
-    cost 3 times, keeping the median. Then (unless -NoTabs) a third run with
+    By default, measures the measurement build with the fixed data set (spec
+    SKL, "Measurement with a fixed data set"): builds it and the local server
+    (examples/fixed_data), starts the server, then runs notch.exe with
+    --fixed-data, so that every run shows the same content, whatever the
+    user's accounts.
+
+    Three runs: at rest, never expanded; then (unless -NoToggle)
+    --measure-toggle, where the island expands and collapses by itself every
+    700 ms, measured 3 times, keeping the median; then (unless -NoTabs)
     --measure-tabs, where the island expands, switches between "Home" and the
     first component tab and collapses by itself a few times, then rests:
-    measured at rest again (spec SKL, AC42). The mouse is never moved: the user
-    can keep working during the measurement.
+    measured at rest again (spec SKL, AC42). The memory budgets are checked
+    on this last measurement; the never-expanded one is shown for information
+    (AC57). The mouse is never moved, and the island runs on a desktop of
+    its own that is never shown: the screen does not change and the user can
+    keep working during the measurement.
+
+    -MemoryOnly measures the memory only, in about a minute: never expanded
+    after $MemoryOnlyIdleSeconds s, then after the tab switches. The CPU,
+    whose periodic checks need 120 s at rest, is measured by a full run.
+
+    -Live measures the delivered release build with the user's own settings
+    and accounts, the same way, for information only (AC58).
 
 .EXAMPLE
-    cargo build --release; ./scripts/measure.ps1
+    ./scripts/measure.ps1                              # every component, fixed data set
 
 .EXAMPLE
-    ./scripts/measure.ps1 -IdleSeconds 120   # a component with a periodic check is enabled
+    ./scripts/measure.ps1 -Components clock,gitlab     # the clock and GitLab only
+
+.EXAMPLE
+    ./scripts/measure.ps1 -MemoryOnly -Components clock,gitlab -Scale 2   # memory only, twice the merge requests
+
+.EXAMPLE
+    cargo build --release; ./scripts/measure.ps1 -Live # the user's own accounts, for information
 #>
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\notch.exe'),
-    [int]$IdleSeconds = 10,
+    # Components enabled with the fixed data set, by id; every component when empty. The clock is always enabled.
+    [string[]]$Components = @(),
+    # Measures the delivered build with the user's own settings and accounts, for information.
+    [switch]$Live,
+    [string]$Exe,
+    # Seconds at rest; 0: 120 s with a component that has a periodic check, 10 s otherwise.
+    [int]$IdleSeconds = 0,
     [int]$ToggleSeconds = 10,
     [int]$ToggleRuns = 3,
     [switch]$NoToggle,
-    [switch]$NoTabs
+    [switch]$NoTabs,
+    # Measures the binaries as they are, without building them first.
+    [switch]$NoBuild,
+    # N times the merge requests of each GitLab column, to measure what one kept merge request costs.
+    [int]$Scale = 1,
+    # Memory only, never expanded and after the tab switches, without the CPU measurements.
+    [switch]$MemoryOnly
 )
 
 $ErrorActionPreference = 'Stop'
+$Root = Join-Path $PSScriptRoot '..'
 
 # Budgets (specs/principles.md, P2)
 $BudgetIdleCpu = 0.0          # % of one core
@@ -38,11 +71,53 @@ $BudgetToggleCpu = 2.0        # % of one core, expanding and collapsing every 70
 $BudgetPrivateMB = 10
 $BudgetPrivateWorkingSetMB = 8
 
+# Components with a periodic check (specs OTK, GML, OTC, GCL, GLB).
+$Periodic = @('outlook365', 'gmail', 'outlook365_calendar', 'google_calendar', 'gitlab')
+
 # Startup work (first checks of the enabled components) is over after this delay.
 $SettleSeconds = 3
 $ToggleSettleSeconds = 10
 # --measure-tabs switches for about 21 s after launch, then rests.
 $TabsSettleSeconds = 25
+# -MemoryOnly: rest before reading the memory, never expanded and after the tab switches.
+$MemoryOnlyIdleSeconds = 30
+$MemoryOnlyTabsIdleSeconds = 10
+
+# The island runs on a desktop of its own, never switched to: nothing shows on the user's screen.
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class HiddenDesktop {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo { public int cb; public string reserved; public string desktop; public string title; public int x, y, width, height, xChars, yChars, fill, flags; public short show, reserved2; public IntPtr reserved3, input, output, error; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo { public IntPtr process, thread; public int processId, threadId; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr attributes);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string application, System.Text.StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo info);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    const string Name = "NotchMeasure";
+    static IntPtr desktop;
+    public static int Start(string exe, string arguments) {
+        if (desktop == IntPtr.Zero) {
+            // GENERIC_ALL; the handle stays open while the script runs.
+            desktop = CreateDesktopW(Name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+            if (desktop == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        }
+        var startup = new StartupInfo();
+        startup.cb = Marshal.SizeOf(startup);
+        startup.desktop = Name;
+        ProcessInfo info;
+        var command = new System.Text.StringBuilder("\"" + exe + "\" " + arguments);
+        if (!CreateProcessW(exe, command, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out info)) throw new System.ComponentModel.Win32Exception();
+        CloseHandle(info.thread);
+        CloseHandle(info.process);
+        return info.processId;
+    }
+}
+'@
 
 function Measure-Cpu([System.Diagnostics.Process]$Process, [int]$Seconds) {
     $Process.Refresh()
@@ -62,23 +137,29 @@ function Measure-Memory([System.Diagnostics.Process]$Process) {
     return $privateMB, [math]::Round($perf.WorkingSetPrivate / 1MB, 2)
 }
 
-function New-IdleResults([string]$Suffix, [double]$IdleCpu, [double]$PrivateMB, [double]$PrivateWorkingSetMB) {
+# -MemoryInfo: the memory is shown, not checked (never expanded, AC57).
+function New-IdleResults([string]$Suffix, [double]$IdleCpu, [double]$PrivateMB, [double]$PrivateWorkingSetMB, [switch]$MemoryInfo) {
     if ($IdleSeconds -ge $PeriodicIdleSeconds) {
         New-Result "CPU at rest ($IdleSeconds s, periodic check)$Suffix" $IdleCpu $BudgetPeriodicIdleCpu '%'
     } else {
         New-Result "CPU at rest$Suffix" $IdleCpu $BudgetIdleCpu '%' -Inclusive
     }
-    New-Result "Private memory at rest$Suffix" $PrivateMB $BudgetPrivateMB 'MB'
-    New-Result "Private working set at rest$Suffix" $PrivateWorkingSetMB $BudgetPrivateWorkingSetMB 'MB'
+    New-MemoryResults $Suffix $PrivateMB $PrivateWorkingSetMB -MemoryInfo:$MemoryInfo
 }
 
-function New-Result([string]$Name, [double]$Value, [double]$Budget, [string]$Unit, [switch]$Inclusive) {
+function New-MemoryResults([string]$Suffix, [double]$PrivateMB, [double]$PrivateWorkingSetMB, [switch]$MemoryInfo) {
+    New-Result "Private memory at rest$Suffix" $PrivateMB $BudgetPrivateMB 'MB' -Info:$MemoryInfo
+    New-Result "Private working set at rest$Suffix" $PrivateWorkingSetMB $BudgetPrivateWorkingSetMB 'MB' -Info:$MemoryInfo
+}
+
+# -Info: shown with its budget, never OVER.
+function New-Result([string]$Name, [double]$Value, [double]$Budget, [string]$Unit, [switch]$Inclusive, [switch]$Info) {
     $ok = if ($Inclusive) { $Value -le $Budget } else { $Value -lt $Budget }
     [pscustomobject]@{
         Measure = $Name
         Value   = "$Value $Unit"
         Budget  = "$(if ($Inclusive) { '<=' } else { '<' }) $Budget $Unit"
-        Result  = if ($ok) { 'OK' } else { 'OVER' }
+        Result  = if ($Info -or $Live) { 'info' } elseif ($ok) { 'OK' } else { 'OVER' }
     }
 }
 
@@ -89,19 +170,98 @@ function Stop-Notch([System.Diagnostics.Process]$Process) {
     }
 }
 
-if (-not (Test-Path $Exe)) { throw "Binary not found: $Exe (run 'cargo build --release')" }
+function Invoke-Cargo([string[]]$Arguments) {
+    & cargo @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "cargo $($Arguments -join ' ') failed" }
+}
 
-$process = Start-Process -FilePath $Exe -PassThru
+# The local server (examples/fixed_data): its process and port.
+function Start-Server([string]$Path) {
+    $info = New-Object System.Diagnostics.ProcessStartInfo $Path, "--scale=$Scale"
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    # Read as it comes, so that the server never blocks on a full pipe.
+    $output = $process.StandardError.ReadToEndAsync()
+    $port = $process.StandardOutput.ReadLine()
+    if (-not $port) { throw "The local server did not start: $($output.Result)" }
+    return $process, [int]$port, $output
+}
+
+# The server's report, once its standard input is closed: what it answered and what it could not.
+function Stop-Server($Server) {
+    $process, $port, $output = $Server
+    $process.StandardInput.Close()
+    if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id -Force }
+    return $output.Result
+}
+
+if ($Live) {
+    if (-not $Exe) { $Exe = Join-Path $Root 'target\release\notch.exe' }
+    if (-not (Test-Path $Exe)) { throw "Binary not found: $Exe (run 'cargo build --release')" }
+    $arguments = @()
+    # The user's settings are unknown here: measured as with a periodic check.
+    if ($IdleSeconds -eq 0) { $IdleSeconds = $PeriodicIdleSeconds }
+} else {
+    if (-not $Exe) { $Exe = Join-Path $Root 'target\measure\release\notch.exe' }
+    $serverExe = Join-Path $Root 'target\release\examples\fixed_data.exe'
+    if (-not $NoBuild) {
+        Push-Location $Root
+        try {
+            # Its own target folder: the delivered target\release\notch.exe is never replaced (design D4).
+            Invoke-Cargo @('build', '--release', '--features', 'fixed-data', '--target-dir', 'target/measure')
+            Invoke-Cargo @('build', '--release', '--example', 'fixed_data')
+        } finally {
+            Pop-Location
+        }
+    }
+    foreach ($path in $Exe, $serverExe) {
+        if (-not (Test-Path $path)) { throw "Binary not found: $path" }
+    }
+    $Components = @($Components | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $enabled = if ($Components.Count) { $Components } else { $Periodic }
+    if ($IdleSeconds -eq 0) {
+        $IdleSeconds = if (@($enabled | Where-Object { $Periodic -contains $_ }).Count) { $PeriodicIdleSeconds } else { 10 }
+    }
+}
+
+if ($MemoryOnly) {
+    $NoToggle = $true
+    $NoTabs = $false
+    $IdleSeconds = $MemoryOnlyIdleSeconds
+}
+
+$server = $null
+$process = $null
+$failed = $false
 try {
-    Start-Sleep -Seconds $SettleSeconds
+    if (-not $Live) {
+        $server = Start-Server $serverExe
+        $fixed = if ($Components.Count) { "--fixed-data=$($Components -join ',')" } else { '--fixed-data' }
+        $arguments = @($fixed, "--fixed-data-port=$($server[1])")
+        Write-Host "Fixed data set: $(if ($Components.Count) { $Components -join ', ' } else { 'every component' }), merge requests x$Scale, at rest $IdleSeconds s"
+    } else {
+        Write-Host "Live: the user's own settings and accounts, at rest $IdleSeconds s, for information"
+    }
+    $start = { param([string[]]$Extra) Get-Process -Id ([HiddenDesktop]::Start((Resolve-Path $Exe).Path, ((@($arguments) + @($Extra)) -join ' '))) }
 
-    $idleCpu = Measure-Cpu $process $IdleSeconds
-    $privateMB, $privateWorkingSetMB = Measure-Memory $process
-    $results = @(New-IdleResults '' $idleCpu $privateMB $privateWorkingSetMB)
+    $process = & $start @()
+    Start-Sleep -Seconds $SettleSeconds
+    if ($MemoryOnly) {
+        Start-Sleep -Seconds $MemoryOnlyIdleSeconds
+        $privateMB, $privateWorkingSetMB = Measure-Memory $process
+        $results = @(New-MemoryResults ' (never expanded)' $privateMB $privateWorkingSetMB -MemoryInfo)
+    } else {
+        $idleCpu = Measure-Cpu $process $IdleSeconds
+        $privateMB, $privateWorkingSetMB = Measure-Memory $process
+        $results = @(New-IdleResults ' (never expanded)' $idleCpu $privateMB $privateWorkingSetMB -MemoryInfo)
+    }
 
     if (-not $NoToggle) {
         Stop-Notch $process
-        $process = Start-Process -FilePath $Exe -ArgumentList '--measure-toggle' -PassThru
+        $process = & $start @('--measure-toggle')
         Start-Sleep -Seconds $ToggleSettleSeconds
         $runs = @(1..$ToggleRuns | ForEach-Object { Measure-Cpu $process $ToggleSeconds })
         $median = ($runs | Sort-Object)[[math]::Floor(($runs.Count - 1) / 2)]
@@ -111,15 +271,30 @@ try {
 
     if (-not $NoTabs) {
         Stop-Notch $process
-        $process = Start-Process -FilePath $Exe -ArgumentList '--measure-tabs' -PassThru
+        $process = & $start @('--measure-tabs')
         Start-Sleep -Seconds $TabsSettleSeconds
-        $idleCpu = Measure-Cpu $process $IdleSeconds
-        $privateMB, $privateWorkingSetMB = Measure-Memory $process
-        $results += New-IdleResults ' after tab switches' $idleCpu $privateMB $privateWorkingSetMB
+        if ($MemoryOnly) {
+            Start-Sleep -Seconds $MemoryOnlyTabsIdleSeconds
+            $privateMB, $privateWorkingSetMB = Measure-Memory $process
+            $results += New-MemoryResults ' after tab switches' $privateMB $privateWorkingSetMB
+        } else {
+            $idleCpu = Measure-Cpu $process $IdleSeconds
+            $privateMB, $privateWorkingSetMB = Measure-Memory $process
+            $results += New-IdleResults ' after tab switches' $idleCpu $privateMB $privateWorkingSetMB
+        }
     }
 
     $results | Format-Table -AutoSize
-    if ($results.Result -contains 'OVER') { exit 1 }
+    if ($results.Result -contains 'OVER') { $failed = $true }
 } finally {
     Stop-Notch $process
+    if ($server) {
+        $report = Stop-Server $server
+        if ($report -match 'NO ANSWER') {
+            # A request the data set does not answer: the measurement is not on the full data set.
+            Write-Host "The local server could not answer every request:`n$report"
+            $failed = $true
+        }
+    }
 }
+if ($failed) { exit 1 }

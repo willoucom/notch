@@ -120,6 +120,20 @@ fn string(object: &JsonObject, name: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reads_the_fixed_data_set() {
+        // SKL AC52: 120 unread (`99+`), 5 listed messages longer than their row.
+        use crate::fixed_data::answers::test_body;
+        let label = json(&test_body("GET", &format!("{BASE}/labels/INBOX"), "", ""));
+        assert_eq!(label.GetNamedNumber(&HSTRING::from("messagesUnread")).unwrap(), 120.0);
+        let ids = ids(&json(&test_body("GET", &format!("{BASE}/messages"), "", "")));
+        assert_eq!(ids.len(), MAX_MESSAGES);
+        for id in ids {
+            let message = parse_message(&json(&test_body("GET", &format!("{BASE}/messages/{id}"), "", ""))).unwrap();
+            assert_eq!((message.sender.len(), message.subject.len()), (40, 120));
+        }
+    }
+
     fn json(text: &str) -> JsonObject {
         JsonObject::Parse(&HSTRING::from(text)).unwrap()
     }
