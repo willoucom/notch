@@ -96,6 +96,12 @@ jobs:
       - name: Unit tests
         run: cargo test
 
+      - name: Clippy, measurement build
+        run: cargo clippy --all-targets --features fixed-data -- -D warnings
+
+      - name: Unit tests, measurement build
+        run: cargo test --features fixed-data
+
       - name: Script tests
         run: Invoke-Pester scripts -CI
 
