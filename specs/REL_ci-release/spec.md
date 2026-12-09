@@ -15,6 +15,7 @@ Every change is checked automatically on Windows before it is merged, and every 
   - builds the installer (spec INS);
   - checks every Markdown file of the repository (see "Markdown").
 - On every pull request, the run also checks that the specs it changes agree with the change (see "Spec conformance").
+- The run checks that what it builds has every sign-in (see "Sign-ins").
 - The run fails if any of these steps fails, and the pull request shows it.
 - The executable and the installer built by the run are downloadable as artifacts of the run.
 
@@ -31,6 +32,14 @@ A pull request delivers a spec (or an extension of one) together with its code. 
 - **Over budget**: every result the pull request adds to the "Verification results" of a `tasks.md` and reports as over a budget names the issue that tracks it.
 - Each failure names the spec folder, the file and the line that announce what is missing.
 - The same check can be run on a computer before the pull request is opened, with the same result.
+
+### Sign-ins
+
+Notch's identifiers for the Gmail and Google Calendar, GitLab.com and Outlook 365 sign-ins are stored encrypted in the repository (specs GML, GLB, OTK). A build that cannot decrypt one of them still succeeds, without that sign-in, so that anyone can build Notch.
+
+- When the run has the key that decrypts them, it fails if one sign-in is missing from what it builds. The failure names each missing sign-in.
+- When the run does not have the key, for instance on a pull request from a fork, it builds without the sign-ins and succeeds, as before.
+- The run's log never shows a decrypted identifier, whether the run succeeds or fails.
 
 ### Markdown
 
@@ -94,14 +103,19 @@ A pull request delivers a spec (or an extension of one) together with its code. 
 - **AC28** — Given a pull request adding a Markdown file with two headings of the same text, then the check fails and names the file, the line and the rule.
 - **AC29** — Given a Markdown file whose only issue would be a line longer than 80 characters, then the check passes.
 - **AC30** — Given a branch with a Markdown issue, when the check is run on the computer, then it reports the same issue as the run.
+- **AC31** — Given a run that has the decryption key, when the encrypted GitLab.com identifier is missing from the branch, then the check fails and names the GitLab.com sign-in.
+- **AC32** — Given a run that does not have the decryption key, then the check builds without the sign-ins and passes.
+- **AC33** — Given a run that has the decryption key, whether the check passes or fails for a missing sign-in, then its log contains no decrypted identifier.
 
 ## Impact on existing specs
 
 - **UPD**: release versions move from `0.2.0` to `2026.12.0`; an installed Notch must see `2026.12.0` as newer than `0.2.0`, comparing versions part by part as numbers (UPD AC1, AC5).
 - **INS**: unchanged; the installer carries the version taken from the tag (AC5), so its name becomes `notch-setup-2026.12.0.exe` (INS AC8).
 - Spec conformance (AC19 to AC27): every spec's `design.md` lists the texts the user sees in a "Texts" section (`specs/_template/`), so that they can be checked (AC21). Existing specs are not rewritten: only the lines a pull request adds are checked (AC26).
+- Sign-ins (AC31 to AC33): none; specs GML, GLB and OTK keep their behavior, a build without the key still lacks their sign-ins.
 
 ## Changes
 
 - Spec conformance check on pull requests (section "Spec conformance", AC19 to AC27), so that a spec and its code cannot drift apart unnoticed before a merge (found in the review of the GitLab component, spec GLB).
 - Markdown check on pull requests and pushes to `main` (section "Markdown", AC28 to AC30), so that Markdown issues are caught before a merge instead of piling up on `main`.
+- Sign-in check (section "Sign-ins", AC31 to AC33), so that a release cannot ship without a sign-in unnoticed: a pull request once lacked the encrypted GitLab.com identifier, and its run still succeeded.

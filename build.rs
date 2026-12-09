@@ -7,8 +7,9 @@
 //! GitLab.com application ID (spec GLB, design D7) into
 //! `NOTCH_GITLAB_CLIENT_ID`, and its Microsoft application ID (spec OTK, design
 //! D2) into `NOTCH_MICROSOFT_CLIENT_ID`. Without SOPS or its key, the build
-//! goes on without them and warns: only the sign-ins that need them fail. The
-//! values are never printed.
+//! goes on without them and warns: only the sign-ins that need them fail. When
+//! `NOTCH_REQUIRE_SIGN_INS` is `true`, as in the CI with the key (spec REL), the
+//! build fails instead. The values are never printed.
 
 use std::process::Command;
 
@@ -22,7 +23,13 @@ const SECRETS: [(&str, &[&str], &str); 3] = [
 const ICON: &str = "assets/notch.ico";
 
 fn main() {
+    resources();
+    // Last, so that no other failure of the script shows the values it prints
+    // (spec REL, AC33).
     secrets();
+}
+
+fn resources() {
     println!("cargo:rerun-if-changed=app.manifest");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return;
@@ -99,18 +106,29 @@ fn resource(res: &mut Vec<u8>, kind: u16, name: u16, data: &[u8]) {
 fn secrets() {
     println!("cargo:rerun-if-env-changed=SOPS_AGE_KEY");
     println!("cargo:rerun-if-env-changed=SOPS_AGE_KEY_FILE");
+    println!("cargo:rerun-if-env-changed=NOTCH_REQUIRE_SIGN_INS");
+    let mut values = Vec::new();
+    let mut disabled = Vec::new();
     for (file, names, sign_in) in SECRETS {
         println!("cargo:rerun-if-changed={file}");
         match decrypt(file, names) {
-            Ok(values) => {
-                for (name, value) in values {
-                    println!("cargo:rustc-env={name}={value}");
-                }
-            }
-            Err(reason) => println!(
-                "cargo:warning={sign_in} disabled in this build: {reason} (docs/installation.md)"
-            ),
+            Ok(found) => values.extend(found),
+            Err(reason) => disabled.push(format!("{sign_in} disabled in this build: {reason}")),
         }
+    }
+    // The CI asks for every sign-in when it has the key (spec REL, AC31). Exits
+    // before printing any value: cargo shows a failed build script's stdout.
+    if !disabled.is_empty() && std::env::var("NOTCH_REQUIRE_SIGN_INS").as_deref() == Ok("true") {
+        for line in &disabled {
+            eprintln!("{line}");
+        }
+        std::process::exit(1);
+    }
+    for line in disabled {
+        println!("cargo:warning={line} (docs/installation.md)");
+    }
+    for (name, value) in values {
+        println!("cargo:rustc-env={name}={value}");
     }
 }
 
