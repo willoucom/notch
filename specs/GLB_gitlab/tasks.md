@@ -26,7 +26,7 @@
 | Refresh token rotation | Every refresh returns a new refresh token; the old one is refused at once (HTTP 400) | The new one is saved before use |
 | GraphQL fields | The query of the design is accepted (GitLab refuses unknown fields); `__type` introspection returns nothing, not needed. The GraphQL reference gives no "Introduced in" version for any of these fields | D12 |
 | Personal access token | Token with `read_api`: `personal_access_tokens/self` HTTP 200, `scopes=read_api`, `expires_at`, `active=true`; GraphQL and the merge request queries work as with OAuth. Invalid token: HTTP 401 on `personal_access_tokens/self`, GraphQL `Invalid token`. The token page `/-/user_settings/personal_access_tokens?name=Notch&scopes=read_api` opens with the name and the scope filled in | OK (AC33, AC34) |
-| Query cost | Page of 5 / 10 / 20 merge requests with 100 notes each: complexity 61 / 64 / 70 of 250 | 20 per notes query |
+| Query cost | Page of 5 / 10 / 20 merge requests with 100 notes each: complexity 61 / 64 / 70 of 250 | 20 per notes query; 10 since a self-managed instance refused 20 ("Notes queries refused as too complex", below) |
 | Groups | `currentUser.groups` lists a group and its subgroup (with `parent`). With one open merge request in each: the group gives 1 without `includeSubgroups`, 2 with it; the subgroup gives 1 either way | Only the groups whose parent is not listed are queried, with `includeSubgroups: true` |
 | `updatedAt` | Thread comment: changes. First commit push: unchanged (system note "added 1 commit" there); second push: changed. Approval: unchanged. Review request: changes. Thread resolved: unchanged. `diffHeadSha`, `approved`, `approvedBy`, `reviewers`, `userNotesCount`, `resolvableDiscussionsCount`, `resolvedDiscussionsCount` are up to date | D3 changed: light fields every round |
 | Application ID on a self-managed instance | Application created in the user's settings of the instance as the panel describes it; account added with its ID and accepted on the instance's page: listed, its merge requests shown; restart: no page opens (AC2, AC6). Application then deleted on the instance: within 60 seconds "Sign in to see your merge requests" with that account, the board emptied for it (AC25) | OK |
@@ -143,3 +143,11 @@ The author chose to have every criterion checked by unit tests rather than by ha
 | CMP AC10 | Disabled while "Copied" shows: the timer is now killed when the component is dropped (`impl Drop for Gitlab`); read in the code. |
 
 Some tests named above prove less than their criterion: AC12 does not check the tab title, AC17 not the clipboard's content, AC27 `network_back_checks_at_once` only that a check is due, AC28 `rounds_every_minute` only the period constant. Those parts rest on the manual checks above.
+
+### Notes queries refused as too complex
+
+A self-managed instance answered a notes query of 20 merge requests with "Query has complexity of 390, which exceeds max complexity of 300": every round failed and the board stayed empty, unless enough projects were ignored to bring the merge requests to read under about 15. Notes are now read 10 per query, and a query GitLab finds too complex is split in two halves down to one merge request (design "Queries").
+
+| AC | Covered by |
+| --- | --- |
+| AC2 | `gitlab::graphql::tests::too_complex_query`, `too_complex_notes_batch_is_split`, `gitlab::auth::tests::query_refusals`; checked by hand: debug build, an account on that instance, no project ignored: the board was empty before the fix and shows its merge requests after it |

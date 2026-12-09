@@ -8,7 +8,7 @@ use windows::core::HSTRING;
 use super::http::Client;
 
 /// Merge requests whose notes are read in one query (design "Queries").
-pub const NOTES_BATCH: usize = 20;
+pub const NOTES_BATCH: usize = 10;
 
 #[derive(Debug, PartialEq)]
 pub enum GqlError {
@@ -16,6 +16,9 @@ pub enum GqlError {
     Unauthorized,
     /// GitLab refused a field of the query: the instance is too old (design D12).
     Schema,
+    /// The query costs more than the instance's maximum complexity: a notes
+    /// batch is split in two (design "Queries").
+    TooComplex,
     /// Network, rate limit, GitLab error.
     Unavailable,
 }
@@ -104,6 +107,9 @@ fn data(json: &JsonObject, status: u32, partial: bool) -> Result<JsonObject, Gql
         if schema {
             return Err(GqlError::Schema);
         }
+        if objects(&errors).any(|error| string(&error, "message").contains("exceeds max complexity")) {
+            return Err(GqlError::TooComplex);
+        }
         if !partial || status != 200 {
             return Err(GqlError::Unavailable);
         }
@@ -186,13 +192,37 @@ pub fn open_merge_requests(client: &Client, base: &str, token: &str, group: &str
 /// query with aliases; at most `NOTES_BATCH` at a time. `None` for a merge
 /// request whose notes GitLab could not give: the others are kept.
 pub fn notes(client: &Client, base: &str, token: &str, requests: &[(String, String)]) -> Result<Vec<Option<Vec<Note>>>, GqlError> {
+    let mut run = |batch: &[(String, String)]| {
+        let (text, variables) = notes_query(batch);
+        query_partial(client, base, token, &text, &variables)
+    };
     let mut result = Vec::with_capacity(requests.len());
     for batch in requests.chunks(NOTES_BATCH) {
-        let (text, variables) = notes_query(batch);
-        let data = query_partial(client, base, token, &text, &variables)?;
-        result.extend(batch_notes(&data, batch.len()));
+        notes_batch(&mut run, batch, &mut result)?;
     }
     Ok(result)
+}
+
+/// One batch of `notes`, split in two halves as long as the instance finds
+/// the query too complex: its maximum complexity, and how it counts, vary from
+/// one instance to another (design "Queries").
+fn notes_batch(
+    run: &mut impl FnMut(&[(String, String)]) -> Result<JsonObject, GqlError>,
+    batch: &[(String, String)],
+    result: &mut Vec<Option<Vec<Note>>>,
+) -> Result<(), GqlError> {
+    match run(batch) {
+        Ok(data) => {
+            result.extend(batch_notes(&data, batch.len()));
+            Ok(())
+        }
+        Err(GqlError::TooComplex) if batch.len() > 1 => {
+            let (first, second) = batch.split_at(batch.len() / 2);
+            notes_batch(run, first, result)?;
+            notes_batch(run, second, result)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn batch_notes(data: &JsonObject, count: usize) -> Vec<Option<Vec<Note>>> {
@@ -419,6 +449,46 @@ mod tests {
         assert_eq!(data(&other, 200, true).err(), Some(GqlError::Unavailable));
         let no_data = parse(r#"{"message":"500"}"#).unwrap();
         assert_eq!(data(&no_data, 500, false).err(), Some(GqlError::Unavailable));
+    }
+
+    #[test]
+    fn too_complex_query() {
+        // GLB AC2: a self-managed instance with a lower maximum complexity.
+        let refused = parse(r#"{"errors":[{"message":"Query has complexity of 390, which exceeds max complexity of 300"}]}"#).unwrap();
+        assert_eq!(data(&refused, 200, false).err(), Some(GqlError::TooComplex));
+        assert_eq!(data(&refused, 200, true).err(), Some(GqlError::TooComplex));
+    }
+
+    #[test]
+    fn too_complex_notes_batch_is_split() {
+        // GLB AC2: an instance refusing more than 3 merge requests per notes
+        // query still gives the notes of all of them, in order.
+        let requests: Vec<(String, String)> = (0..NOTES_BATCH).map(|i| ("team/app".to_string(), i.to_string())).collect();
+        let mut sizes = Vec::new();
+        let mut run = |batch: &[(String, String)]| {
+            sizes.push(batch.len());
+            if batch.len() > 3 {
+                return Err(GqlError::TooComplex);
+            }
+            let fields: Vec<String> = batch
+                .iter()
+                .enumerate()
+                .map(|(i, (_, iid))| {
+                    format!(r#""m{i}":{{"mergeRequest":{{"notes":{{"nodes":[{{"system":false,"body":"x","createdAt":"{iid}","author":{{"username":"bob","name":"Bob"}},"discussion":null}}]}}}}}}"#)
+                })
+                .collect();
+            Ok(parse(&format!("{{{}}}", fields.join(","))).unwrap())
+        };
+        let mut result = Vec::new();
+        notes_batch(&mut run, &requests, &mut result).unwrap();
+        let read: Vec<String> = result.into_iter().map(|notes| notes.unwrap()[0].created_at.clone()).collect();
+        let expected: Vec<String> = (0..NOTES_BATCH).map(|i| i.to_string()).collect();
+        assert_eq!(read, expected);
+        assert!(sizes.iter().filter(|&&size| size <= 3).sum::<usize>() == NOTES_BATCH);
+
+        // A single merge request still too complex fails the round as before.
+        let mut refuse = |_: &[(String, String)]| Err(GqlError::TooComplex);
+        assert_eq!(notes_batch(&mut refuse, &requests[..1], &mut Vec::new()), Err(GqlError::TooComplex));
     }
 
     #[test]
