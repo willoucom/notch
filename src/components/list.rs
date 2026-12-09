@@ -284,7 +284,7 @@ fn draw_text(target: &ID2D1RenderTarget, text: &[u16], format: &IDWriteTextForma
 }
 
 /// "Segoe Fluent Icons" (Windows 11), else "Segoe MDL2 Assets" (Windows 10).
-fn icon_family(factory: &IDWriteFactory) -> &'static str {
+pub(super) fn icon_family(factory: &IDWriteFactory) -> &'static str {
     let mut collection = None;
     let mut index = 0;
     let mut exists = windows::core::BOOL(0);

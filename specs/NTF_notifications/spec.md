@@ -18,6 +18,7 @@ One notification for the whole island: every component that has something to not
 ### Showing
 
 - When a notification arrives, the island expands at once and shows the clock and the notification card, and no component list, for 5 seconds; then it collapses.
+- The island shows no tab header and no pin while a notification is shown (spec SKL, AC39, AC51).
 - The card shows the title on its first line, the note on the right of the title, and the text on the second line; a title or a text too long for the card is cut with an ellipsis.
 - The card looks the same whatever the component that sent it.
 - While the mouse is over the island, the notification stays shown. When the mouse leaves, the island collapses; when it leaves before the notification's 5 seconds are up, the notification stays shown until they are, so that it can still be read.

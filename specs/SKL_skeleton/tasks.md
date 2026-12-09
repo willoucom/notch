@@ -31,6 +31,11 @@
 - [x] T29 — Check AC35 to AC42 by hand with the GitLab tab (spec GLB T8), `scripts/measure.ps1` on a release build (AC9, AC10, AC42); record the results below
 - [x] T30 — `src/storage.rs` (`ROOT`), settings folder and kept sign-in names after it, `Service::prefix` without `Notch/`, probes including `src/storage.rs`; unit tests of the debug names (design "Debug builds kept apart"; AC43, AC44). T28 and T29 are the tabs of spec GLB.
 - [x] T31 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, `cargo test`; check AC43 and AC44 by hand next to an installed Notch, check that the installed Notch keeps its accounts, record the results below
+- [x] T32 — Check on Windows 11 that the PinnedFill (U+E842) and Pin (U+E718) glyphs of `icon_family` render and differ (design D3); stop and come back to the design if not
+- [x] T33 — `src/components/pin.rs`: `Pin` (`draw`, `hit`, `hide`); `icon_family` shared; `Frame::pin`, `Components::pin` with the headers' life, `pin_hit`; unit test of a click on the drawn pin (AC45, AC51)
+- [x] T34 — Island: `toggle` and its unit test, pin click on `WM_LBUTTONUP`, `Frame::pin` from `shows_headers` and `minimized`; remove `CS_DBLCLKS`, `WM_LBUTTONDBLCLK`, `CLICK_TIMER_ID`, the held click and the skipped button release (AC46 to AC50)
+- [x] T35 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, `cargo test`, fix findings
+- [x] T36 — Check AC45 to AC51 by hand, `scripts/measure.ps1` on a release build (AC9, AC10, AC29); record the results below
 
 ## Verification results
 
@@ -97,7 +102,7 @@ Simulated notifications, AC18 checked in the code (T17): timers and the card are
 - Peek timer: armed only by `App::peek`, killed when it first fires, in `App::end_peek_timer`, whether the mouse is over the island or not.
 - Card: dropped by `Components::end_peek` (`self.simulation.take()`), called from `App::set_expanded(false)` on every collapse after a peek: end of the peek, mouse leaving the island after it, or a double click that minimizes.
 
-Since spec NTF, these names are gone; the same holds in the code of today: the display timer `PEEK_TIMER_ID` is killed in `App::end_notification` when it fires, and by `App::set_expanded(false)` on a collapse by double-click; the card is released by `Notifications::end`, called from `App::set_expanded(false)` through `Components::end_notification`.
+Since spec NTF, these names are gone; the same holds in the code of today: the display timer `PEEK_TIMER_ID` is killed in `App::end_notification` when it fires, and by `App::set_expanded(false)` on any collapse; the card is released by `Notifications::end`, called from `App::set_expanded(false)` through `Components::end_notification`.
 
 ### Full-screen probe (T18)
 
@@ -227,3 +232,43 @@ As for spec GLB, every tab criterion has unit tests; the headers are drawn into 
 | AC40 | `components::tests::disabling_the_shown_tab_goes_back_home` |
 | AC41 | `island::tests::a_tab_is_no_wider_than_the_monitor`, `components::gitlab::board::tests::rows_shrink_to_fit_a_short_monitor` |
 | AC42 | Measured (`scripts/measure.ps1`, above; issue #46) |
+
+### Pin (T32 to T36)
+
+Glyphs (T32): the pin glyphs of Segoe Fluent Icons and Segoe MDL2 Assets drawn with WPF `FormattedText` into a PNG, Windows 11. In Segoe Fluent Icons, Pin (U+E718) and Pinned (U+E840) are the same outlined pin, so the pin first designed did not change when clicked (found by the user in T36); PinnedFill (U+E842) is a filled pin in both fonts, kept for the pushed-in state (design D3).
+
+`cargo build`, `cargo build --release`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (155 tests) pass.
+
+Release build, checked by hand on Windows by the user:
+
+| Criterion | Result |
+| --- | --- |
+| AC45 | OK |
+| AC46 | OK |
+| AC47 | OK |
+| AC48 | OK |
+| AC49 | OK |
+| AC50 | OK |
+| AC51 | OK, debug build, "Simulate new mail" |
+
+Unit tests:
+
+| Criterion | Tests |
+| --- | --- |
+| AC45, AC51 | `components::pin::tests::a_click_on_the_drawn_pin_hits_it` |
+| AC46, AC47, AC48 | `island::tests::the_pin_minimizes_and_restores` |
+
+`scripts/measure.ps1` on release builds of the branch and of `main`, the same settings:
+
+| Measure | `main` | Branch | Budget | Result |
+| --- | --- | --- | --- | --- |
+| CPU at rest | 0 % | 0 % | <= 0 % | OK (AC9) |
+| Private memory at rest | 9.72 MB | 9.21 MB | < 10 MB | OK (AC9) |
+| Private working set at rest | 7.03 MB | 6.64 MB | < 8 MB | OK (AC9) |
+| CPU expanding and collapsing every 700 ms (median of 3 runs) | 0.47 % | 0.16 % | < 2 % | OK (AC10) |
+| Private memory at rest after tab switches | 12.77 MB | 12.56 MB | < 10 MB | Over, as on `main` (AC42, issue #46) |
+| Private working set at rest after tab switches | 8.51 MB | 8.46 MB | < 8 MB | Over, as on `main` (AC42, issue #46) |
+
+The pin adds nothing measurable after tab switches: the branch with the pin drawn in the text font instead of the icon font (12.6 MB, 8.43 MB) and the branch with the pin never drawn (12.91 MB, 8.59 MB) measured the same, and `main` varied between 11.57 and 12.77 MB over three runs.
+
+AC29 is not measured again: the minimized state and the line are unchanged in the code, and the pin is only drawn on the expanded island.

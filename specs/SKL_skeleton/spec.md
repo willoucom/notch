@@ -6,7 +6,7 @@ A black island stuck to the top edge of the primary monitor, which expands on ho
 
 Notch can start by itself when the user signs in to Windows, so that the island is there without launching it by hand.
 
-The island often covers other applications: the user can minimize it to a thin line at the very top of the screen, and it minimizes by itself while an application is full screen on its monitor.
+The island often covers other applications: the user can minimize it to a thin line at the very top of the screen with a pin in the expanded island, and it minimizes by itself while an application is full screen on its monitor.
 
 ## Expected behavior
 
@@ -38,10 +38,14 @@ The island often covers other applications: the user can minimize it to a thin l
 
 ### Minimizing to a line
 
-- Double-clicking the island minimizes it: only a thin black line remains, stuck to the top edge of the screen, horizontally centered where the island was.
+- The expanded island shows a pin icon just right of the clock, on every tab. A notification (spec NTF) shows no pin.
+- The pin shows the island's state: **pushed in** when the island is in its normal state, **released** when it is minimized, whether by the user or by a full-screen application.
+- Clicking the pushed-in pin releases it and minimizes the island: it stays expanded while the mouse is over it; when the mouse leaves, only a thin black line remains, stuck to the top edge of the screen, horizontally centered where the island was.
 - Line: 200 × 4 DIP, the width of the collapsed island.
 - While minimized, hovering the line shows the island as when it is not minimized: the mouse is over it, so it expands. When the mouse leaves the island, it goes back to the line.
-- Double-clicking the island shown this way restores its normal state: it no longer goes back to the line when the mouse leaves. This holds over a full-screen application too: the island then stays in its normal state until an application goes full screen again.
+- Clicking the released pin of the island shown this way pushes it in and restores the island's normal state: it no longer goes back to the line when the mouse leaves. This holds over a full-screen application too: the island then stays in its normal state until an application goes full screen again.
+- Clicking the pin does not take focus.
+- Double-clicking the island neither minimizes nor restores it.
 - The minimized state is not kept: Notch always starts with the island in its normal state.
 - The line, like the island, never takes focus; outside the line, clicks go through to the windows below.
 
@@ -52,9 +56,9 @@ The island often covers other applications: the user can minimize it to a thin l
 
 ### Full-screen applications
 
-- When an application goes full screen, borderless or exclusive, on the island's monitor, the island minimizes as if double-clicked.
+- When an application goes full screen, borderless or exclusive, on the island's monitor, the island minimizes as if its pin were released.
 - It comes back when that application leaves the foreground (e.g. Alt+Tab) or closes.
-- An island the user minimized by double-click before stays minimized when the full-screen application leaves.
+- An island the user minimized with the pin before stays minimized when the full-screen application leaves.
 - Full-screen detection reacts to system events; it adds no periodic check (P2).
 
 ### Simulated notifications (debug builds)
@@ -111,17 +115,17 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **AC16** — Given a debug build, no Microsoft 365 account and the Outlook 365 component disabled, when "Simulate new mail" is chosen and the mouse leaves the island, then 10 seconds later the island expands with "Notch (simulated)" and "Simulated new mail" for 5 seconds, without taking focus, then collapses; no network request is made.
 - **AC17** — Given a debug build and a simulated notification is shown, when the mouse stays over the island, then it stays expanded; when the mouse leaves, then it collapses.
 - **AC18** — Given a debug build and a simulated notification has ended, when the island has been at rest for 10 s, then no timer of the simulation is left and the simulated card is released.
-- **AC19** — Given the island in its normal state, when it is double-clicked, then only a 200 × 4 DIP line remains at the top center of the screen.
+- **AC19** — Replaced by AC46 (the pin minimizes the island).
 - **AC20** — Given the minimized island, when the mouse enters the line, then the island shows as in its normal state; when the mouse leaves the island, then it goes back to the line.
-- **AC21** — Given the island shown by hovering the line, when it is double-clicked, then it is back in its normal state and no longer goes back to the line when the mouse leaves.
+- **AC21** — Replaced by AC47 (the pin restores the island).
 - **AC22** — Given the island was minimized, when Notch restarts, then the island is in its normal state.
 - **AC23** — Given the minimized island and notifications on, when a new mail arrives (OTK AC8), then the island shows the notification, then goes back to the line.
 - **AC24** — Given an application full screen on the island's monitor, when a notification arrives, then it shows over that application, then the island goes back to the line.
 - **AC25** — Given the island in its normal state, when an application goes full screen (borderless or exclusive) on the island's monitor, then the island minimizes.
 - **AC26** — Given the island minimized by a full-screen application, when that application leaves the foreground or closes, then the island is back in its normal state.
-- **AC27** — Given the island minimized by double-click, when an application goes full screen then leaves the foreground, then the island stays minimized.
+- **AC27** — Replaced by AC49 (an island minimized with the pin stays minimized).
 - **AC28** — Given an application full screen on another monitor than the island's, then the island stays in its normal state.
-- **AC29** — Given the island minimized, by double-click or by a full-screen application, at rest for 10 s, then `scripts/measure.ps1` meets every P2 budget.
+- **AC29** — Given the island minimized, with the pin or by a full-screen application, at rest for 10 s, then `scripts/measure.ps1` meets every P2 budget.
 - **AC30** — Given a debug build started with `--simulate-mail`, then the collapsed island shows the counters `3` and `99+` of the two simulated mailboxes, no notification is shown, and the console shows step 1.
 - **AC31** — Given the simulated scenario, then each step starts 10 seconds after the previous one, the console shows it, and the island shows what the step describes, as spec MBX defines it.
 - **AC32** — Given the simulated mailboxes, when a row or a notification is clicked, then nothing opens and the console shows the clicked message.
@@ -137,6 +141,13 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **AC42** — Given tabs were switched several times, when the island has been at rest for 10 s, then `scripts/measure.ps1` meets every P2 budget.
 - **AC43** — Given an installed Notch with its settings, when a debug build is launched for the first time, then it shows the first-launch settings; when a component is enabled or disabled in the debug build, then the installed Notch, restarted, shows its own settings unchanged.
 - **AC44** — Given an installed Notch signed in to a Gmail account, when a debug build enables Gmail, then it asks for a sign-in; when the debug build disables Gmail, then the installed Notch, restarted, still shows the account without a sign-in.
+- **AC45** — Given the island in its normal state, when it expands, then a pushed-in pin shows just right of the clock, on the main tab and on every other tab.
+- **AC46** — Given the expanded island in its normal state, when its pin is clicked, then the pin shows released, the island stays expanded while the mouse is over it and the active window keeps the focus; when the mouse leaves, then only a 200 × 4 DIP line remains at the top center of the screen.
+- **AC47** — Given the island shown by hovering the line after the pin was released, then its pin shows released; when the pin is clicked, then it shows pushed in, the active window keeps the focus, and the island no longer goes back to the line when the mouse leaves.
+- **AC48** — Given the island minimized by a full-screen application, when the mouse enters the line, then the island shows with a released pin; when the pin is clicked, then the island stays in its normal state over that application until an application goes full screen again.
+- **AC49** — Given the island minimized with the pin, when an application goes full screen then leaves the foreground, then the island stays minimized.
+- **AC50** — Given the island in its normal state or shown by hovering the line, when it is double-clicked outside the pin, then it neither minimizes nor restores.
+- **AC51** — Given a notification shows, expanded island or over the line, then the island shows no pin.
 
 ## Impact on existing specs
 
@@ -144,13 +155,15 @@ A debug build is run on the same computer as an installed Notch, often at the sa
 - **INS**: the installer's "Start Notch at sign-in" task turns on the same start at sign-in (AC12).
 - **OTK**: unchanged. The simulated notification uses the same island notification as OTK AC8, without its mail check.
 - **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.
-- **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications. A notification shows no tab header (AC39).
+- **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications. A notification shows no tab header (AC39) and no pin (AC51).
 - **GLB**: the GitLab component adds the first tab (AC36 to AC41).
 - **MBX, CAL**: their lists are on the main tab, below the "Home" header row instead of right below the clock; nothing else changes. The expanded island is higher by the height of the header row.
 - **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged.
 - **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
 
 ## Changes
+
+- The island is minimized and restored with a pin right of the clock instead of a double-click (AC45 to AC51, issue #45). AC19, AC21 and AC27 are replaced; AC29 now names the pin instead of the double-click.
 
 - Tabs in the expanded island (section "Tabs", AC35 to AC42, issue #42), so that a component can show content that does not fit below the clock, such as the GitLab board (spec GLB).
 - Debug builds keep their settings and sign-ins apart from release builds (AC43, AC44), so that testing a debug build leaves the installed Notch unchanged. AC35 to AC42 are taken by the tabs of the expanded island, delivered with spec GLB.
