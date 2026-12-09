@@ -323,6 +323,11 @@ impl Mailbox {
         ROW_HEIGHT * rows as f32
     }
 
+    /// Releases the brushes, made again at the next frame (SKL design D10).
+    pub fn release_device_resources(&mut self) {
+        self.brushes = None;
+    }
+
     pub fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame) {
         if self.brushes.is_none() {
             self.brushes = Brushes::new(target).ok();

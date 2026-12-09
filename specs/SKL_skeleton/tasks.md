@@ -46,6 +46,9 @@
 - [x] T44 — Build in debug, release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, fix findings
 - [x] T45 — Check AC52 to AC56, AC59 and AC60 by hand (island with the fixed data set, two launches, `--fixed-data=clock,gitlab`, a periodic check, installed Notch unchanged, delivered build, no server); record the results below
 - [x] T46 — Measure with `scripts/measure.ps1`, medians of 3 runs, for: the clock alone; the clock and Outlook 365; the clock and GitLab; every component; and once with `-Live`. The clock and GitLab at `-Scale` 1, 2 and 4, for what one kept merge request costs. Record the results below (AC57, AC58)
+- [x] T47 — `Renderer::reset`; `Component::release_device_resources` and `Components::release_device_resources` (headers, pin, notification card), implemented by the components that hold brushes; the island's pill brush as an `Option`; on the collapse that ends a tab or a notification, brushes released then `Renderer::reset` (design D10, AC42, AC57)
+- [x] T48 — `examples/d2d_text_memory.rs`, the test bench of text rendering memory; run it and record its figures below (design D10)
+- [x] T49 — Build in release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, fix findings. With the clock and GitLab on the hidden desktop: the memory sampled during `--measure-tabs` falls back after each collapse that ends the tab; the log shows no drawing error. On screen, with the user's go-ahead: the island, the tab headers, the pin, the GitLab tab and "Home" draw as before after a reset (AC42)
 
 ## Verification results
 
@@ -330,3 +333,36 @@ Measurement build with the local server, `scripts/measure.ps1 -NoBuild`; `-Memor
 The short measurement agrees with the full one: the clock and Outlook 365 gave 11.59 / 7.79 with `-MemoryOnly`, 11.66 / 7.91 and 11.50 / 7.99 with full runs.
 
 One kept merge request, from 192 to 768: never expanded, 6.8 KB of private memory and 6.0 KB of private working set; after the tab switches, 1 KB and 3.3 KB. With the same rows shown at every scale (10 per column and "N more"), the memory after the tab switches barely depends on the number of kept merge requests: GitLab's 16 MB over the clock alone come from showing its expanded tab.
+
+### Text rendering memory (T47, T48)
+
+`examples/d2d_text_memory.rs`, release build. Private memory in MB after each step; the large surface is 964 × 1392 px unless said otherwise.
+
+| Run | Surface cleared | After the frames | Back to the small surface | Render target released | Direct2D factory released |
+| --- | --- | --- | --- | --- | --- |
+| 150 texts | 8.33 | 18.68 | 13.55 | 13.55 | 4.16 |
+| 150 texts, 964 × 350 px | 4.54 | 14.87 | 13.57 | 13.57 | 4.05 |
+| 600 texts | 8.36 | 47.16 | 42.03 | 42.03 | 5.03 |
+| 150 texts, 3 frames of new layouts | 8.36 | 18.70 / 18.97 / 19.00 | 13.88 | 13.88 | 4.36 |
+| 150 times the same text | 8.43 | 18.47 | 13.34 | 13.34 | 4.16 |
+| 150 texts, `Flush` every 10 | 8.37 | 18.86 | 13.73 | 13.73 | 4.41 |
+| No text | 8.36 | 8.38 | 3.27 | 3.27 | 2.76 |
+
+About 65 KB per text drawn in one frame stay until the Direct2D factory is released, whatever the surface size and the text; they do not grow from frame to frame; `Flush` changes nothing. Releasing the DirectWrite factory gives nothing more back.
+
+With D10, the measurement build with the clock and GitLab on the hidden desktop, private memory sampled every 0.5 s during `--measure-tabs`: up to 31 to 33 MB while the GitLab tab is shown, as before; after each collapse that ends the tab, 11.7 to 16 MB instead of 23 to 26 MB; at rest after the cycles, 14.9 MB instead of 26 MB.
+
+Checks of T49: `cargo build`, `cargo build --release`, the measurement build, `cargo clippy --all-targets -- -D warnings` with and without `--features fixed-data`, `cargo test` with and without it (192 and 190 tests, with `fixed_data::answers::tests::a_scale_multiplies_the_merge_requests`) pass. The measurement build's log holds only its starts. On screen, with the user's go-ahead, `--fixed-data=clock,gitlab --measure-tabs` for 27 s, captured every 0.35 s without moving the mouse: after the first collapse that ends the tab, "Home" (clock, pin, GitLab counter, headers), the GitLab tab (headers, pin, both lanes, dim and strong parts, Copy buttons) and the collapsed island draw as before the reset (AC42). The fixed data set shows no notification: the card's brushes are released by the same call as the others.
+
+### Memory after the tab switches with D10 (T49)
+
+Measurement build with D10, `scripts/measure.ps1 -NoBuild` on the hidden desktop. Memory in MB, private memory / private working set; median of the runs, or their mean for 2 runs. The figures before D10 are those of T46.
+
+| Configuration | Runs | Never expanded | After the tab switches | Before D10, after the tab switches | CPU at rest |
+| --- | --- | --- | --- | --- | --- |
+| The clock alone | 3 full, `-NoToggle` | 7.81 / 5.68 | 9.76 / 6.34 | 9.59 / 6.30 | 0 % (10 s) |
+| The clock and Outlook 365 | 3 full, `-NoToggle` | 8.75 / 6.55 | 11.59 / 7.89 | 11.59 / 7.91 | 0 to 0.01 % (120 s) |
+| The clock and GitLab, 192 merge requests | 2 full, `-NoToggle` | 10.85 / 8.40 | 14.11 / 11.70 | 25.98 / 16.78 | 0.01 to 0.04 % (120 s) |
+| Every component | 3 `-MemoryOnly` | 13.33 / 10.67 | 21.63 / 14.93 | 30.80 / 20.85 | — |
+
+D10 changes neither the CPU at rest nor the path of AC10 (no reset on a plain switch between collapsed and "Home"): the CPU figures of T46 stand, 0.04 to 0.08 % at rest over 120 s and 0.16 % expanding and collapsing, every component.

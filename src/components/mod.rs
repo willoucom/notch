@@ -291,6 +291,11 @@ pub trait Component {
     /// The tab is no longer shown: what only it needed is released.
     fn on_tab_closed(&mut self) {}
 
+    /// The island is about to make a new Direct2D factory (SKL design D10):
+    /// every brush made from the current render target is released, and made
+    /// again at the next frame.
+    fn release_device_resources(&mut self) {}
+
     /// A text option changed in the settings panel.
     fn on_text(&mut self, _text: usize, _value: &str) -> Response {
         Response::NONE
@@ -750,6 +755,22 @@ impl Components {
             }
         }
         closed
+    }
+
+    /// Releases every brush made from the render target, before the island
+    /// makes a new Direct2D factory (SKL design D10).
+    pub fn release_device_resources(&mut self) {
+        self.each(|component| {
+            component.release_device_resources();
+            Response::NONE
+        });
+        if let Some(headers) = self.headers.as_mut() {
+            headers.release_device_resources();
+        }
+        if let Some(pin) = self.pin.as_mut() {
+            pin.release_device_resources();
+        }
+        self.notifications.release_device_resources();
     }
 
     /// Queues a notification of Notch itself about a new version (spec UPD).

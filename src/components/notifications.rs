@@ -141,6 +141,13 @@ impl Notifications {
         self.shown.as_mut().is_some_and(|shown| shown.targets.hover(point))
     }
 
+    /// Releases the card's brushes, made again at the next frame (SKL design D10).
+    pub fn release_device_resources(&mut self) {
+        if let Some(shown) = self.shown.as_mut() {
+            shown.brushes = None;
+        }
+    }
+
     pub fn rescale(&mut self, scale: f32) {
         if let Some(shown) = self.shown.as_mut()
             && let Some(text) = shown.text.as_mut()

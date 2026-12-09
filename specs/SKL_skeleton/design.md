@@ -13,6 +13,7 @@
 | `src/components/simulated_mailbox.rs` | Debug builds only: the two simulated mailboxes and their scenario (AC30 to AC34). |
 | `src/fixed_data/` | Measurement builds only: the `--fixed-data` mode and the fixed data set (AC52 to AC60). |
 | `examples/fixed_data/` | The local HTTPS server that `scripts/measure.ps1` starts for the measurement, with the fixed data set (AC57). |
+| `examples/d2d_text_memory.rs` | Test bench, without a window: the private memory that software Direct2D keeps after drawing text (section "Text rendering memory"). |
 
 ## Window
 
@@ -27,6 +28,16 @@
 - `ID2D1DCRenderTarget` in **software** mode, bound to a top-down 32-bit premultiplied-alpha DIB. For a surface of about 500 × 150 px, CPU rendering costs less than waking the GPU and reading its memory back (P2).
 - The shape is a rounded rectangle whose top extends `radius` above the surface: only the bottom corners stay visible.
 - Presentation: `UpdateLayeredWindow` with `ULW_ALPHA`, which also sets the position.
+
+### Text rendering memory (issue #46)
+
+Found while measuring the memory after the tab switches (AC57, T46): with the GitLab tab shown once, about 14 MB more stay at rest than after expanding on "Home" only (26 MB against 12.7 MB, the clock and GitLab, fixed data set).
+
+- **Cause**: software Direct2D keeps private memory for the text drawn in one frame, about 65 KB per `DrawTextLayout`, and gives it back only when its factory (`ID2D1Factory`) is released. Releasing the render target, the text layouts, the DirectWrite factory, `Flush` between draws, the heap's free memory (`HeapSetInformation` with `HeapOptimizeResources`) or the segment heap gives nothing back. The amount follows the number of texts of the largest frame, not the surface size or the text, and does not grow from frame to frame: the GitLab board, about 150 texts in one frame, leaves about 10 MB. `examples/d2d_text_memory.rs` shows it without a window.
+- **Decision D10 — A new Direct2D factory once a tab or a notification is gone**: when the island collapses and a component tab or a notification has just ended (the collapse that already shrinks the surface, section "Tabs"), `Renderer::reset` creates a new factory and DC render target, then replaces the previous ones, which are released, and binds the new target to the current DIB: if the creation fails, the previous ones are kept. The DIB and its DC are kept.
+- **Brushes**: every brush is bound to the factory that made it, and holds it. Before the reset, the island releases its pill brush and asks every holder to release its own: `Components::release_device_resources` calls `Component::release_device_resources` (new method, empty by default) on every enabled component, and releases those of the tab headers, the pin and the notification card. Each holder already makes its brushes at its first frame when it has none (`brush: Option<…>`, `brushes: Option<…>`): it makes them again at the next one. The island's pill brush becomes an `Option` made the same way.
+- **Not on a plain switch between collapsed and "Home"**: that switch keeps today's single frame (AC10). "Home" draws a few dozen texts at most, which keep under 2 MB.
+- **Test bench**: `examples/d2d_text_memory.rs [texts] [width] [height] [frames] [same] [flush]` builds a software DC render target and its DIB as `Renderer` does, draws the given number of text layouts on a surface of the given size, binds it back to a small surface, then releases the target, the Direct2D factory and the DirectWrite factory, printing the private memory and the working set after each step (`K32GetProcessMemoryInfo`). It uses only `windows` features already enabled.
 
 ## Hover
 
@@ -198,6 +209,12 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 | `src/microsoft365/graph.rs`, `src/google/http.rs`, `src/gitlab/http.rs`, `src/github_updates/http.rs` | `connect_target`, `accept_local_certificate`. |
 | `src/github_updates/mod.rs` | `is_installed` in fixed-data mode. |
 | `scripts/measure.ps1` | Measurement build, server, `-Components`, `-Live`, memory checked after the tab switches, `-MemoryOnly`, the island on a desktop of its own. |
+| `src/render.rs` | `Renderer::reset` (D10). |
+| `src/island.rs` | The pill brush as an `Option`; on the collapse that ends a tab or a notification, brushes released then `Renderer::reset` (D10). |
+| `src/components/mod.rs` | `Component::release_device_resources`; `Components::release_device_resources`, which also releases those of the headers, the pin and the notification card (D10). |
+| `src/components/clock.rs`, `src/components/pin.rs`, `src/components/tabs.rs`, `src/components/notifications.rs`, `src/components/mailbox.rs`, `src/components/calendar.rs`, `src/components/gitlab/mod.rs` | Their brushes released on request (D10); GitLab releases its board too, made again with its layouts. |
+| `src/components/outlook365/mod.rs`, `src/components/gmail/mod.rs`, `src/components/outlook365_calendar/mod.rs`, `src/components/google_calendar/mod.rs`, `src/components/simulated_mailbox.rs` | `release_device_resources` passed on to their mailbox or calendar (D10). |
+| `examples/d2d_text_memory.rs` | New: the test bench of text rendering memory. |
 | `AGENTS.md` | The measurement command. |
 
 ### Budget impact of the fixed data set
@@ -205,6 +222,7 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 - Delivered build: none. The feature is off; the two request hooks are empty inline functions.
 - Measurement build: the mode's few bytes, one `WinHttpSetOption` per request, and no WAM. It measures the delivered code otherwise; WAM's cost is seen with `-Live` only.
 - No new crate. One more `windows` feature, used by the server only: `notch.exe` links nothing more.
+- D10: about 10 MB of private memory given back at rest after the GitLab tab, less after "Home" with a notification. Each collapse that ends a tab or a notification creates a Direct2D factory, a render target and the brushes again at the next frame, once per tab or notification closed; a plain switch between collapsed and "Home" never does, so the CPU of AC10 is unchanged.
 
 ## DPI and displays
 

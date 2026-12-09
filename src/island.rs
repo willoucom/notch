@@ -79,7 +79,8 @@ const WM_OPEN_PROMPT: u32 = WM_APP + 5;
 struct App {
     hwnd: HWND,
     renderer: Renderer,
-    pill_brush: ID2D1SolidColorBrush,
+    /// Made at the first frame after each `Renderer::reset` (design D10).
+    pill_brush: Option<ID2D1SolidColorBrush>,
     components: Components,
     tray: Option<Tray>,
     appbar: Option<AppBar>,
@@ -171,6 +172,17 @@ impl App {
         EXPANDED.height.max(COLLAPSED.height + HEADER_HEIGHT + body + BODY_BOTTOM)
     }
 
+    /// A new Direct2D factory once a tab or a notification is gone, so that
+    /// the memory software Direct2D kept for its text is given back (design
+    /// D10). Every brush holds the previous factory: all are released first.
+    fn reset_renderer(&mut self) {
+        self.pill_brush = None;
+        self.components.release_device_resources();
+        if let Err(error) = self.renderer.reset() {
+            crate::log::event(&format!("Drawing: new Direct2D factory failed: {error}"));
+        }
+    }
+
     fn draw(&mut self) -> Result<()> {
         let s = self.scale;
         let max_w = self.canvas.cx as f32;
@@ -226,9 +238,15 @@ impl App {
             tab: tab_area,
         };
 
+        if self.pill_brush.is_none() {
+            let black = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+            self.pill_brush = Some(unsafe { self.renderer.target().CreateSolidColorBrush(&black, None)? });
+        }
         let Self { renderer, pill_brush, components, hwnd, origin, .. } = self;
         renderer.draw(|target| unsafe {
-            target.FillRoundedRectangle(&shape, &*pill_brush);
+            if let Some(brush) = pill_brush.as_ref() {
+                target.FillRoundedRectangle(&shape, brush);
+            }
             if !line {
                 target.PushAxisAlignedClip(&visible, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 components.draw(target, &frame);
@@ -467,6 +485,7 @@ impl App {
             let closed = self.components.close_tab();
             if ended || closed {
                 let _ = self.layout();
+                self.reset_renderer();
             }
         }
         let _ = self.draw();
@@ -674,13 +693,11 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
         )?;
 
         let renderer = Renderer::new()?;
-        let black = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-        let pill_brush = renderer.target().CreateSolidColorBrush(&black, None)?;
         let saved = settings::store::load();
         let mut app = App {
             hwnd,
             renderer,
-            pill_brush,
+            pill_brush: None,
             components: Components::new(saved.options, saved.texts, saved.ignored),
             tray: None,
             appbar: None,

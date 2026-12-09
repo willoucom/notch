@@ -88,6 +88,10 @@ impl Component for Gmail {
         self.mailbox.draw(target, frame);
     }
 
+    fn release_device_resources(&mut self) {
+        self.mailbox.release_device_resources();
+    }
+
     fn row_width(&self) -> f32 {
         self.mailbox.row_width()
     }

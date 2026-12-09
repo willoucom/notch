@@ -52,6 +52,11 @@ impl Headers {
         Ok(Self { factory, format, scale, layouts: Vec::new(), brushes: None, targets: Vec::new() })
     }
 
+    /// Releases the brushes, made again at the next frame (SKL design D10).
+    pub fn release_device_resources(&mut self) {
+        self.brushes = None;
+    }
+
     /// Draws the headers in `row`, the `shown` one highlighted (SKL AC35, AC36).
     pub fn draw(&mut self, target: &ID2D1RenderTarget, row: &D2D_RECT_F, tabs: &[(Tab, String)], shown: Tab, scale: f32) {
         if scale != self.scale {

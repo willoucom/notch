@@ -85,6 +85,10 @@ fn format_time(hour: u16, minute: u16) -> [u16; 5] {
 }
 
 impl Component for Clock {
+    fn release_device_resources(&mut self) {
+        self.brush = None;
+    }
+
     fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame) {
         if self.brush.is_none() {
             let white = D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
