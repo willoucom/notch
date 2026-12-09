@@ -22,9 +22,12 @@ jobs:
       run:
         shell: pwsh
     env:
-      # build.rs decrypts the Google client ID and secret with it (spec GML,
-      # design D6). Without it, the build succeeds without the Gmail sign-in.
+      # build.rs decrypts secrets/google.enc.env, gitlab.enc.env and
+      # microsoft.enc.env with it (specs GML, GLB, OTK). Without it, the build
+      # succeeds without the Gmail, GitLab.com and Outlook 365 sign-ins.
       SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+      # With the key, build.rs fails when a sign-in is missing (REL AC31, AC32).
+      NOTCH_REQUIRE_SIGN_INS: ${{ secrets.SOPS_AGE_KEY != '' }}
     steps:
       - uses: actions/checkout@v6
         with:

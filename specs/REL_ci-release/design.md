@@ -2,11 +2,12 @@
 
 ## Modules
 
-- `.github/workflows/ci.yml` (new): one workflow, two jobs.
+- `.github/workflows/ci.yml` (new): one workflow, two jobs. The sign-in check adds one variable to the `build` job's environment (see "Sign-ins").
 - `.github/workflows/daily-release.yml` (new with the daily release): tags `main` once a day and starts `ci.yml` on the tag (AC10, AC11). Gains a `workflow_dispatch` trigger so it can be started by hand (AC16 to AC18).
 - `scripts/next-version.ps1` (new with the daily release): computes the next tag from the existing tags and a UTC date (AC12 to AC14). `scripts/next-version.Tests.ps1` holds its Pester tests.
 - `scripts/check-spec.ps1` (new with the spec conformance check): checks the spec folders a branch changes against the change (AC19 to AC27). `scripts/check-spec.Tests.ps1` holds its Pester tests.
 - `.markdownlint-cli2.jsonc` (new with the Markdown check): the markdownlint configuration of the repository (AC28 to AC30, see "Markdown").
+- `build.rs` (changed with the sign-in check): fails instead of warning when the CI asks for every sign-in, without printing any value (AC31 to AC33, see "Sign-ins").
 - `specs/_template/design.md`: "Modules" as a table, and a "Texts" section (see "Template").
 - `src/github_updates/release.rs`: no code change. `Version` already orders `X.Y.Z` as three `u32`s; `versions_compare_as_numbers` gains calendar versions (`2026.12.0 > 0.2.0`, `2026.12.0 > 2026.9.0`) to pin the UPD impact.
 - `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works. It also says how to start the daily release by hand (`gh workflow run daily-release.yml`). A "Markdown" section (added with the Markdown check) gives the command that runs the check on a computer and its prerequisite, Node.js (AC30).
@@ -36,7 +37,7 @@ Added for spec GML (design D6), so that the released `notch.exe` can sign in to 
 
 - Before clippy, a step downloads `sops-v3.13.3.amd64.exe` from <https://github.com/getsops/sops/releases>, checks it against the checksums file of the same release, and puts it on the `PATH` as `sops.exe`.
 - The job's environment holds `SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}`, so that `build.rs` decrypts `secrets/google.enc.env` for clippy, the tests and the release build.
-- A run without the secret (for instance a pull request from a fork, if GitHub does not pass secrets to it) still succeeds: `build.rs` then builds with empty values and prints a warning.
+- A run without the secret (for instance a pull request from a fork, if GitHub does not pass secrets to it) still succeeds: `build.rs` then builds with empty values and prints a warning. A run with the secret fails when a sign-in is missing (see "Sign-ins").
 
 Added for spec GLB (design D7), so that the released `notch.exe` can sign in to GitLab.com: `build.rs` also decrypts `secrets/gitlab.enc.env` with the same SOPS and the same `SOPS_AGE_KEY`; the workflow is unchanged.
 
@@ -48,6 +49,16 @@ Added for the spec conformance check (AC19 to AC27):
 - A `Spec conformance` step, pull requests only (`if: github.event_name == 'pull_request'`), right after the checkout and before the toolchain, so that a drift fails fast: `./scripts/check-spec.ps1 -Base origin/${{ github.base_ref }}`. On `main` and on tags there is no base to compare with: the check already ran on the pull request.
 
 Added for the Markdown check (AC28 to AC30): a `Markdown` step right after `Spec conformance` and before the toolchain, so that a Markdown issue fails fast, on every run (pull request, `main`, tag): `npx --yes markdownlint-cli2@0.24.2 "**/*.md"`. Without `--fix`, the linter changes nothing; it prints one line per issue, `<file>:<line> error <rule> <description>`, and exits with 1 (AC28).
+
+## Sign-ins
+
+Added with the sign-in check (AC31 to AC33).
+
+- `ci.yml`: the `build` job's environment gains `NOTCH_REQUIRE_SIGN_INS: ${{ secrets.SOPS_AGE_KEY != '' }}`. GitHub gives an empty string for a secret the run does not have, so the variable is `true` only when `SOPS_AGE_KEY` is available (a secret that does not exist gave `false` in a run of a throwaway branch, issue #49). The comment above `SOPS_AGE_KEY` names every encrypted file, no longer Google's only.
+- `build.rs`, `secrets()`: decrypts every file of `SECRETS` before printing any value or warning. If one fails and `NOTCH_REQUIRE_SIGN_INS` is `true`, it writes one line per missing sign-in to stderr, `<sign-in> disabled in this build: <reason>`, and exits with code 1: cargo fails the step and shows those lines (AC31). Otherwise it prints the warnings, then the `cargo:rustc-env` lines, as before (AC32). `cargo:rerun-if-env-changed=NOTCH_REQUIRE_SIGN_INS`, so that a change of the variable runs the script again.
+- No value in the log (AC33): when a build script fails, cargo prints its whole stdout, `cargo:rustc-env` lines included, and GitHub does not mask them, since they are not GitHub secrets. So `build.rs` exits before printing any value, and `main` calls `secrets()` last, after the manifest and icon resources, so that no other failure of the script happens once values are printed. A first try that panicked on the first missing file, after printing the values of the files before it, put the Google values in a run's log (run deleted).
+- The check is in `build.rs`, not in the workflow: a step searching the build output for the warning would depend on its wording and on capturing the output of clippy, the tests and the release build. `build.rs` runs on every CI run: `Swatinem/rust-cache` restores no build directory of `notch` itself (checked in the runs of issue #49), and `NOTCH_REQUIRE_SIGN_INS` and the secret files are watched by `rerun-if-*` lines.
+- The first step that builds, clippy, fails, so the run stops before the tests and the release build.
 
 ## Markdown: `.markdownlint-cli2.jsonc`
 

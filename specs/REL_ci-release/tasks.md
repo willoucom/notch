@@ -31,6 +31,9 @@
 - [x] T29 — `ci.yml`: the `Markdown` step (AC28)
 - [x] T30 — `docs/installation.md`: the "Markdown" section, Node.js and the command (AC30)
 - [x] T31 — Verification: the check on this branch on a computer; a draft pull request, closed without merging, adding a Markdown file with two headings of the same text and a line longer than 80 characters; record the results below (AC28, AC29, AC30)
+- [x] T32 — `build.rs`: decrypt every file before printing, fail without printing any value when `NOTCH_REQUIRE_SIGN_INS` is `true`, `secrets()` last in `main` (AC31, AC32, AC33)
+- [x] T33 — `ci.yml`: `NOTCH_REQUIRE_SIGN_INS` in the `build` job's environment, comment above `SOPS_AGE_KEY` naming every encrypted file (AC31, AC32)
+- [x] T34 — Verification on a throwaway branch started by hand: a run with the key and every file, a run without the key, a run with the key and `secrets/gitlab.enc.env` deleted; record the results below (AC31, AC32, AC33)
 
 ## Verification results
 
@@ -54,3 +57,8 @@
 - AC24, AC27: `scripts/check-spec.ps1` on this branch, committed with T27 still unchecked, printed `specs/REL_ci-release/tasks.md:29: unchecked task` and exited with 1; once T27 was checked, it printed nothing and exited with 0. The `Spec conformance` step of the pull request run runs the same script on the same commits.
 - AC28, AC29: draft pull request #55, closed without merging, added `markdownlint-test.md` with two `## Same heading` headings and a line longer than 80 characters; the `Markdown` step of its run failed with `markdownlint-test.md:7 error MD024/no-duplicate-heading Multiple headings with the same content [Context: "Same heading"]`, the only issue reported: the long line passed.
 - AC30: `npx --yes markdownlint-cli2@0.24.2 "**/*.md"` on a computer, on the commit of #55, printed the same line as its run and exited with 1; on this branch, it linted every Markdown file of the repository (`Linting:` the same number of files as the run of #55, less `markdownlint-test.md`), reported no issue and exited with 0.
+- AC31 to AC33, on a throwaway branch holding this branch's `build.rs` and `ci.yml`, plus a `drop_key` input of `workflow_dispatch` that empties `SOPS_AGE_KEY` and `NOTCH_REQUIRE_SIGN_INS`, started by hand three times, branch deleted afterwards:
+  - AC31, AC33: with the key and `secrets/gitlab.enc.env` deleted, the `Clippy` step failed with `GitLab.com sign-in disabled in this build: sops could not decrypt secrets/gitlab.enc.env` under `--- stderr`; the `--- stdout` above it held only `rerun-if-*` and `rustc-link-arg-bins` lines, and no line of the log held `rustc-env=NOTCH_`.
+  - AC32: with `drop_key`, every step succeeded; clippy, the tests and the release build each printed the three `sign-in disabled in this build` warnings.
+  - AC33: with the key and every file, every step succeeded without any `sign-in disabled` warning, and no line of the log held `rustc-env=NOTCH_`.
+- On a computer, without an age key: `cargo check` printed the three warnings and succeeded; with `NOTCH_REQUIRE_SIGN_INS=true`, it failed with the three lines under `--- stderr` and no `rustc-env` line under `--- stdout`.
