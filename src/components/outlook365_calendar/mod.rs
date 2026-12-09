@@ -65,6 +65,10 @@ impl Component for Outlook365Calendar {
         self.calendar.draw(target, frame);
     }
 
+    fn release_device_resources(&mut self) {
+        self.calendar.release_device_resources();
+    }
+
     fn row_width(&self) -> f32 {
         self.calendar.row_width()
     }

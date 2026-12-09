@@ -25,23 +25,7 @@ pub struct Renderer {
 impl Renderer {
     pub fn new() -> Result<Self> {
         unsafe {
-            let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let props = D2D1_RENDER_TARGET_PROPERTIES {
-                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
-                // Work directly in physical pixels.
-                dpiX: 96.0,
-                dpiY: 96.0,
-                usage: D2D1_RENDER_TARGET_USAGE_NONE,
-                minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
-            };
-            let target = factory.CreateDCRenderTarget(&props)?;
-            // ClearType needs an opaque background; the surface has per-pixel alpha.
-            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-
+            let (factory, target) = create()?;
             let dc = CreateCompatibleDC(None);
             if dc.is_invalid() {
                 return Err(E_FAIL.into());
@@ -57,6 +41,24 @@ impl Renderer {
                 size: SIZE::default(),
             })
         }
+    }
+
+    /// Releases the Direct2D factory and its render target, then creates them
+    /// again, bound to the current DIB (spec SKL, design D10): software
+    /// Direct2D gives back the memory kept for the text it drew only with its
+    /// factory. Brushes made from the previous target must be released first:
+    /// each one holds the previous factory.
+    pub fn reset(&mut self) -> Result<()> {
+        let (factory, target) = create()?;
+        // Bound before it replaces the previous target: on failure, the
+        // previous factory and target stay in use.
+        if !self.bitmap.is_invalid() {
+            let rect = RECT { left: 0, top: 0, right: self.size.cx, bottom: self.size.cy };
+            unsafe { target.BindDC(self.dc, &rect)? };
+        }
+        self.target = target;
+        self._factory = factory;
+        Ok(())
     }
 
     /// The render target, to create device resources (brushes) bound to it.
@@ -144,6 +146,29 @@ impl Renderer {
                 ULW_ALPHA,
             )
         }
+    }
+}
+
+/// A Direct2D factory and its software DC render target.
+fn create() -> Result<(ID2D1Factory, ID2D1DCRenderTarget)> {
+    unsafe {
+        let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        let props = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            // Work directly in physical pixels.
+            dpiX: 96.0,
+            dpiY: 96.0,
+            usage: D2D1_RENDER_TARGET_USAGE_NONE,
+            minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+        };
+        let target = factory.CreateDCRenderTarget(&props)?;
+        // ClearType needs an opaque background; the surface has per-pixel alpha.
+        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        Ok((factory, target))
     }
 }
 

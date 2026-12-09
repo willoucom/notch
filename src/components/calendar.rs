@@ -266,6 +266,11 @@ impl Calendar {
         }
     }
 
+    /// Releases the brushes, made again at the next frame (SKL design D10).
+    pub fn release_device_resources(&mut self) {
+        self.brushes = None;
+    }
+
     /// The indicator is drawn only in a non-empty slot: another calendar
     /// component may have a more urgent one (AC11).
     pub fn draw(&mut self, target: &ID2D1RenderTarget, frame: &Frame) {

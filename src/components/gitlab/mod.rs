@@ -500,6 +500,12 @@ impl Component for Gitlab {
     fn on_tab_closed(&mut self) {
         self.board = None;
     }
+
+    fn release_device_resources(&mut self) {
+        self.brushes = None;
+        // The board's brushes go with it; its layouts are made again too.
+        self.board = None;
+    }
 }
 
 /// Disabled while "Copied" shows: its timer stops with the component (CMP AC10).

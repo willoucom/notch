@@ -40,6 +40,11 @@ impl Pin {
         Ok(Self { factory, format, scale, brush: None, target: None })
     }
 
+    /// Releases the brush, made again at the next frame (SKL design D10).
+    pub fn release_device_resources(&mut self) {
+        self.brush = None;
+    }
+
     /// Draws the pin in the island's top `row` (SKL AC45).
     pub fn draw(&mut self, target: &ID2D1RenderTarget, row: &D2D_RECT_F, pushed: bool, scale: f32) {
         if scale != self.scale {
