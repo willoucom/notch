@@ -35,7 +35,7 @@ A pull request delivers a spec (or an extension of one) together with its code. 
 
 ### Sign-ins
 
-Notch's identifiers for the Gmail and Google Calendar, GitLab.com and Outlook 365 sign-ins are stored encrypted in the repository (specs GML, GLB, OTK). A build that cannot decrypt one of them still succeeds, without that sign-in, so that anyone can build Notch.
+Notch's identifiers for the Gmail and Google Calendar, GitLab.com, GitHub and Outlook 365 sign-ins are stored encrypted in the repository (specs GML, GLB, GHB, OTK). A build that cannot decrypt one of them still succeeds, without that sign-in, so that anyone can build Notch.
 
 - When the run has the key that decrypts them, it fails if one sign-in is missing from what it builds. The failure names each missing sign-in.
 - When the run does not have the key, for instance on a pull request from a fork, it builds without the sign-ins and succeeds, as before.
@@ -113,6 +113,7 @@ Notch's identifiers for the Gmail and Google Calendar, GitLab.com and Outlook 36
 - **INS**: unchanged; the installer carries the version taken from the tag (AC5), so its name becomes `notch-setup-2026.12.0.exe` (INS AC8).
 - Spec conformance (AC19 to AC27): every spec's `design.md` lists the texts the user sees in a "Texts" section (`specs/_template/`), so that they can be checked (AC21). Existing specs are not rewritten: only the lines a pull request adds are checked (AC26).
 - Sign-ins (AC31 to AC33): none; specs GML, GLB and OTK keep their behavior, a build without the key still lacks their sign-ins.
+- Amended by **GHB**: the GitHub sign-in's identifier is one more encrypted identifier, checked as the others (AC31 to AC33).
 
 ## Changes
 

@@ -13,7 +13,7 @@ The island's content is made of components that the user turns on or off. A turn
 - A disabled component holds no state, no timer, no system subscription and takes no part in rendering, exactly as if it did not exist in the application.
 - Enabling or disabling a component takes effect immediately, without restarting the application.
 - The enabled / disabled state of each component persists across restarts.
-- On first launch, every component is enabled, except components that sign in to an online service (Outlook 365, spec OTK): they start disabled, so that nothing signs in without the user's request. Outlook 365 calendar (spec OTC), Gmail (spec GML), Google Calendar (spec GCL) and GitLab (spec GLB) are among them.
+- On first launch, every component is enabled, except components that sign in to an online service (Outlook 365, spec OTK): they start disabled, so that nothing signs in without the user's request. Outlook 365 calendar (spec OTC), Gmail (spec GML), Google Calendar (spec GCL), GitLab (spec GLB) and GitHub (spec GHB) are among them.
 
 ### Access menu
 
@@ -46,7 +46,7 @@ The island's content is made of components that the user turns on or off. A turn
 - **AC6** — Given an enabled component, when its box is unchecked, then it disappears from the island immediately.
 - **AC7** — Given a disabled component, when its box is checked, then it appears in the island immediately.
 - **AC8** — Given components have been toggled, when the application is restarted, then each component is in the state it was left in.
-- **AC9** — Given a first launch (no saved settings), then every component is enabled, except Outlook 365, Outlook 365 calendar, Gmail, Google Calendar and GitLab, which are disabled.
+- **AC9** — Given a first launch (no saved settings), then every component is enabled, except Outlook 365, Outlook 365 calendar, Gmail, Google Calendar, GitLab and GitHub, which are disabled.
 - **AC10** — Given every component is disabled and the settings panel is closed, then the application uses the same CPU and memory as the same application built with no component at all, within measurement noise.
 - **AC11** — Given the settings panel has been opened then closed once, when it is opened and closed again any number of times, then the memory at rest does not grow, within measurement noise.
 - **AC12** — Given the settings panel is open, then it shows a "Start at sign-in" checkbox.
@@ -68,6 +68,7 @@ The island's content is made of components that the user turns on or off. A turn
 - Amended by **GML**: Gmail also starts disabled (AC9), and lists its accounts in the panel (AC17 to AC19).
 - Amended by **GCL**: Google Calendar also starts disabled (AC9), and lists its accounts in the panel (AC17 to AC19).
 - Amended by **GLB**: GitLab also starts disabled (AC9) and lists its accounts in the panel (AC17 to AC19); its "Add account" asks for the instance's address, and for a self-managed instance an application ID or a personal access token; its options include a text field and a list of projects.
+- Amended by **GHB**: GitHub also starts disabled (AC9) and lists its accounts in the panel (AC17 to AC19); its "Add account" shows the code to type on GitHub's page, with a "Copy" button, while the sign-in waits; its options include an editable list of watched repositories, each with a "Remove" button.
 - Amended by **UPD**: the panel has a "Check for updates" checkbox in installed copies (AC20 to AC22).
 - Amended by **LOG**: the access menu has a third entry, "Open log", between "Settings…" and "Quit" (AC2).
 - Start at sign-in (AC12 to AC16): the behavior itself is in **SKL** (SKL AC12 to AC14); **INS** turns on the same start at sign-in (AC14).
