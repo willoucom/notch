@@ -18,7 +18,7 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUnini
 use super::auth::{self, AddError, Added, Entry, RefreshError};
 use super::facts::{MergeRequest, Summary, summarize};
 use super::graphql::{self, GqlError, Light, Signals};
-use super::http::Client;
+use crate::http::Client;
 use super::store::{self, Kept, Way};
 use super::REDIRECT_PORT;
 use crate::oauth;

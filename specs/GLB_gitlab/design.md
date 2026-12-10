@@ -39,7 +39,7 @@ Not settled by any official source; checked with `examples/gitlab_probe.rs` on G
 | `src/credentials.rs` | Moved from `google/store.rs`: kept sign-ins encrypted with `CryptProtectData` in the Credential Manager (`CredWriteW` / `CredEnumerateW` / `CredDeleteW`), under a prefix given by the caller. Shared by `google` and `gitlab`. |
 | `src/google/auth.rs`, `src/google/store.rs` | Use `oauth` and `credentials`; no behavior change. |
 | `src/gitlab/mod.rs` | `MIN_VERSION`, `REDIRECT_URI`, `CLIENT_ID` (`option_env!`); `normalize_address`; `token_page(base)`; `open_link`: opens an `https://` link only when its host is the host of a signed-in account. |
-| `src/gitlab/http.rs` | WinHTTP client for any `https://` host, one connection per host; `get`, `post_json`, `post_form`. |
+| `src/http.rs` | WinHTTP client for any `https://` host, one connection per host; `get`, `post_json`, `post_form`. First `src/gitlab/http.rs`, shared with GitHub since spec GHB (design D6). |
 | `src/gitlab/auth.rs` | Instance checks, application ID check, browser sign-in, code exchange, token refresh, personal access token check. |
 | `src/gitlab/store.rs` | Kept sign-ins, one per account, through `credentials`: the four-line blob (way, base, application ID, secret). |
 | `src/gitlab/graphql.rs` | The queries, their variables, the parsing of their answers. |

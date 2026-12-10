@@ -10,7 +10,7 @@ use std::time::Duration;
 use windows::core::HSTRING;
 
 use super::graphql::{self, GqlError, parse, string};
-use super::http::Client;
+use crate::http::Client;
 use super::store::{Kept, Way};
 use super::{REDIRECT_PORT, REDIRECT_URI, host, is_link_of, normalize_address};
 use crate::oauth::{CodeError, Pkce, encode, receive_code};

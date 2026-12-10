@@ -154,7 +154,7 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 | --- | --- | --- |
 | Microsoft Graph | `src/microsoft365/graph.rs` | `POST /v1.0/$batch` (unread count and 5 messages), `GET /v1.0/me/calendarView` |
 | Google | `src/google/http.rs` | `POST /token`, `GET /gmail/v1/users/me/labels/INBOX`, `/messages`, `/messages/{id}`, `GET /calendar/v3/calendars/primary/events` |
-| GitLab | `src/gitlab/http.rs` | `POST /api/graphql`, told apart by the query: `currentUser`, `groups`, `group(fullPath …) { mergeRequests`, notes |
+| GitLab | `src/http.rs` | `POST /api/graphql`, told apart by the query: `currentUser`, `groups`, `group(fullPath …) { mergeRequests`, notes |
 | GitHub | `src/github_updates/http.rs` | `GET /willoucom/notch/releases/latest`: a redirect to the tag of the running version |
 
 - Two GitLab accounts on two hosts (`gitlab-a.example.test`, `gitlab-b.example.test`): both lead to the server, which tells them apart by their token.
@@ -206,7 +206,7 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 | `src/google/store.rs`, `src/gitlab/store.rs` | Accounts from the mode. |
 | `src/credentials.rs` | Tests of the debug build's own names left out of the measurement build. |
 | `src/microsoft365/worker.rs` | Fixed token, no WAM, in fixed-data mode. |
-| `src/microsoft365/graph.rs`, `src/google/http.rs`, `src/gitlab/http.rs`, `src/github_updates/http.rs` | `connect_target`, `accept_local_certificate`. |
+| `src/http.rs` | `connect_target`, `accept_local_certificate`, as in `src/microsoft365/graph.rs`, `src/google/http.rs` and `src/github_updates/http.rs`. |
 | `src/github_updates/mod.rs` | `is_installed` in fixed-data mode. |
 | `scripts/measure.ps1` | Measurement build, server, `-Components`, `-Live`, memory checked after the tab switches, `-MemoryOnly`, the island on a desktop of its own. |
 | `src/render.rs` | `Renderer::reset` (D10). |
