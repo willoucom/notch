@@ -12,6 +12,7 @@ pub mod calendar;
 pub mod clock;
 pub mod fonts;
 pub mod gmail;
+pub mod github;
 pub mod gitlab;
 pub mod google_calendar;
 pub mod list;
@@ -99,13 +100,15 @@ pub struct Response {
     pub notifications: Vec<Notification>,
     /// The component's account list changed (spec CMP, AC18 and AC19).
     pub accounts: bool,
+    /// The component's kept lists (`Component::lists`) changed: they are saved.
+    pub lists: bool,
 }
 
 impl Response {
-    pub const NONE: Self = Self { redraw: false, relayout: false, notifications: Vec::new(), accounts: false };
+    pub const NONE: Self = Self { redraw: false, relayout: false, notifications: Vec::new(), accounts: false, lists: false };
     // Spelled out: a constant cannot drop the rest of `NONE` (`..Self::NONE`).
-    pub const REDRAW: Self = Self { redraw: true, relayout: false, notifications: Vec::new(), accounts: false };
-    pub const RELAYOUT: Self = Self { redraw: false, relayout: true, notifications: Vec::new(), accounts: false };
+    pub const REDRAW: Self = Self { redraw: true, relayout: false, notifications: Vec::new(), accounts: false, lists: false };
+    pub const RELAYOUT: Self = Self { redraw: false, relayout: true, notifications: Vec::new(), accounts: false, lists: false };
 
     pub fn merge(mut self, mut other: Self) -> Self {
         self.notifications.append(&mut other.notifications);
@@ -113,6 +116,7 @@ impl Response {
             redraw: self.redraw | other.redraw,
             relayout: self.relayout | other.relayout,
             accounts: self.accounts | other.accounts,
+            lists: self.lists | other.lists,
             ..self
         }
     }
@@ -162,6 +166,9 @@ pub struct Host {
     pub texts: Vec<String>,
     /// The items the user unchecked in the panel (`Extras::items`).
     pub ignored: Vec<String>,
+    /// The kept entries of `Extras::entries` and of `Extras::memory`.
+    pub entries: Vec<String>,
+    pub memory: Vec<String>,
     /// Enabled by the user in the settings panel, not restored at launch.
     pub by_user: bool,
     pub poster: Poster,
@@ -327,6 +334,39 @@ pub trait Component {
     fn take_prompt(&mut self) -> Option<(String, bool)> {
         None
     }
+
+    /// The code to type on the sign-in page of a device flow (GHB): `Some("")`
+    /// while it is being asked for, `None` when no sign-in is waiting.
+    fn sign_in_code(&self) -> Option<String> {
+        None
+    }
+
+    /// The entries of `Extras::entries`: the kept value and the panel's label.
+    fn entries(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    /// "Add" next to the entries' field; the result comes back through
+    /// `take_entry_result`.
+    fn add_entry(&mut self, _text: &str) -> Response {
+        Response::NONE
+    }
+
+    /// "Remove" on an entry: its kept value.
+    fn remove_entry(&mut self, _entry: &str) -> Response {
+        Response::NONE
+    }
+
+    /// The result of the last "Add" since the previous call: `Err` holds the
+    /// text the panel shows.
+    fn take_entry_result(&mut self) -> Option<std::result::Result<(), String>> {
+        None
+    }
+
+    /// What is kept of `Extras::entries` and `Extras::memory`.
+    fn lists(&self) -> (Vec<String>, Vec<String>) {
+        (Vec::new(), Vec::new())
+    }
 }
 
 /// The results of "Add account" by component, and the prompt to open:
@@ -357,10 +397,22 @@ pub struct Extras {
     /// The label of a list of items with a checkbox each, kept as the
     /// unchecked ones under `<component id>.ignored`; `None`: no list.
     pub items: Option<&'static str>,
+    /// An editable list: a field, "Add", then one row per entry with
+    /// "Remove" (spec GHB "Watched repositories"); `None`: no list.
+    pub entries: Option<ListDescriptor>,
+    /// Key of a list the component keeps for itself, not shown (GHB
+    /// `github.opened`); forgotten when the user disables the component.
+    pub memory: Option<&'static str>,
 }
 
 impl Extras {
-    pub const NONE: Self = Self { texts: &[], items: None };
+    pub const NONE: Self = Self { texts: &[], items: None, entries: None, memory: None };
+}
+
+/// An editable list of a component, kept under `<component id>.<id>`.
+pub struct ListDescriptor {
+    pub id: &'static str,
+    pub name: &'static str,
 }
 
 pub struct OptionDescriptor {
@@ -388,7 +440,15 @@ pub struct Descriptor {
 /// Every component the application knows, in display order
 /// (indicators are laid out from the right edge in this order).
 pub static REGISTRY: &[Descriptor] =
-    &[clock::DESCRIPTOR, outlook365::DESCRIPTOR, gmail::DESCRIPTOR, outlook365_calendar::DESCRIPTOR, google_calendar::DESCRIPTOR, gitlab::DESCRIPTOR];
+    &[
+        clock::DESCRIPTOR,
+        outlook365::DESCRIPTOR,
+        gmail::DESCRIPTOR,
+        outlook365_calendar::DESCRIPTOR,
+        google_calendar::DESCRIPTOR,
+        gitlab::DESCRIPTOR,
+        github::DESCRIPTOR,
+    ];
 
 /// Timer ids below this value belong to the island itself.
 const TIMER_BASE: usize = 100;
@@ -400,6 +460,8 @@ pub struct Components {
     /// Text option values and ignored items, kept the same way.
     texts: Vec<Vec<String>>,
     ignored: Vec<Vec<String>>,
+    /// The kept lists of `Extras::entries` and `Extras::memory`, kept the same way.
+    lists: Vec<(Vec<String>, Vec<String>)>,
     /// Incremented at each creation, so that a message posted by a dropped
     /// instance never reaches a later one.
     generations: Vec<u16>,
@@ -419,12 +481,15 @@ pub struct Components {
 }
 
 impl Components {
-    pub fn new(options: Vec<Vec<bool>>, texts: Vec<Vec<String>>, ignored: Vec<Vec<String>>) -> Self {
+    pub fn new(options: Vec<Vec<bool>>, texts: Vec<Vec<String>>, ignored: Vec<Vec<String>>, lists: Vec<(Vec<String>, Vec<String>)>) -> Self {
+        let mut lists = lists;
+        lists.resize(REGISTRY.len(), Default::default());
         Self {
             slots: REGISTRY.iter().map(|_| None).collect(),
             options,
             texts,
             ignored,
+            lists,
             generations: vec![0; REGISTRY.len()],
             notifications: Notifications::default(),
             #[cfg(debug_assertions)]
@@ -467,6 +532,52 @@ impl Components {
 
     pub fn ignored(&self) -> &[Vec<String>] {
         &self.ignored
+    }
+
+    pub fn lists(&self) -> &[(Vec<String>, Vec<String>)] {
+        &self.lists
+    }
+
+    /// Takes the kept lists of the enabled components, after a response
+    /// with `lists` (spec GHB "Settings").
+    pub fn sync_lists(&mut self) {
+        for (slot, kept) in self.slots.iter().zip(self.lists.iter_mut()) {
+            if let Some(component) = slot {
+                *kept = component.lists();
+            }
+        }
+    }
+
+    /// The code of a device sign-in waiting, for each `REGISTRY` entry.
+    pub fn sign_in_codes(&self) -> Vec<Option<String>> {
+        self.slots.iter().map(|slot| slot.as_ref().and_then(|component| component.sign_in_code())).collect()
+    }
+
+    /// The editable list entries of each `REGISTRY` entry: kept value and label.
+    pub fn entries(&self) -> Vec<Vec<(String, String)>> {
+        self.slots.iter().map(|slot| slot.as_ref().map(|component| component.entries()).unwrap_or_default()).collect()
+    }
+
+    pub fn add_entry(&mut self, index: usize, text: &str) -> Response {
+        let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
+            Some(component) => component.add_entry(text),
+            None => Response::NONE,
+        };
+        self.notifications.take(Sender::Component(index), response)
+    }
+
+    pub fn remove_entry(&mut self, index: usize, entry: &str) -> Response {
+        let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
+            Some(component) => component.remove_entry(entry),
+            None => Response::NONE,
+        };
+        self.notifications.take(Sender::Component(index), response)
+    }
+
+    /// The results of "Add" in the editable lists since the previous call.
+    pub fn take_entry_results(&mut self) -> Vec<(usize, std::result::Result<(), String>)> {
+        let results = self.slots.iter_mut().enumerate();
+        results.filter_map(|(index, slot)| Some((index, slot.as_mut()?.take_entry_result()?))).collect()
     }
 
     /// Stores a text option and tells the component when it is enabled.
@@ -549,6 +660,8 @@ impl Components {
                     options: self.options[index].clone(),
                     texts: self.texts[index].clone(),
                     ignored: self.ignored[index].clone(),
+                    entries: self.lists[index].0.clone(),
+                    memory: self.lists[index].1.clone(),
                     by_user,
                     poster: Poster { hwnd, wparam: index | (generation as usize) << 16 },
                 };
@@ -560,6 +673,8 @@ impl Components {
                     component.on_disable();
                 }
                 *slot = None;
+                // What the component kept for itself goes with it; its entries stay (GHB AC27).
+                self.lists[index].1.clear();
                 // The island shows "Home" instead (SKL AC40).
                 if self.tab == Some(index) {
                     self.tab = None;
@@ -937,7 +1052,7 @@ mod tests {
 
     /// Components with `Tabbed` in the last slot, as GitLab in `REGISTRY`.
     fn with_tab() -> (Components, usize) {
-        let mut components = Components::new(Vec::new(), Vec::new(), Vec::new());
+        let mut components = Components::new(Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let index = components.slots.len() - 1;
         components.slots[index] = Some(Box::new(Tabbed));
         (components, index)

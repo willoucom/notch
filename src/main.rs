@@ -6,6 +6,7 @@ mod components;
 mod credentials;
 mod fixed_data;
 mod fullscreen;
+mod github;
 mod github_updates;
 mod gitlab;
 mod google;

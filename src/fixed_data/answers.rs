@@ -16,6 +16,10 @@ pub const GITLAB_TOKEN_A: &str = "fixed-data-gitlab-a";
 pub const GITLAB_TOKEN_B: &str = "fixed-data-gitlab-b";
 /// The user of both GitLab accounts.
 pub const GITLAB_USER: &str = "someone";
+/// The GitHub account (spec GHB AC25), its refresh token and access token.
+pub const GITHUB_USER: &str = "someone";
+pub const GITHUB_REFRESH_TOKEN: &str = "fixed-data-github-refresh";
+pub const GITHUB_TOKEN: &str = "fixed-data-github";
 /// The Google account of each Google component, and its refresh token.
 pub const GOOGLE_ADDRESS: &str = "someone@example.test";
 pub const GOOGLE_REFRESH_TOKEN: &str = "fixed-data-google";
@@ -43,6 +47,8 @@ pub fn kept_sign_ins(prefix: &str) -> Vec<(String, String)> {
             .iter()
             .map(|(base, token)| (format!("{GITLAB_USER}@{}", host(base)), format!("token\n{base}\n\n{token}")))
             .collect(),
+        // `github::store::Kept` encoding: refresh token, baseline (0: everything is after it).
+        "GitHub/" => vec![(GITHUB_USER.into(), format!("{GITHUB_REFRESH_TOKEN}\n0"))],
         _ => Vec::new(),
     }
 }
@@ -110,6 +116,11 @@ impl DataSet {
             }),
             // GitLab (spec GLB).
             ("POST", "/api/graphql") => self.gitlab(body, token).map(Answer::json),
+            // GitHub (spec GHB).
+            ("POST", "/login/oauth/access_token") => Some(Answer::json(format!(
+                r#"{{"access_token":"{GITHUB_TOKEN}","expires_in":28800,"refresh_token":"{GITHUB_REFRESH_TOKEN}","refresh_token_expires_in":15724800,"token_type":"bearer","scope":"read:org,repo"}}"#
+            ))),
+            ("POST", "/graphql") if token == GITHUB_TOKEN => self.github(body).map(Answer::json),
             ("GET", path) => {
                 let id = path.strip_prefix("/gmail/v1/users/me/messages/")?;
                 self.gmail_message(id).map(Answer::json)
@@ -360,7 +371,115 @@ impl DataSet {
         };
         notes.join(",")
     }
+
+    // --- GitHub ---
+
+    /// 7 items, all new (spec GHB AC25): 3 opened by the user, 2 assigned,
+    /// 2 pull requests whose review is requested.
+    fn github(&self, body: &str) -> Option<String> {
+        if body.contains("viewer { login }") {
+            return Some(format!(r#"{{"data":{{"viewer":{{"login":"{GITHUB_USER}"}}}}}}"#));
+        }
+        if body.contains("search(type: ISSUE") {
+            let q = variable(body, "q")?;
+            let nodes: Vec<String> = GITHUB_ITEMS
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| q.contains(&format!("{}:{GITHUB_USER}", item.search)))
+                .map(|(index, item)| self.github_item(index, item))
+                .collect();
+            return Some(format!(
+                r#"{{"data":{{"search":{{"nodes":[{}],"pageInfo":{{"hasNextPage":false,"endCursor":null}}}}}}}}"#,
+                nodes.join(",")
+            ));
+        }
+        if body.contains("nodes(ids: $ids)") {
+            let list = &body[body.find("\"ids\":[")?..];
+            let list = &list[..list.find(']')?];
+            let nodes: Vec<String> = list
+                .split('"')
+                .filter_map(|part| part.strip_prefix("GH_")?.parse::<usize>().ok())
+                .map(|index| match GITHUB_ITEMS.get(index) {
+                    Some(item) => format!(r#"{{"__typename":"{}","timelineItems":{{"nodes":[{}]}}}}"#, item.typename(), self.github_events(index, item)),
+                    None => "null".into(),
+                })
+                .collect();
+            return Some(format!(r#"{{"data":{{"nodes":[{}]}}}}"#, nodes.join(",")));
+        }
+        None
+    }
+
+    fn github_item(&self, index: usize, item: &GithubItem) -> String {
+        let author = if item.search == "author" { GITHUB_USER } else { PEOPLE[index % PEOPLE.len()] };
+        let path = if item.typename() == "Issue" { "issues" } else { "pull" };
+        format!(
+            r#"{{"__typename":"{}","id":"GH_{index}","number":{},"title":{},"url":"https://github.com/{}/{path}/{}","createdAt":"{}","updatedAt":"{}","author":{{"login":"{author}"}},"repository":{{"nameWithOwner":"{}"}}}}"#,
+            item.typename(),
+            item.number,
+            quote(&text(&SUBJECTS[index % SUBJECTS.len()..], 70)),
+            item.repo,
+            item.number,
+            iso(self.launch - 3 * DAY),
+            iso(self.github_at(index)),
+            item.repo,
+        )
+    }
+
+    /// When the item became new: one every 9 minutes, the first 4 minutes ago.
+    fn github_at(&self, index: usize) -> u64 {
+        self.launch - (index as u64 * 9 + 4) * MINUTE
+    }
+
+    /// What made it new: a review request for the pull requests to review, two
+    /// comments of other people for the others.
+    fn github_events(&self, index: usize, item: &GithubItem) -> String {
+        let other = PEOPLE[(index + 1) % PEOPLE.len()];
+        let at = self.github_at(index);
+        if item.search == "review-requested" {
+            return format!(
+                r#"{{"__typename":"ReviewRequestedEvent","createdAt":"{}","actor":{{"login":"{other}"}},"requestedReviewer":{{"__typename":"User","login":"{GITHUB_USER}"}}}}"#,
+                iso(at)
+            );
+        }
+        let path = if item.typename() == "Issue" { "issues" } else { "pull" };
+        [at - HOUR, at]
+            .iter()
+            .map(|at| {
+                format!(
+                    r#"{{"__typename":"IssueComment","createdAt":"{}","url":"https://github.com/{}/{path}/{}#issuecomment-{at}","author":{{"login":"{other}"}}}}"#,
+                    iso(*at),
+                    item.repo,
+                    item.number,
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    }
 }
+
+/// An item of the GitHub account; the search that finds it gives its role.
+struct GithubItem {
+    search: &'static str,
+    pull_request: bool,
+    repo: &'static str,
+    number: u32,
+}
+
+impl GithubItem {
+    fn typename(&self) -> &'static str {
+        if self.pull_request { "PullRequest" } else { "Issue" }
+    }
+}
+
+const GITHUB_ITEMS: [GithubItem; 7] = [
+    GithubItem { search: "author", pull_request: false, repo: "acme/app", number: 41 },
+    GithubItem { search: "author", pull_request: true, repo: "acme/app", number: 57 },
+    GithubItem { search: "author", pull_request: true, repo: "acme/api", number: 112 },
+    GithubItem { search: "assignee", pull_request: false, repo: "acme/api", number: 98 },
+    GithubItem { search: "assignee", pull_request: false, repo: "acme/app", number: 63 },
+    GithubItem { search: "review-requested", pull_request: true, repo: "acme/api", number: 120 },
+    GithubItem { search: "review-requested", pull_request: true, repo: "acme/app", number: 71 },
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {

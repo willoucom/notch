@@ -43,6 +43,8 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
     extras: Extras {
         texts: &[TextDescriptor { id: "review_command", name: "Review command" }],
         items: Some("Projects"),
+        entries: None,
+        memory: None,
     },
     create: Gitlab::create,
 };
@@ -228,7 +230,7 @@ fn placed<'a>(accounts: &'a [Account], ignored: &[String]) -> Vec<Placed<'a>> {
 /// Puts text in the clipboard, as Unicode text (design "Component"). `owner`:
 /// opened without a window, `EmptyClipboard` leaves the clipboard without an
 /// owner and `SetClipboardData` may fail (`OpenClipboard` documentation).
-fn copy_to_clipboard(owner: HWND, text: &str) -> Result<()> {
+pub(crate) fn copy_to_clipboard(owner: HWND, text: &str) -> Result<()> {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         OpenClipboard(Some(owner))?;

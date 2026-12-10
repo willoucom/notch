@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, PWSTR, Result, w};
 
@@ -37,6 +37,10 @@ const WAY_ID: usize = 905;
 const SIGN_IN_ID: usize = 906;
 const TOKEN_PAGE_ID: usize = 907;
 const TOKEN_ADD_ID: usize = 908;
+/// GitHub's device sign-in and editable lists (spec GHB "Accounts", "Settings").
+const COPY_ID: usize = 909;
+const ENTRY_ADD_ID: usize = 910;
+const ENTRY_REMOVE_ID: usize = 911;
 const CHECKBOX_ID_BASE: usize = 1000;
 /// Option checkbox ids: `OPTION_ID_BASE + component * OPTION_STRIDE + option`.
 const OPTION_ID_BASE: usize = 2000;
@@ -77,6 +81,10 @@ pub struct Opening {
     pub texts: Vec<Vec<String>>,
     /// The items of each item list, checked when shown.
     pub items: Vec<Vec<(String, bool)>>,
+    /// The code of a device sign-in waiting (spec GHB).
+    pub codes: Vec<Option<String>>,
+    /// The entries of each editable list: kept value and label.
+    pub entries: Vec<Vec<(String, String)>>,
     /// The state of "Check for updates" (`None`: not shown).
     pub updates: Option<bool>,
 }
@@ -93,14 +101,47 @@ struct ItemList {
     items: Vec<(String, bool)>,
 }
 
+/// A device sign-in waiting: the code to type on the service's page, and "Copy".
+struct Device {
+    label: HWND,
+    copy: HWND,
+    code: String,
+}
+
+/// A line of text that is laid out only when it is not empty.
+struct Note {
+    label: HWND,
+    text: String,
+}
+
+struct EntryRow {
+    value: String,
+    label: HWND,
+    remove: HWND,
+}
+
+/// An editable list (spec GHB "Watched repositories"): a field and "Add",
+/// then one row per entry with "Remove".
+struct EntryList {
+    label: HWND,
+    edit: HWND,
+    add: HWND,
+    rows: Vec<EntryRow>,
+    status: Note,
+}
+
 /// The controls of one component shown only while it is checked.
 #[derive(Default)]
 struct Group {
     rows: Vec<AccountRow>,
     add: Option<HWND>,
+    device: Option<Device>,
+    /// Why the last "Add account" without a prompt failed, or what to do next.
+    note: Option<Note>,
     /// Each text option: its label and its edit control.
     texts: Vec<(HWND, HWND)>,
     items: Option<ItemList>,
+    entries: Option<EntryList>,
 }
 
 impl Group {
@@ -109,7 +150,18 @@ impl Group {
     }
 
     fn extra_windows(&self) -> impl Iterator<Item = HWND> + '_ {
-        self.texts.iter().flat_map(|(label, edit)| [*label, *edit]).chain(self.items.iter().flat_map(|i| [i.label, i.list]))
+        let device = self.device.iter().flat_map(|device| [device.label, device.copy]);
+        let note = self.note.iter().map(|note| note.label);
+        let entries = self.entries.iter().flat_map(|list| {
+            [list.label, list.edit, list.add, list.status.label].into_iter().chain(list.rows.iter().flat_map(|row| [row.label, row.remove]))
+        });
+        self.texts
+            .iter()
+            .flat_map(|(label, edit)| [*label, *edit])
+            .chain(self.items.iter().flat_map(|i| [i.label, i.list]))
+            .chain(device)
+            .chain(note)
+            .chain(entries)
     }
 }
 
@@ -213,11 +265,20 @@ impl Panel {
                 Some(prompt) if prompt.index == index => lines.extend(prompt.lines()),
                 _ => lines.extend(group.add.map(Line::Add)),
             }
+            lines.extend(group.device.iter().map(|device| Line::Pair(device.label, device.copy)));
+            lines.extend(group.note.iter().filter(|note| !note.text.is_empty()).map(|note| Line::Wide(note.label, 2)));
             for (label, edit) in &group.texts {
                 lines.extend([Line::Wide(*label, 1), Line::Wide(*edit, 1)]);
             }
             if let Some(items) = &group.items {
                 lines.extend([Line::Wide(items.label, 1), Line::Wide(items.list, LIST_ROWS)]);
+            }
+            if let Some(list) = &group.entries {
+                lines.extend([Line::Wide(list.label, 1), Line::Pair(list.edit, list.add)]);
+                if !list.status.text.is_empty() {
+                    lines.push(Line::Wide(list.status.label, 2));
+                }
+                lines.extend(list.rows.iter().map(|row| Line::Pair(row.label, row.remove)));
             }
         }
         lines.push(Line::Empty);
@@ -236,6 +297,11 @@ impl Panel {
             })
         };
         let mut hidden: Vec<HWND> = Vec::new();
+        // Empty notes exist but are not laid out.
+        for group in &self.groups {
+            let notes = group.note.iter().chain(group.entries.iter().map(|list| &list.status));
+            hidden.extend(notes.filter(|note| note.text.is_empty()).map(|note| note.label));
+        }
         if let Some(prompt) = &self.prompt {
             hidden.extend(prompt.windows().into_iter().filter(|hwnd| !hwnd.is_invalid() && !shown(hwnd)));
             hidden.extend(self.groups.get(prompt.index).and_then(|group| group.add));
@@ -319,10 +385,14 @@ pub fn set_add_result(index: usize, result: std::result::Result<(), String>) {
     let Some(hwnd) = panel_hwnd() else { return };
     let (closed, status) = PANEL.with(|panel| {
         let mut panel = panel.borrow_mut();
-        let Some(slot) = panel.as_mut().map(|p| &mut p.prompt) else { return (None, None) };
-        if slot.as_ref().is_none_or(|prompt| prompt.index != index) {
-            return (None, None);
+        let Some(panel) = panel.as_mut() else { return (None, None) };
+        if panel.prompt.as_ref().is_none_or(|prompt| prompt.index != index) {
+            // A sign-in without a prompt (spec GHB): its note says why it failed.
+            let Some(note) = panel.groups.get_mut(index).and_then(|group| group.note.as_mut()) else { return (None, None) };
+            note.text = result.err().unwrap_or_default();
+            return (None, Some((note.label, note.text.clone())));
         }
+        let slot = &mut panel.prompt;
         match result {
             Ok(()) => (slot.take(), None),
             Err(text) => {
@@ -450,6 +520,12 @@ fn add_controls(hwnd: HWND, opening: &Opening) -> Result<()> {
                 list.items = opening.items.get(index).cloned().unwrap_or_default();
                 lists.push((list.list, list.items.clone()));
             }
+            if let Some(list) = group.entries.as_mut() {
+                list.rows = entry_rows(hwnd, opening.entries.get(index).map(Vec::as_slice).unwrap_or_default())?;
+            }
+            if let Some(Some(code)) = opening.codes.get(index) {
+                group.device = Some(add_device(hwnd, code)?);
+            }
         }
         groups.push(group);
     }
@@ -500,7 +576,164 @@ fn add_extras(parent: HWND, index: usize, group: &mut Group, values: &[String]) 
         let list = add_list(parent, LIST_ID_BASE + index)?;
         group.items = Some(ItemList { label, list, items: Vec::new() });
     }
+    if let Some(list) = &extras.entries {
+        group.entries = Some(EntryList {
+            label: add_label(parent, list.name)?,
+            edit: add_edit(parent, "", 0, 0)?,
+            add: add_button(parent, "Add", ENTRY_ADD_ID)?,
+            rows: Vec::new(),
+            status: Note { label: add_control(parent, w!("STATIC"), "", 0, WINDOW_STYLE(SS_NOPREFIX))?, text: String::new() },
+        });
+    }
+    if REGISTRY[index].accounts && group.note.is_none() {
+        group.note = Some(Note { label: add_control(parent, w!("STATIC"), "", 0, WINDOW_STYLE(SS_NOPREFIX))?, text: String::new() });
+    }
     Ok(())
+}
+
+/// One row per entry of an editable list, labeled, with "Remove".
+fn entry_rows(parent: HWND, entries: &[(String, String)]) -> Result<Vec<EntryRow>> {
+    entries
+        .iter()
+        .map(|(value, label)| {
+            Ok(EntryRow { value: value.clone(), label: add_label(parent, label)?, remove: add_button(parent, "Remove", ENTRY_REMOVE_ID)? })
+        })
+        .collect()
+}
+
+/// The code of a device sign-in; empty while it is asked for.
+fn code_text(code: &str) -> String {
+    if code.is_empty() { "Asking GitHub for a code…".to_string() } else { format!("Code: {code}") }
+}
+
+fn add_device(parent: HWND, code: &str) -> Result<Device> {
+    let copy = add_button(parent, "Copy", COPY_ID)?;
+    unsafe {
+        let _ = EnableWindow(copy, !code.is_empty());
+    }
+    Ok(Device { label: add_label(parent, &code_text(code))?, copy, code: code.to_string() })
+}
+
+/// What the panel says while a device sign-in waits for the user.
+const DEVICE_HINT: &str = "Type the code on GitHub's page in your browser, then accept";
+
+/// The codes of the device sign-ins changed (spec GHB "Accounts"): shows,
+/// updates or removes them.
+pub fn set_sign_in_codes(codes: &[Option<String>]) {
+    let Some(hwnd) = panel_hwnd() else { return };
+    let mut changed = false;
+    for (index, code) in codes.iter().enumerate() {
+        let (exists, shown, group_exists, note) = PANEL.with(|panel| {
+            let panel = panel.borrow();
+            let group = panel.as_ref().and_then(|p| p.groups.get(index));
+            (
+                group.and_then(|g| g.device.as_ref()).map(|d| d.label),
+                group.and_then(|g| g.device.as_ref()).map(|d| d.code.clone()),
+                group.is_some_and(|g| g.add.is_some()),
+                group.and_then(|g| g.note.as_ref()).map(|n| n.label),
+            )
+        });
+        if !group_exists || shown.as_ref() == code.as_ref() {
+            continue;
+        }
+        changed = true;
+        let mut old = Vec::new();
+        let mut note_text = None;
+        match (code, exists) {
+            (Some(code), Some(label)) => {
+                set_text(label, &code_text(code));
+                note_text = Some(if code.is_empty() { String::new() } else { DEVICE_HINT.to_string() });
+                PANEL.with(|panel| {
+                    if let Some(device) = panel.borrow_mut().as_mut().and_then(|p| p.groups.get_mut(index)?.device.as_mut()) {
+                        device.code = code.clone();
+                        unsafe {
+                            let _ = EnableWindow(device.copy, !code.is_empty());
+                        }
+                    }
+                });
+            }
+            (Some(code), None) => {
+                let Ok(device) = add_device(hwnd, code) else { continue };
+                note_text = Some(String::new());
+                PANEL.with(|panel| {
+                    if let Some(group) = panel.borrow_mut().as_mut().and_then(|p| p.groups.get_mut(index)) {
+                        group.device = Some(device);
+                    }
+                });
+            }
+            (None, _) => PANEL.with(|panel| {
+                if let Some(device) = panel.borrow_mut().as_mut().and_then(|p| p.groups.get_mut(index)?.device.take()) {
+                    old.extend([device.label, device.copy]);
+                }
+                // A hint left from the sign-in goes with it; an error stays.
+                if let Some(note) = panel.borrow_mut().as_mut().and_then(|p| p.groups.get_mut(index)?.note.as_mut())
+                    && note.text == DEVICE_HINT
+                {
+                    note.text.clear();
+                }
+            }),
+        }
+        if let (Some(text), Some(label)) = (note_text, note) {
+            PANEL.with(|panel| {
+                if let Some(note) = panel.borrow_mut().as_mut().and_then(|p| p.groups.get_mut(index)?.note.as_mut()) {
+                    note.text = text.clone();
+                }
+            });
+            set_text(label, &text);
+        }
+        destroy(old.into_iter());
+    }
+    if changed {
+        relayout(hwnd);
+    }
+}
+
+/// The editable lists changed: rebuilds the rows of those that differ.
+pub fn set_entries(entries: &[Vec<(String, String)>]) {
+    let Some(hwnd) = panel_hwnd() else { return };
+    let mut changed = false;
+    for (index, new) in entries.iter().enumerate() {
+        let differs = PANEL.with(|panel| {
+            let panel = panel.borrow();
+            let list = panel.as_ref().and_then(|p| p.groups.get(index)?.entries.as_ref());
+            list.is_some_and(|list| {
+                let shown: Vec<(String, String)> = list.rows.iter().map(|row| (row.value.clone(), text_of(row.label))).collect();
+                shown != *new
+            })
+        });
+        if !differs {
+            continue;
+        }
+        let Ok(rows) = entry_rows(hwnd, new) else { continue };
+        let old = PANEL.with(|panel| {
+            let mut panel = panel.borrow_mut();
+            let list = panel.as_mut().and_then(|p| p.groups.get_mut(index)?.entries.as_mut());
+            list.map(|list| std::mem::replace(&mut list.rows, rows)).unwrap_or_default()
+        });
+        destroy(old.into_iter().flat_map(|row| [row.label, row.remove]));
+        changed = true;
+    }
+    if changed {
+        relayout(hwnd);
+    }
+}
+
+/// The result of "Add" next to an editable list: a success empties the
+/// field, a failure says why (spec GHB AC21).
+pub fn set_entry_result(index: usize, result: std::result::Result<(), String>) {
+    let Some(hwnd) = panel_hwnd() else { return };
+    let controls = PANEL.with(|panel| {
+        let mut panel = panel.borrow_mut();
+        let list = panel.as_mut()?.groups.get_mut(index)?.entries.as_mut()?;
+        list.status.text = result.clone().err().unwrap_or_default();
+        Some((list.edit, list.status.label, list.status.text.clone()))
+    });
+    let Some((edit, status, text)) = controls else { return };
+    if result.is_ok() {
+        set_text(edit, "");
+    }
+    set_text(status, &text);
+    relayout(hwnd);
 }
 
 /// The application the administrator of a self-managed instance creates for
@@ -573,6 +806,9 @@ fn replace_accounts(hwnd: HWND, index: usize, addresses: Option<&[String]>) {
             old_windows.extend(group.extra_windows());
             group.texts.clear();
             group.items = None;
+            group.device = None;
+            group.note = None;
+            group.entries = None;
             if panel.prompt.as_ref().is_some_and(|prompt| prompt.index == index) {
                 old_windows.extend(panel.prompt.take().into_iter().flat_map(|prompt| prompt.windows()));
             }
@@ -782,6 +1018,47 @@ fn account_button(button: HWND) -> Option<(usize, Option<String>)> {
     })
 }
 
+/// The component and text of an editable list's field.
+fn entry_field(focus: HWND) -> Option<(usize, String)> {
+    PANEL.with(|panel| {
+        let panel = panel.borrow();
+        panel.as_ref()?.groups.iter().enumerate().find_map(|(index, group)| {
+            let list = group.entries.as_ref().filter(|list| list.edit == focus)?;
+            Some((index, text_of(list.edit)))
+        })
+    })
+}
+
+/// "Copy" of a device sign-in, "Add" or "Remove" of an editable list.
+fn list_button(hwnd: HWND, button: HWND) {
+    enum Click {
+        Copy(String),
+        Add(usize, String),
+        Remove(usize, String),
+    }
+    let click = PANEL.with(|panel| {
+        let panel = panel.borrow();
+        panel.as_ref()?.groups.iter().enumerate().find_map(|(index, group)| {
+            if let Some(device) = group.device.as_ref().filter(|device| device.copy == button) {
+                return Some(Click::Copy(device.code.clone()));
+            }
+            let list = group.entries.as_ref()?;
+            if list.add == button {
+                return Some(Click::Add(index, text_of(list.edit)));
+            }
+            list.rows.iter().find(|row| row.remove == button).map(|row| Click::Remove(index, row.value.clone()))
+        })
+    });
+    match click {
+        Some(Click::Copy(code)) => {
+            let _ = crate::components::gitlab::copy_to_clipboard(hwnd, &code);
+        }
+        Some(Click::Add(index, text)) => crate::island::add_entry(index, &text),
+        Some(Click::Remove(index, value)) => crate::island::remove_entry(index, &value),
+        None => {}
+    }
+}
+
 /// What a button of the prompt asks for.
 enum PromptStep {
     Next,
@@ -951,8 +1228,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let _ = DestroyWindow(hwnd);
                 }
             } else if id == IDOK.0 as usize {
-                // Enter, through IsDialogMessageW: the prompt's button, if any.
-                prompt_step(hwnd, PromptStep::Default);
+                // Enter, through IsDialogMessageW: the button next to the field
+                // with the focus, else the prompt's button, if any.
+                match entry_field(unsafe { GetFocus() }) {
+                    Some((index, text)) => crate::island::add_entry(index, &text),
+                    None => prompt_step(hwnd, PromptStep::Default),
+                }
+            } else if code == BN_CLICKED && (id == COPY_ID || id == ENTRY_ADD_ID || id == ENTRY_REMOVE_ID) {
+                list_button(hwnd, control);
             } else if code == EN_KILLFOCUS && text_option(id).is_some() {
                 save_text(control, id);
             } else if code == BN_CLICKED && id == AUTOSTART_ID {
@@ -1067,7 +1350,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 /// has read them), its text options and its item list.
 fn show_group(hwnd: HWND, index: usize, checked: bool) {
     let exists = PANEL.with(|panel| {
-        panel.borrow().as_ref().and_then(|p| p.groups.get(index)).is_some_and(|g| g.add.is_some() || !g.texts.is_empty() || g.items.is_some())
+        panel.borrow().as_ref().and_then(|p| p.groups.get(index)).is_some_and(|g| g.add.is_some() || !g.texts.is_empty() || g.items.is_some() || g.entries.is_some())
     });
     if checked == exists {
         return;
@@ -1087,6 +1370,8 @@ fn show_group(hwnd: HWND, index: usize, checked: bool) {
             if let Some(group) = panel.borrow_mut().as_mut().and_then(|p| p.groups.get_mut(index)) {
                 group.texts = extras.texts;
                 group.items = extras.items;
+                group.entries = extras.entries;
+                group.note = extras.note;
             }
         });
     }
