@@ -175,12 +175,14 @@ impl App {
     /// A new Direct2D factory once a tab or a notification is gone, so that
     /// the memory software Direct2D kept for its text is given back (design
     /// D10). Every brush holds the previous factory: all are released first.
+    /// What the previous factory freed is then given back to Windows (D15).
     fn reset_renderer(&mut self) {
         self.pill_brush = None;
         self.components.release_device_resources();
         if let Err(error) = self.renderer.reset() {
             crate::log::event(&format!("Drawing: new Direct2D factory failed: {error}"));
         }
+        crate::memory::give_back();
     }
 
     fn draw(&mut self) -> Result<()> {

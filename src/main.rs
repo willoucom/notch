@@ -13,6 +13,7 @@ mod google;
 mod http;
 mod island;
 mod log;
+mod memory;
 mod microsoft365;
 mod oauth;
 mod render;

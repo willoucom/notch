@@ -201,11 +201,17 @@ fn run(receiver: Receiver<Message>, network: Sender<Message>) {
     let mut entries: Vec<(u32, Entry)> = Vec::new();
     'run: loop {
         let now = Instant::now();
+        let mut checked = false;
         for (id, entry) in entries.iter_mut() {
             if !entry.signing_in && entry.due <= now {
                 let delay = check(*id, entry, &mut client, &sender);
                 entry.due = Instant::now() + delay;
+                checked = true;
             }
+        }
+        // What the checks freed goes back to Windows (spec SKL, design D15).
+        if checked {
+            crate::memory::give_back();
         }
         // Without a job to check, the thread waits for a message or for `Stop`.
         let timeout = entries

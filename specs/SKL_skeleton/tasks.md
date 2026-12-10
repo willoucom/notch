@@ -56,6 +56,11 @@
 - [x] T54 — `examples/fixed_data/tls.rs`: the key named `NotchFixedData-<server PID>` (design D8, D14)
 - [x] T55 — `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, `Invoke-Pester scripts`, fix findings
 - [x] T56 — Check AC61 to AC65 with `scripts/measure.ps1`: `-Components clock,gitlab`, every component, `-NoTabs`, `-Components clock,unknown`, the island quitting during a measurement; record the results below
+- [x] T57 — `src/memory.rs`: `give_back`, `HeapSetInformation` with `HeapOptimizeResources` on the process heap; called by `reset_renderer` after `Renderer::reset` (design D15, AC42, AC57)
+- [x] T58 — `memory::give_back` after a round, before the worker sleeps, in the GitLab, Google, Microsoft 365, GitHub and update workers (design D15, AC42, AC57)
+- [x] T59 — Build in release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test` with and without it, fix findings
+- [x] T60 — With the clock and GitLab, the private memory sampled every 0.5 s on the hidden desktop during `--measure-tabs` and 150 s at rest, 5 runs: compare the spread between runs after the tab switches and after each round with `main`'s, measured the same way (issue #64); record the results below (design D15)
+- [x] T61 — Measure with `scripts/measure.ps1 -NoToggle -NoBuild`, full runs, 3 runs each: the clock and GitLab, every component; and once `--measure-toggle` with every component, so that AC10 is checked again. Record the results below (AC10, AC42, AC57, AC61, AC62)
 
 ## Verification results
 
@@ -432,3 +437,40 @@ From the full runs of T50: the base and each share are the median plus 1 MB, rou
 Design D14: the local server started by hand, then killed with `Stop-Process -Force`. `certutil -user -csp "Microsoft Software Key Storage Provider" -key` lists `NotchFixedData-<server PID>` while it runs and after the kill; after `[FixedDataKey]::Delete`, the class of `scripts/measure.ps1`, it lists no `NotchFixedData` key. No key was left by the 42 runs of T50.
 
 `cargo clippy --all-targets -- -D warnings` with and without `--features fixed-data`, `cargo test` with and without it (192 and 190 tests), and `Invoke-Pester scripts` (24 tests) pass (T55).
+
+### Heap memory given back (T57 to T61)
+
+`cargo build --release`, the measurement build, `cargo clippy --all-targets -- -D warnings` with and without `--features fixed-data`, and `cargo test` with and without it (235 and 233 tests) pass (T59).
+
+T60: the measurement build with the clock and GitLab on the hidden desktop, `--measure-tabs`, the private memory and private working set read every 0.5 s (`GetProcessMemoryInfo`) for 150 s, 5 runs, on `main` and on the branch with the same local server. The GitLab rounds come at about 0, 60 and 120 s. Private memory in MB; the spread is the highest run minus the lowest.
+
+| After launch | `main`, the 5 runs | Spread | Branch, the 5 runs | Spread |
+| --- | --- | --- | --- | --- |
+| 25 s, at rest after the tab switches | 14.47 / 16.39 / 16.55 / 18.37 / 16.01 | 3.90 | 12.08 / 12.37 / 12.25 / 12.26 / 12.67 | 0.59 |
+| 50 s | 14.54 / 16.39 / 16.75 / 18.37 / 16.05 | 3.83 | 12.15 / 12.37 / 12.37 / 12.26 / 12.74 | 0.59 |
+| 70 s, after the second round | 15.70 / 14.77 / 13.53 / 15.27 / 17.56 | 4.03 | 12.02 / 12.59 / 12.08 / 12.54 / 12.51 | 0.57 |
+| 125 s, after the third round | 14.20 / 13.64 / 13.44 / 15.17 / 14.96 | 1.73 | 12.20 / 12.33 / 11.94 / 12.28 / 12.64 | 0.70 |
+| 145 s | 15.87 / 13.32 / 13.99 / 15.17 / 14.79 | 2.55 | 12.08 / 13.53 / 12.01 / 12.08 / 12.36 | 1.52 |
+
+Private working set at 25 s: 11.04 to 12.37 MB on `main`, 9.88 to 10.21 MB on the branch.
+
+On the branch, one run rose by 1.2 MB of private memory at 134 s, between two rounds, while its private working set went down: memory committed and not touched, outside what the heap gives back (D15); the other four stayed within 0.4 MB of their figure at 125 s. On `main`, steps of the same kind showed between rounds too (runs 1 and 3 between 125 and 145 s).
+
+T61: the measurement build, `scripts/measure.ps1 -NoBuild -NoToggle`, full runs on the hidden desktop (120 s at rest), 3 runs per configuration, then one run of every component with `--measure-toggle`. The clock and GitLab were measured on the branch before its rebase on the GitHub component (spec GHB), which moved GitLab's HTTP client to `src/http.rs`; every component, GitHub included, on the rebased branch and on `origin/main` with GHB, the same way. Memory in MB, private memory / private working set; median of the 3 runs. The clock and GitLab before D15 are the medians of the full runs of T50.
+
+| Configuration | Never expanded | After the tab switches | Runs after the tab switches, private memory | Before D15, after the tab switches | Budget |
+| --- | --- | --- | --- | --- | --- |
+| The clock and GitLab | 10.34 / 7.92 | 12.38 / 10.22 | 12.51 / 12.38 / 12.35 | 15.55 / 13.11 (T50, runs 15.09 / 18.75 / 15.55) | < 21 / < 18, OK (AC42, AC57, AC61) |
+| Every component | 13.60 / 10.61 | 15.76 / 13.36 | 16.20 / 15.65 / 15.76 | 19.11 / 15.84 (`origin/main`, runs 19.92 / 18.73 / 19.11); never expanded 15.36 / 12.12 | < 38 / < 34, OK (AC42, AC57, AC62) |
+
+The run with `--measure-toggle` gave 15.61 / 13.27 after the tab switches, and 0.47 % expanding and collapsing (median of 0.47 / 0.31 / 0.62 %, budget < 2 %, OK, AC10); D15 is not on that path. The runs of GitLab now part by 0.16 MB of private memory, every component's by 0.59 MB over the four runs, against 3.7 MB for GitLab in T50 and 1.19 MB for every component on `origin/main`.
+
+CPU at rest over 120 s, budget < 0.1 %:
+
+| Configuration | Never expanded | After the tab switches |
+| --- | --- | --- |
+| The clock and GitLab, branch | 0.04 / 0.05 / 0.05 % | 0.05 / 0.07 / 0.07 % |
+| Every component, branch (the fourth run with `--measure-toggle`) | 0.03 / 0.12 / 0.09 / 0.05 % | 0.03 / 0.12 / 0.05 / 0.04 % |
+| Every component, `origin/main` | 0.13 / 0.04 / 0.04 % | 0.07 / 0.05 / 0.05 % |
+
+Over the budget: 2 of the branch's 14 measurements, both in the second run of every component, and 1 of `origin/main`'s 6; T50, before D15, had one too (0.1 %). The same single overruns show without D15: they are not caused by it, and are left to issue #68. D15 adds one `HeapSetInformation` per round, measured at 0.3 to 0.8 ms: with every component, 4 to 5 calls a minute, under 0.01 % of one core.
