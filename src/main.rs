@@ -9,6 +9,7 @@ mod fullscreen;
 mod github_updates;
 mod gitlab;
 mod google;
+mod http;
 mod island;
 mod log;
 mod microsoft365;

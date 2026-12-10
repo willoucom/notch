@@ -5,7 +5,7 @@
 use windows::Data::Json::{JsonArray, JsonObject, JsonValueType};
 use windows::core::HSTRING;
 
-use super::http::Client;
+use crate::http::Client;
 
 /// Merge requests whose notes are read in one query (design "Queries").
 pub const NOTES_BATCH: usize = 10;
@@ -528,7 +528,7 @@ mod tests {
     fn no_network_is_the_cause() {
         // LOG AC7: without network, the cause is the WinHTTP error.
         let unresolved = windows::core::Error::from_hresult(windows::core::HRESULT(0x8007_2EE7_u32 as i32));
-        let cause = GqlError::Unavailable(super::super::http::HttpError::Network(unresolved).to_string()).to_string();
+        let cause = GqlError::Unavailable(crate::http::HttpError::Network(unresolved).to_string()).to_string();
         assert!(cause.starts_with("network: 0x80072ee7"), "{cause}");
     }
 

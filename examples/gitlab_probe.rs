@@ -14,7 +14,7 @@
 
 #![allow(dead_code)]
 
-#[path = "../src/gitlab/http.rs"]
+#[path = "../src/http.rs"]
 mod http;
 #[path = "../src/oauth.rs"]
 mod oauth;

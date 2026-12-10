@@ -3,16 +3,16 @@
 //! queries, worker thread.
 //!
 //! Self-contained (no `crate::` import outside this module, except the shared
-//! `crate::oauth` and `crate::credentials`): also compiled by
+//! `crate::oauth`, `crate::credentials` and `crate::http`): also compiled by
 //! `examples/gitlab_probe.rs`.
 
 pub mod auth;
 pub mod facts;
 pub mod graphql;
-pub mod http;
 pub mod store;
 pub mod worker;
 
+use crate::http;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, w};

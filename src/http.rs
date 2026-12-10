@@ -1,6 +1,9 @@
-//! HTTPS over WinHTTP for any GitLab instance (spec GLB, design D6): one
-//! session, one connection per host and port, kept by the worker so that TLS
-//! connections are reused.
+//! HTTPS over WinHTTP for any host, shared by GitLab (spec GLB, design D6)
+//! and GitHub (spec GHB, design D6): one session, one connection per host and
+//! port, kept by the worker so that TLS connections are reused. The session's
+//! user agent is the `User-Agent` header GitHub requires.
+//!
+//! Self-contained: also compiled by the probes in `examples/`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
