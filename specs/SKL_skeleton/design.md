@@ -131,7 +131,7 @@ The memory at rest depended on the user's mail, events and merge requests, and w
 - **D5 — A local server rather than data injected in the components**: the components send their usual requests, over WinHTTP and TLS, to a server on `127.0.0.1`. The WinHTTP sessions and connections, the TLS contexts, the response buffers, the JSON parsing and the workers are the delivered code, measured as they run with an account. The only difference in the measurement build is where requests go and where tokens come from (D7).
 - **D6 — The server in Rust, TLS through Schannel**: the project stays in one language. No crate can be a TLS server without a new dependency (P1), and the HTTP Server API (`http.sys`) needs an administrator to bind a certificate to a port. The server is the example `examples/fixed_data/`: HTTP over `std::net::TcpListener`, TLS through Schannel, the TLS of Windows, with the SSPI functions of the `windows` crate (`AcquireCredentialsHandleW`, `AcceptSecurityContext`, `DecryptMessage`, `EncryptMessage`). An example is not part of `notch.exe`: the delivered build is unchanged. It needs the `windows` feature `Win32_Security_Authentication_Identity`; `notch.exe` links none of its functions.
 - **D7 — Tokens**: Microsoft 365 tokens come from Web Account Manager, which no local server can stand in for: in fixed-data mode the Microsoft 365 worker uses the token `fixed-data` without calling WAM. Google and GitLab keep their own flows: the Google refresh token is exchanged for an access token by a `POST /token` that the local server answers, and the GitLab accounts use personal access tokens. WAM is the only part left out; `-Live` measures it (AC58).
-- **D8 — Certificate**: the server makes a self-signed certificate for `127.0.0.1` at each start (`CertCreateSelfSignCertificate`), never added to a certificate store. Schannel uses the private key from the system's security process, so it cannot be a key held in memory: it is a CNG key named `NotchFixedData` (`NCryptCreatePersistedKey`), deleted (`NCryptDeleteKey`) when the server stops, and replaced at start when a stopped run left it (`NCRYPT_OVERWRITE_KEY_FLAG`). In fixed-data mode only, each request sets `WINHTTP_OPTION_SECURITY_FLAGS` to accept the certificate (`SECURITY_FLAG_IGNORE_UNKNOWN_CA`, `SECURITY_FLAG_IGNORE_CERT_CN_INVALID`, `SECURITY_FLAG_IGNORE_CERT_DATE_INVALID`). Requests only go to `127.0.0.1` in that mode (see "Requests"), and the delivered build has no such code (D4).
+- **D8 — Certificate**: the server makes a self-signed certificate for `127.0.0.1` at each start (`CertCreateSelfSignCertificate`), never added to a certificate store. Schannel uses the private key from the system's security process, so it cannot be a key held in memory: it is a CNG key named `NotchFixedData-<server PID>` (`NCryptCreatePersistedKey`), deleted (`NCryptDeleteKey`) when the server stops, and replaced at start when a run of the same PID left it (`NCRYPT_OVERWRITE_KEY_FLAG`). The PID in the name keeps two measurements at the same time from replacing each other's key; when the server has to be killed, `scripts/measure.ps1` deletes its key (D14). In fixed-data mode only, each request sets `WINHTTP_OPTION_SECURITY_FLAGS` to accept the certificate (`SECURITY_FLAG_IGNORE_UNKNOWN_CA`, `SECURITY_FLAG_IGNORE_CERT_CN_INVALID`, `SECURITY_FLAG_IGNORE_CERT_DATE_INVALID`). Requests only go to `127.0.0.1` in that mode (see "Requests"), and the delivered build has no such code (D4).
 - **D9 — The data set is written by Rust, in one file**: `src/fixed_data/answers.rs` builds every answer (JSON bodies, the update redirect) from a launch time. It uses nothing else of the crate, so that it is used both by the unit tests, which run the components' real parsers on it (AC52, AC53), and by the server, which includes it (`#[path]`) and serves its answers.
 
 ### Mode
@@ -185,7 +185,7 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 - `-Components clock,gitlab`: passed as `--fixed-data=clock,gitlab`.
 - `-Scale N`: passed to the server as `--scale=N`.
 - `-MemoryOnly`: the memory only, in about a minute: never expanded after 30 s at rest, then 10 s at rest after the tab switches; no CPU measurement and no `--measure-toggle`. It serves to compare memory across configurations and scales (cost of one kept merge request); the CPU, which needs 120 s at rest with a periodic check, is measured by a full run.
-- Memory: checked against the budgets on the measurement after the tab switches; the never-expanded measurement is shown with `info` as its result (AC57). CPU at rest is checked in both, as before.
+- Memory: checked against the budgets of the enabled components (D11) on the measurement after the tab switches; the never-expanded measurement is shown with `info` as its result (AC57), except with `-NoTabs`, where it is the one checked (D12). CPU at rest is checked in both, as before.
 - At rest: 120 s when a component with a periodic check is enabled (Outlook 365, Gmail, the calendars, GitLab), 10 s otherwise; `-IdleSeconds` still overrides it.
 - `-Live`: the delivered `target/release/notch.exe` with the user's settings and accounts, no server, the same phases; every result is `info` and the exit code is 0 (AC58).
 - The mouse is never moved: the island is driven by `--measure-toggle` and `--measure-tabs`, as today. It runs on a desktop of its own (`CreateDesktopW`, then `CreateProcessW` with that desktop in `STARTUPINFO`), never switched to: nothing shows on the user's screen while it expands and switches tabs.
@@ -223,6 +223,36 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 - Measurement build: the mode's few bytes, one `WinHttpSetOption` per request, and no WAM. It measures the delivered code otherwise; WAM's cost is seen with `-Live` only.
 - No new crate. One more `windows` feature, used by the server only: `notch.exe` links nothing more.
 - D10: about 10 MB of private memory given back at rest after the GitLab tab, less after "Home" with a notification. Each collapse that ends a tab or a notification creates a Direct2D factory, a render target and the brushes again at the next frame, once per tab or notification closed; a plain switch between collapsed and "Home" never does, so the CPU of AC10 is unchanged.
+
+## Memory budget per component (AC61 to AC65)
+
+One memory budget for the whole island gave each new component the margin the previous ones had left (issue #46). P2 now sets a base, and each component spec declares the share its component adds. The changes below are in `scripts/` and in the local server only: `notch.exe` is unchanged.
+
+### Decisions for the memory budget per component
+
+- **D11 — The budgets are read from the specs, not copied into the script**: a value copied into `scripts/measure.ps1` would drift from the spec that declares it. The script reads the base from the "Memory base" table of P2 (`specs/principles.md`) and each share from the spec of its component, `specs/*_<id>/spec.md` (the folder carries the component's id, `AGENTS.md`). A component spec declares its share on one line of its "Impact on principles", next to its other P2 points: `- Memory share (P2): private memory < N MB, private working set < N MB.` The budget is the base plus the shares of the enabled components (P2: the shares add up). An enabled component other than the clock with no folder, or with a folder and no share line, stops the script before any measurement and names it (AC64); with every component (no `-Components`), every component of the list of components with a periodic check needs its share.
+- **D12 — `-NoTabs` checks the never-expanded memory**: without the tab switches there is no other memory measurement, and a run that checked no memory budget must not pass (AC63). The never-expanded figures are then checked against the same budgets as the ones after the tab switches; otherwise they stay `info` (AC57).
+- **D13 — The island's exit is caught at start and before each measurement**: `HiddenDesktop.Start` returns the `Process` of the island, got by `Process.GetProcessById` while the handle of `CreateProcessW` is still open, so that an island that quit at once can still be read, with its exit code. When `GetProcessById` no longer finds an island that already quit, the exit code is read from that handle (`GetExitCodeProcess`) and the start fails with it. Before each measurement, the script checks `HasExited`; when the island quit, it stops with `notch.exe quit with exit code N` and fails (AC65). An unknown id in `-Components` is caught before, by D11.
+- **D14 — The key of a killed server is deleted by the script**: the server deletes its key itself when it stops (D8). When it does not stop within 10 s and the script kills it, the script deletes the key `NotchFixedData-<server PID>` from the user's key store (`NCryptOpenStorageProvider`, `NCryptOpenKey`, `NCryptDeleteKey`, through `Add-Type`, as for the hidden desktop), so that nothing is left on the computer.
+
+### Budgets
+
+- `scripts/budgets.ps1`, dot-sourced by `scripts/measure.ps1`: `Get-MemoryBudget -Root <repository> -Components <ids>` returns `@{ PrivateMB; PrivateWorkingSetMB }`, the base plus the shares; it throws naming the component whose share is missing (D11). It reads files only, so that it is tested with Pester on sample specs (`scripts/budgets.Tests.ps1`, AC61, AC62, AC64).
+- `-Live`: the user's components are not known to the script; every result is `info` (AC58) and the budget shown is the base.
+
+### Files changed for the memory budget per component
+
+| File | Change |
+| --- | --- |
+| `specs/principles.md` | P2: the "Memory base" table and the rules of the shares. |
+| `specs/OTK_outlook365/spec.md`, `specs/GML_gmail/spec.md`, `specs/OTC_outlook365_calendar/spec.md`, `specs/GCL_google_calendar/spec.md`, `specs/GLB_gitlab/spec.md` | The "Memory share (P2)" line. |
+| `scripts/budgets.ps1`, `scripts/budgets.Tests.ps1` | New: the budget of the enabled components and its tests. |
+| `scripts/measure.ps1` | Budgets from `budgets.ps1`; `-NoTabs` checks the never-expanded memory; the island's exit caught; the key of a killed server deleted. |
+| `examples/fixed_data/tls.rs` | The key named with the server's PID. |
+
+### Budget impact of the memory budget per component
+
+- `notch.exe`: none. Only the measurement script, its tests and the local server change.
 
 ## DPI and displays
 

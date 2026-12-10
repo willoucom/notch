@@ -78,6 +78,7 @@ The counter, the list, the new mail notification, the "Notify on new mail" optio
 
 - **P2 exception**: "React to system events rather than polling". Gmail push notifications go through a Cloud Pub/Sub topic; for installed applications, Google recommends checking the mailbox periodically instead (<https://developers.google.com/workspace/gmail/api/guides/push>). The mailbox is checked every 60 seconds, as in OTK. Each check is a small request: the unread counter and the latest unread messages.
 - At-rest CPU is measured as P2 defines it for a component with an approved periodic check.
+- Memory share (P2): private memory < 3 MB, private working set < 3 MB.
 - **P6**: reading mail is a "restricted" Gmail access (<https://developers.google.com/workspace/gmail/api/auth/scopes>). Until Google has verified an application for it, Google shows an "unverified app" warning, caps its number of users and makes its sign-in expire after 7 days (<https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification>, <https://developers.google.com/identity/protocols/oauth2>). P6 holds once the author of Notch has had Notch verified by Google, a step of its registration (`docs/maintainer/`) that this spec does not cover. Until then, the component works only for the test users the author declared to Google.
 - **P1**: Google forbids its sign-in page inside an application's own web view (<https://developers.google.com/identity/protocols/oauth2/policies>); it opens in the default browser, Notch has no web engine.
 

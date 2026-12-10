@@ -62,6 +62,7 @@ The events shown, the collapsed indicator, the list and the error states are the
 ## Impact on principles
 
 - **P2 exception (approved)**: as for OTK, Microsoft Graph cannot push changes to a desktop application, so the calendar is checked every 5 minutes, one small request per check. Between checks, the collapsed indicator follows the clock with a one-shot timer that only fires when the indicator changes (an event entering the 15-minute window, each minute before its start, a start, an end).
+- Memory share (P2): private memory < 3 MB, private working set < 3 MB.
 
 ## Impact on existing specs
 

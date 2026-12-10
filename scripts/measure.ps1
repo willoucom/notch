@@ -16,7 +16,9 @@
     first component tab and collapses by itself a few times, then rests:
     measured at rest again (spec SKL, AC42). The memory budgets are checked
     on this last measurement; the never-expanded one is shown for information
-    (AC57). The mouse is never moved, and the island runs on a desktop of
+    (AC57), or checked with -NoTabs (AC63). The memory budget is the base of
+    P2 plus the share each enabled component declares in its spec, read from
+    the specs (AC61, AC62). The mouse is never moved, and the island runs on a desktop of
     its own that is never shown: the screen does not change and the user can
     keep working during the measurement.
 
@@ -61,15 +63,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $PSScriptRoot '..'
+. (Join-Path $PSScriptRoot 'budgets.ps1')
 
-# Budgets (specs/principles.md, P2)
+# Budgets (specs/principles.md, P2); the memory budgets are read from the specs (spec SKL, design D11).
 $BudgetIdleCpu = 0.0          # % of one core
 # A component with an approved periodic check is measured over 120 s or more, with its own budget.
 $PeriodicIdleSeconds = 120
 $BudgetPeriodicIdleCpu = 0.1  # % of one core, strict
 $BudgetToggleCpu = 2.0        # % of one core, expanding and collapsing every 700 ms
-$BudgetPrivateMB = 10
-$BudgetPrivateWorkingSetMB = 8
 
 # Components with a periodic check (specs OTK, GML, OTC, GCL, GLB).
 $Periodic = @('outlook365', 'gmail', 'outlook365_calendar', 'google_calendar', 'gitlab')
@@ -98,9 +99,13 @@ public static class HiddenDesktop {
     static extern bool CreateProcessW(string application, System.Text.StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo info);
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")]
+    static extern bool GetExitCodeProcess(IntPtr process, out uint code);
     const string Name = "NotchMeasure";
     static IntPtr desktop;
-    public static int Start(string exe, string arguments) {
+    // The island's process, opened while the handle of CreateProcessW is still held, so that an
+    // island that quit at once can still be read, with its exit code (design D13).
+    public static System.Diagnostics.Process Start(string exe, string arguments) {
         if (desktop == IntPtr.Zero) {
             // GENERIC_ALL; the handle stays open while the script runs.
             desktop = CreateDesktopW(Name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
@@ -112,24 +117,67 @@ public static class HiddenDesktop {
         ProcessInfo info;
         var command = new System.Text.StringBuilder("\"" + exe + "\" " + arguments);
         if (!CreateProcessW(exe, command, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out info)) throw new System.ComponentModel.Win32Exception();
-        CloseHandle(info.thread);
-        CloseHandle(info.process);
-        return info.processId;
+        try {
+            var process = System.Diagnostics.Process.GetProcessById(info.processId);
+            // Opens the process handle now: Process opens it only when first read.
+            GC.KeepAlive(process.Handle);
+            return process;
+        } catch (ArgumentException) {
+            // Already quit: GetProcessById no longer finds it, its exit code is read from the handle kept.
+            uint code;
+            GetExitCodeProcess(info.process, out code);
+            throw new InvalidOperationException("notch.exe quit with exit code " + code);
+        } finally {
+            CloseHandle(info.thread);
+            CloseHandle(info.process);
+        }
+    }
+}
+
+// The key of a local server that had to be killed (design D14).
+public static class FixedDataKey {
+    [DllImport("ncrypt.dll", CharSet = CharSet.Unicode)]
+    static extern int NCryptOpenStorageProvider(out IntPtr provider, string name, int flags);
+    [DllImport("ncrypt.dll", CharSet = CharSet.Unicode)]
+    static extern int NCryptOpenKey(IntPtr provider, out IntPtr key, string name, int legacyKeySpec, int flags);
+    [DllImport("ncrypt.dll")]
+    static extern int NCryptDeleteKey(IntPtr key, int flags);
+    [DllImport("ncrypt.dll")]
+    static extern int NCryptFreeObject(IntPtr handle);
+    const int AtKeyExchange = 1;
+    const int Silent = 0x40;
+    public static void Delete(int serverId) {
+        IntPtr provider;
+        if (NCryptOpenStorageProvider(out provider, "Microsoft Software Key Storage Provider", 0) != 0) return;
+        IntPtr key;
+        if (NCryptOpenKey(provider, out key, "NotchFixedData-" + serverId, AtKeyExchange, Silent) == 0) {
+            // Frees the key handle as well.
+            NCryptDeleteKey(key, Silent);
+        }
+        NCryptFreeObject(provider);
     }
 }
 '@
 
+# A measurement of an island that quit would read a process that is gone (design D13, AC65).
+function Assert-Running([System.Diagnostics.Process]$Process) {
+    if ($Process.HasExited) { throw "notch.exe quit with exit code $($Process.ExitCode)" }
+}
+
 function Measure-Cpu([System.Diagnostics.Process]$Process, [int]$Seconds) {
+    Assert-Running $Process
     $Process.Refresh()
     $cpuStart = $Process.TotalProcessorTime
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $Seconds
+    Assert-Running $Process
     $Process.Refresh()
     $cpu = ($Process.TotalProcessorTime - $cpuStart).TotalMilliseconds
     return [math]::Round(100 * $cpu / $clock.Elapsed.TotalMilliseconds, 2)
 }
 
 function Measure-Memory([System.Diagnostics.Process]$Process) {
+    Assert-Running $Process
     $Process.Refresh()
     $privateMB = [math]::Round($Process.PrivateMemorySize64 / 1MB, 2)
     # Private working set: resident pages that belong to this process only (not shared DLL pages).
@@ -194,7 +242,12 @@ function Start-Server([string]$Path) {
 function Stop-Server($Server) {
     $process, $port, $output = $Server
     $process.StandardInput.Close()
-    if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id -Force }
+    if (-not $process.WaitForExit(10000)) {
+        # Killed before it could delete its key: deleted here, so that nothing is left (design D14).
+        Stop-Process -Id $process.Id -Force
+        $process.WaitForExit()
+        [FixedDataKey]::Delete($process.Id)
+    }
     return $output.Result
 }
 
@@ -202,9 +255,14 @@ if ($Live) {
     if (-not $Exe) { $Exe = Join-Path $Root 'target\release\notch.exe' }
     if (-not (Test-Path $Exe)) { throw "Binary not found: $Exe (run 'cargo build --release')" }
     $arguments = @()
-    # The user's settings are unknown here: measured as with a periodic check.
+    # The user's settings are unknown here: measured as with a periodic check, the base of P2 shown.
     if ($IdleSeconds -eq 0) { $IdleSeconds = $PeriodicIdleSeconds }
+    $budget = Get-MemoryBudget $Root @('clock')
 } else {
+    $Components = @($Components | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $enabled = if ($Components.Count) { $Components } else { $Periodic }
+    # Before building: an unknown component stops the script at once (AC64).
+    $budget = Get-MemoryBudget $Root $enabled
     if (-not $Exe) { $Exe = Join-Path $Root 'target\measure\release\notch.exe' }
     $serverExe = Join-Path $Root 'target\release\examples\fixed_data.exe'
     if (-not $NoBuild) {
@@ -220,12 +278,12 @@ if ($Live) {
     foreach ($path in $Exe, $serverExe) {
         if (-not (Test-Path $path)) { throw "Binary not found: $path" }
     }
-    $Components = @($Components | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    $enabled = if ($Components.Count) { $Components } else { $Periodic }
     if ($IdleSeconds -eq 0) {
         $IdleSeconds = if (@($enabled | Where-Object { $Periodic -contains $_ }).Count) { $PeriodicIdleSeconds } else { 10 }
     }
 }
+$BudgetPrivateMB = $budget.PrivateMB
+$BudgetPrivateWorkingSetMB = $budget.PrivateWorkingSetMB
 
 if ($MemoryOnly) {
     $NoToggle = $true
@@ -245,18 +303,19 @@ try {
     } else {
         Write-Host "Live: the user's own settings and accounts, at rest $IdleSeconds s, for information"
     }
-    $start = { param([string[]]$Extra) Get-Process -Id ([HiddenDesktop]::Start((Resolve-Path $Exe).Path, ((@($arguments) + @($Extra)) -join ' '))) }
+    $start = { param([string[]]$Extra) [HiddenDesktop]::Start((Resolve-Path $Exe).Path, ((@($arguments) + @($Extra)) -join ' ')) }
 
     $process = & $start @()
     Start-Sleep -Seconds $SettleSeconds
+    # Without the tab switches, the never-expanded memory is the only one: it is checked (AC63).
     if ($MemoryOnly) {
         Start-Sleep -Seconds $MemoryOnlyIdleSeconds
         $privateMB, $privateWorkingSetMB = Measure-Memory $process
-        $results = @(New-MemoryResults ' (never expanded)' $privateMB $privateWorkingSetMB -MemoryInfo)
+        $results = @(New-MemoryResults ' (never expanded)' $privateMB $privateWorkingSetMB -MemoryInfo:(-not $NoTabs))
     } else {
         $idleCpu = Measure-Cpu $process $IdleSeconds
         $privateMB, $privateWorkingSetMB = Measure-Memory $process
-        $results = @(New-IdleResults ' (never expanded)' $idleCpu $privateMB $privateWorkingSetMB -MemoryInfo)
+        $results = @(New-IdleResults ' (never expanded)' $idleCpu $privateMB $privateWorkingSetMB -MemoryInfo:(-not $NoTabs))
     }
 
     if (-not $NoToggle) {

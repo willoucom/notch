@@ -63,6 +63,7 @@ The counter, the list, the new mail notification, the "Notify on new mail" optio
 
 - **P2 exception (approved)**: "React to system events rather than polling". Microsoft Graph can only push change notifications to a public HTTPS endpoint, which a desktop application does not have, so the mailbox is checked every 60 seconds. Each check is a single small request: the unread counter and the 5 latest unread messages.
 - At-rest CPU is measured as P2 defines it for a component with an approved periodic check.
+- Memory share (P2): private memory < 4 MB, private working set < 3 MB.
 
 ## Impact on existing specs
 
