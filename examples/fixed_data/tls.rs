@@ -1,7 +1,7 @@
 //! TLS of the local server through Schannel (spec SKL, design D6, D8): a
 //! self-signed certificate for `127.0.0.1` whose key is a CNG key named
-//! `NotchFixedData`, the server handshake, then records decrypted and
-//! encrypted one by one.
+//! `NotchFixedData-<server PID>`, the server handshake, then records
+//! decrypted and encrypted one by one.
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -13,11 +13,15 @@ use windows::Win32::Foundation::{
 use windows::Win32::Security::Authentication::Identity::*;
 use windows::Win32::Security::Credentials::SecHandle;
 use windows::Win32::Security::Cryptography::*;
-use windows::core::{HRESULT, PCWSTR, PWSTR, w};
+use windows::core::{HRESULT, HSTRING, PCWSTR, PWSTR, w};
 
 /// The CNG key of the certificate: Schannel uses it from the system's
-/// security process, so it cannot be a key held in memory (design D8).
-const KEY_NAME: PCWSTR = w!("NotchFixedData");
+/// security process, so it cannot be a key held in memory (design D8). The
+/// PID keeps two servers at the same time from replacing each other's key,
+/// and is how `scripts/measure.ps1` finds the key of a server it killed (D14).
+fn key_name() -> String {
+    format!("NotchFixedData-{}", std::process::id())
+}
 /// Read size of the socket.
 const CHUNK: usize = 16 * 1024;
 
@@ -53,11 +57,12 @@ impl Identity {
                 credentials: SecHandle::default(),
             };
             let mut handle = NCRYPT_KEY_HANDLE::default();
+            let name = HSTRING::from(key_name());
             NCryptCreatePersistedKey(
                 provider,
                 &mut handle,
                 NCRYPT_RSA_ALGORITHM,
-                KEY_NAME,
+                PCWSTR(name.as_ptr()),
                 AT_KEYEXCHANGE,
                 NCRYPT_OVERWRITE_KEY_FLAG,
             )
@@ -212,7 +217,7 @@ unsafe fn self_signed(key: NCRYPT_KEY_HANDLE) -> io::Result<*mut CERT_CONTEXT> {
         )
         .map_err(io::Error::other)?;
         let blob = CRYPT_INTEGER_BLOB { cbData: size, pbData: name.as_mut_ptr() };
-        let mut container: Vec<u16> = "NotchFixedData\0".encode_utf16().collect();
+        let mut container: Vec<u16> = key_name().encode_utf16().chain([0]).collect();
         let mut provider: Vec<u16> = "Microsoft Software Key Storage Provider\0".encode_utf16().collect();
         let info = CRYPT_KEY_PROV_INFO {
             pwszContainerName: PWSTR(container.as_mut_ptr()),

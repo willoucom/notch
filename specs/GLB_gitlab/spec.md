@@ -175,6 +175,7 @@ Under the component, while it is checked, besides its accounts and the "Notify" 
 ## Impact on principles
 
 - **P2 exception**: "React to system events rather than polling". GitLab tells an application of changes only through webhooks, which call a public web address that a desktop application does not have. The merge requests are checked every 60 seconds, as Gmail's mailbox is (spec GML). At-rest CPU is measured as P2 defines it for a component with an approved periodic check (AC29).
+- Memory share (P2): private memory < 10 MB, private working set < 10 MB. It covers the highest of the measured runs, as GitLab's memory at rest varies from one run to the next (issue #64).
 - **P6 exception, self-managed instances only** (approved by the user, issue #42): "no step in an online admin portal" and "no key or identifier to copy". GitLab offers an installed application no way to sign in to a self-managed instance from its address alone: either the instance's administrator creates an application for Notch and the user copies its ID, or the user creates a personal access token and copies it. Other desktop clients of self-managed GitLab ask for the same (e.g. a personal access token). Everything still happens in the settings panel, which shows what to create; no file is edited. On GitLab.com, P6 holds: Notch relies on a registration made once by its author (`docs/maintainer/`).
 - **P1**: the sign-in page opens in the default browser; Notch has no web engine.
 

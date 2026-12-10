@@ -49,6 +49,13 @@
 - [x] T47 — `Renderer::reset`; `Component::release_device_resources` and `Components::release_device_resources` (headers, pin, notification card), implemented by the components that hold brushes; the island's pill brush as an `Option`; on the collapse that ends a tab or a notification, brushes released then `Renderer::reset` (design D10, AC42, AC57)
 - [x] T48 — `examples/d2d_text_memory.rs`, the test bench of text rendering memory; run it and record its figures below (design D10)
 - [x] T49 — Build in release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, fix findings. With the clock and GitLab on the hidden desktop: the memory sampled during `--measure-tabs` falls back after each collapse that ends the tab; the log shows no drawing error. On screen, with the user's go-ahead: the island, the tab headers, the pin, the GitLab tab and "Home" draw as before after a reset (AC42)
+- [x] T50 — Measure the memory with `scripts/measure.ps1 -NoToggle`, full runs as the check makes them (120 s at rest with a periodic check), medians of 3 runs, never expanded and after the tab switches, for: the clock alone; the clock and each of Outlook 365, Gmail, Outlook 365 calendar, Google Calendar and GitLab; every component. Record the results below (AC61, AC62)
+- [x] T51 — From T50, propose the base and the share of each component; once approved, write the base in P2 (`specs/principles.md`) and the "Memory share (P2)" line in specs OTK, GML, OTC, GCL and GLB (design D11)
+- [x] T52 — `scripts/budgets.ps1`: `Get-MemoryBudget`, the base of P2 plus the shares of the enabled components; `scripts/budgets.Tests.ps1` on sample specs (design D11, AC61, AC62, AC64)
+- [x] T53 — `scripts/measure.ps1`: budgets from `budgets.ps1`, shown next to each figure; `-NoTabs` checks the never-expanded memory; `HiddenDesktop.Start` returns the island's `Process`, its exit checked before each measurement; the key of a killed server deleted (design D11 to D14, AC61 to AC65)
+- [x] T54 — `examples/fixed_data/tls.rs`: the key named `NotchFixedData-<server PID>` (design D8, D14)
+- [x] T55 — `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, `Invoke-Pester scripts`, fix findings
+- [x] T56 — Check AC61 to AC65 with `scripts/measure.ps1`: `-Components clock,gitlab`, every component, `-NoTabs`, `-Components clock,unknown`, the island quitting during a measurement; record the results below
 
 ## Verification results
 
@@ -366,3 +373,62 @@ Measurement build with D10, `scripts/measure.ps1 -NoBuild` on the hidden desktop
 | Every component | 3 `-MemoryOnly` | 13.33 / 10.67 | 21.63 / 14.93 | 30.80 / 20.85 | — |
 
 D10 changes neither the CPU at rest nor the path of AC10 (no reset on a plain switch between collapsed and "Home"): the CPU figures of T46 stand, 0.04 to 0.08 % at rest over 120 s and 0.16 % expanding and collapsing, every component.
+
+### Memory per component (T50)
+
+Measurement build, `scripts/measure.ps1 -NoToggle -NoBuild` on the hidden desktop: full runs, at rest 120 s with a component that has a periodic check, 10 s for the clock alone. 3 runs per configuration. Memory in MB, private memory / private working set; median of the 3 runs. The share is the median after the tab switches minus the clock alone's.
+
+| Configuration | Never expanded | After the tab switches | Runs after the tab switches, private memory | Share |
+| --- | --- | --- | --- | --- |
+| The clock alone | 7.69 / 5.65 | 9.79 / 6.39 | 9.79 / 9.72 / 9.86 | — |
+| The clock and Outlook 365 | 9.12 / 6.90 | 11.80 / 8.12 | 11.80 / 11.62 / 12.06 | 2.01 / 1.73 |
+| The clock and Gmail | 9.33 / 6.95 | 11.75 / 8.19 | 11.75 / 11.92 / 11.58 | 1.96 / 1.80 |
+| The clock and Outlook 365 calendar | 8.91 / 6.68 | 11.15 / 7.70 | 11.31 / 11.03 / 11.15 | 1.36 / 1.31 |
+| The clock and Google Calendar | 9.15 / 6.78 | 11.53 / 7.74 | 11.19 / 11.70 / 11.53 | 1.74 / 1.35 |
+| The clock and GitLab | 11.23 / 8.91 | 15.55 / 13.11 | 15.09 / 18.75 / 15.55 | 5.76 / 6.72 |
+| Every component | 14.84 / 11.79 | 20.84 / 17.03 | 24.91 / 19.09 / 20.84 | — |
+
+Every component: 20.84 / 17.03, against 22.62 / 19.30 for the clock alone plus the sum of the five shares. GitLab's runs part by 3.7 MB of private memory, every component's by 5.8 MB; the other components' by 0.7 MB at most (issue #64).
+
+CPU at rest: two runs over budget, the clock alone never expanded once (0.16 %, budget 0 %) and every component after the tab switches once (0.1 %, budget < 0.1 %); the 40 other measurements are within budget.
+
+The same configurations with `scripts/measure.ps1 -MemoryOnly -NoBuild` (10 s at rest after the tab switches) gave the figures below. GitLab's differ from the full runs': the shares are taken from the full runs, the protocol of the check.
+
+| Configuration | Never expanded | After the tab switches | Runs after the tab switches, private memory | Share |
+| --- | --- | --- | --- | --- |
+| The clock alone | 7.69 / 5.69 | 9.75 / 6.37 | 9.54 / 9.81 / 9.75 | — |
+| The clock and Outlook 365 | 9.13 / 6.78 | 12.11 / 8.11 | 11.79 / 12.11 / 12.22 | 2.36 / 1.74 |
+| The clock and Gmail | 9.62 / 7.17 | 12.14 / 8.28 | 12.14 / 12.45 / 12.12 | 2.39 / 1.91 |
+| The clock and Outlook 365 calendar | 9.18 / 6.64 | 11.69 / 7.91 | 11.95 / 11.50 / 11.69 | 1.94 / 1.54 |
+| The clock and Google Calendar | 9.45 / 6.82 | 11.63 / 7.86 | 11.71 / 11.63 / 11.63 | 1.88 / 1.49 |
+| The clock and GitLab | 10.49 / 8.11 | 17.60 / 13.07 | 16.85 / 18.48 / 17.60 | 7.85 / 6.70 |
+| Every component | 13.43 / 10.57 | 24.33 / 17.55 | 23.49 / 24.41 / 24.33 | — |
+
+Every component: 24.33 / 17.55, against 26.17 / 19.75 for the clock alone plus the sum of the five shares.
+
+### Budgets per component (T51)
+
+From the full runs of T50: the base and each share are the median plus 1 MB, rounded up to a whole MB. GitLab's share starts from its highest run instead of its median, so that no measured run is over (issue #64): 18.75 − 9.79 + 1 for private memory, 14.59 − 6.39 + 1 for the private working set.
+
+| | Private memory | Private working set |
+| --- | --- | --- |
+| Base (P2) | < 11 MB | < 8 MB |
+| OTK | < 4 MB | < 3 MB |
+| GML | < 3 MB | < 3 MB |
+| OTC | < 3 MB | < 3 MB |
+| GCL | < 3 MB | < 3 MB |
+| GLB | < 10 MB | < 10 MB |
+
+### Memory budget per component (T52 to T56)
+
+| AC | How it was checked | Result |
+| --- | --- | --- |
+| AC61 | Pester `budgets.Tests.ps1`, "adds the share of an enabled component". `scripts/measure.ps1 -Components clock,gitlab -NoBuild -MemoryOnly` | Budget 21 / 18 MB shown and checked after the tab switches; 16.71 / 11.89 MB, OK; exit code 0 |
+| AC62 | Pester `budgets.Tests.ps1`, "adds the shares of every enabled component". `scripts/measure.ps1 -NoBuild -NoToggle`, every component | Budget 34 / 30 MB; 19.56 / 16.05 MB after the tab switches, OK; CPU at rest 0.03 % and 0.07 % over 120 s; exit code 0 |
+| AC63 | `scripts/measure.ps1 -Components clock -NoBuild -NoToggle -NoTabs` | The never-expanded memory is checked: 8.07 / 5.95 MB against 11 / 8 MB, OK instead of `info` |
+| AC64 | Pester `budgets.Tests.ps1`, "stops on an unknown component". `scripts/measure.ps1 -Components clock,unknown -NoBuild` | Stops before starting the server: "Unknown component: unknown (no spec folder specs/CODE_unknown)"; exit code 1 |
+| AC65 | `scripts/measure.ps1 -Components clock -NoBuild -NoToggle -IdleSeconds 3 -Exe C:\Windows\System32\whoami.exe`: a program that quits at once with an error, in place of the island | "notch.exe quit with exit code 1" before any measurement; exit code 1. The same `HiddenDesktop` class with a 2 s pause before `GetProcessById`, so that the program has quit when it is looked up: `GetProcessById` fails and the start fails with "notch.exe quit with exit code 1", read from the kept handle |
+
+Design D14: the local server started by hand, then killed with `Stop-Process -Force`. `certutil -user -csp "Microsoft Software Key Storage Provider" -key` lists `NotchFixedData-<server PID>` while it runs and after the kill; after `[FixedDataKey]::Delete`, the class of `scripts/measure.ps1`, it lists no `NotchFixedData` key. No key was left by the 42 runs of T50.
+
+`cargo clippy --all-targets -- -D warnings` with and without `--features fixed-data`, `cargo test` with and without it (192 and 190 tests), and `Invoke-Pester scripts` (24 tests) pass (T55).

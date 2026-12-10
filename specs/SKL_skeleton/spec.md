@@ -10,6 +10,8 @@ The island often covers other applications: the user can minimize it to a thin l
 
 Its memory at rest depends on what the components show: the number of unread messages, of events, of merge requests. So that the P2 budgets are checked on the same content at every run and on any computer, a measurement build shows a fixed data set instead of the user's accounts.
 
+Its memory at rest also depends on which components are enabled: each one adds its own share. So that adding a component does not eat into a margin the others already used, the memory budget is the base of P2 plus the share of each enabled component.
+
 ## Expected behavior
 
 - On launch, a black shape appears at the top of the primary monitor, horizontally centered, stuck to the top edge. Only its bottom corners are rounded.
@@ -112,6 +114,9 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - The periodic checks of the components happen at the same times as with an account, and each one gets the same data: nothing changes after launch and no notification shows.
 - It keeps its settings and sign-ins apart from the delivered build's, as a debug build does: it changes neither.
 - `scripts/measure.ps1` measures the measurement build with the fixed data set: at rest, never expanded, then at rest after the tab switches of `--measure-tabs` (AC42). The memory budgets of P2 are checked on the measurement after the tab switches; the never-expanded measurement is shown for information. With a component that has a periodic check enabled, the measurement at rest lasts 120 s.
+- The memory budget it checks is the base of P2 plus the share of each component enabled for the measurement, as its spec declares it. It shows that budget next to each figure.
+- Asked not to switch tabs, it checks the memory budgets on the never-expanded measurement, so that no run passes without a memory check.
+- Given a component id it does not know, it stops before measuring and names that id. When the island quits during a measurement, it stops and says so, with the island's exit code, instead of measuring a process that is gone.
 - `scripts/measure.ps1 -Live` measures the delivered release build with the user's own settings and accounts, the same way, and shows the figures for information, without checking them against the budgets. It is the only measurement that includes signing in to the services, which the local server does not replace.
 - Neither measurement moves the mouse.
 
@@ -177,6 +182,11 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **AC58** — Given the delivered release build and the user's own accounts, when `scripts/measure.ps1 -Live` runs, then it shows the same figures for information and does not check them against the budgets.
 - **AC59** — Given the delivered release build started with `--fixed-data`, then it ignores the argument and starts with its own settings and accounts.
 - **AC60** — Given a measurement build started with `--fixed-data` and no local server, then each component with an account shows what it shows when the network is cut.
+- **AC61** — Given `scripts/measure.ps1 -Components clock,gitlab`, when it runs, then the memory budgets it shows and checks after the tab switches are the base of P2 plus the share of GitLab declared in spec GLB.
+- **AC62** — Given `scripts/measure.ps1` with every component, when it runs, then the memory budgets it shows and checks after the tab switches are the base of P2 plus the shares declared in specs OTK, GML, OTC, GCL and GLB.
+- **AC63** — Given `scripts/measure.ps1 -NoTabs`, when it runs, then it checks the memory budgets on the never-expanded figures, and fails when they are over.
+- **AC64** — Given `scripts/measure.ps1 -Components clock,unknown`, when it runs, then it stops before any measurement, names `unknown` as an unknown component and fails.
+- **AC65** — Given a measurement where the island quits before it is measured, then `scripts/measure.ps1` stops, says the island quit with its exit code, and fails.
 
 ## Impact on existing specs
 
@@ -189,10 +199,13 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **MBX, CAL**: their lists are on the main tab, below the "Home" header row instead of right below the clock; nothing else changes. The expanded island is higher by the height of the header row.
 - **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged.
 - **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
-- **OTK**, **GML**, **OTC**, **GCL**, **GLB**, **UPD**: none. Their behavior is unchanged; in a measurement build started with `--fixed-data`, they show the fixed data set instead of their accounts (AC52 to AC55).
-- **Principles, P2**: the budgets are checked by `scripts/measure.ps1` on a measurement build with the fixed data set, after the tab switches (AC57). The budgets are unchanged.
+- **OTK**, **GML**, **OTC**, **GCL**, **GLB**, **UPD**: none in their behavior; in a measurement build started with `--fixed-data`, they show the fixed data set instead of their accounts (AC52 to AC55).
+- **Principles, P2**: the budgets are checked by `scripts/measure.ps1` on a measurement build with the fixed data set, after the tab switches (AC57). The memory budgets become a base, the island with the clock and the update checks, plus a share per enabled component, declared in the component's spec (AC61, AC62).
+- **OTK**, **GML**, **OTC**, **GCL**, **GLB**: each spec declares its component's memory share, private memory and private working set, measured with the fixed data set after the tab switches (AC61, AC62). Their behavior is unchanged.
 
 ## Changes
+
+- Memory budget per component (AC61 to AC65, issue #46): one fixed memory budget for the whole island left less margin to each new component. The budget is now the base of P2 plus a share per enabled component. `scripts/measure.ps1` also no longer passes a run that checked no memory budget, nor one whose island quit.
 
 - Measurement with a fixed data set (section "Measurement with a fixed data set", AC52 to AC60, issue #46): the memory measured at rest depended on the user's mail, events and merge requests, and was taken on an island never expanded. AC9 is replaced by AC57.
 

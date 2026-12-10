@@ -76,6 +76,7 @@ The events shown, the collapsed indicator, the list, the several accounts and th
 
 - **P2 exception**: "React to system events rather than polling". Google Calendar sends its push notifications to an HTTPS server with a valid SSL certificate (<https://developers.google.com/workspace/calendar/api/guides/push>); a desktop application has none. The calendar is checked every 5 minutes, as in OTC, one small request per account and per check. Between checks, the collapsed indicator follows the clock (spec CAL).
 - At-rest CPU is measured as P2 defines it for a component with an approved periodic check.
+- Memory share (P2): private memory < 3 MB, private working set < 3 MB.
 - **P6**: reading calendar events is a "sensitive" Google access, which needs Google's verification of the application before any Google account can grant it outside its test users (<https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification>). As for Gmail, P6 holds once the author of Notch has had Notch verified by Google (issue #26); until then, the component works only for the test users the author declared to Google.
 - **P1**: Google's sign-in page opens in the default browser, as for Gmail.
 
