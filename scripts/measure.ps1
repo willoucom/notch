@@ -72,8 +72,8 @@ $PeriodicIdleSeconds = 120
 $BudgetPeriodicIdleCpu = 0.1  # % of one core, strict
 $BudgetToggleCpu = 2.0        # % of one core, expanding and collapsing every 700 ms
 
-# Components with a periodic check (specs OTK, GML, OTC, GCL, GLB).
-$Periodic = @('outlook365', 'gmail', 'outlook365_calendar', 'google_calendar', 'gitlab')
+# Components with a periodic check (specs OTK, GML, OTC, GCL, GLB, GHB).
+$Periodic = @('outlook365', 'gmail', 'outlook365_calendar', 'google_calendar', 'gitlab', 'github')
 
 # Startup work (first checks of the enabled components) is over after this delay.
 $SettleSeconds = 3

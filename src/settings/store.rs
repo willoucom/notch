@@ -20,6 +20,9 @@ pub struct Settings {
     pub texts: Vec<Vec<String>>,
     /// One list per `REGISTRY` entry: its ignored items (empty without an item list).
     pub ignored: Vec<Vec<String>>,
+    /// One pair per `REGISTRY` entry: its editable list's entries and the list
+    /// it keeps for itself (`Extras::entries`, `Extras::memory`).
+    pub lists: Vec<(Vec<String>, Vec<String>)>,
     pub updates: Updates,
 }
 
@@ -109,6 +112,13 @@ fn parse(text: &str) -> Settings {
                 None => Vec::new(),
             })
             .collect(),
+        lists: REGISTRY
+            .iter()
+            .map(|descriptor| {
+                let list = |id: Option<&str>| id.and_then(|id| raw(text, &format!("{}.{id}", descriptor.id))).map(split_items).unwrap_or_default();
+                (list(descriptor.extras.entries.as_ref().map(|entries| entries.id)), list(descriptor.extras.memory))
+            })
+            .collect(),
         updates: Updates {
             check: value(text, UPDATES_KEY).unwrap_or(true),
             notified: raw(text, NOTIFIED_KEY).filter(|version| !version.is_empty()).map(String::from),
@@ -130,7 +140,7 @@ pub fn save(settings: &Settings) -> io::Result<()> {
 }
 
 fn text(settings: &Settings) -> String {
-    let Settings { enabled, options, texts, ignored, updates } = settings;
+    let Settings { enabled, options, texts, ignored, lists, updates } = settings;
     let mut text = String::new();
     for (index, descriptor) in REGISTRY.iter().enumerate() {
         let id = descriptor.id;
@@ -144,6 +154,13 @@ fn text(settings: &Settings) -> String {
         }
         if descriptor.extras.items.is_some() {
             text += &format!("{id}.{IGNORED}={}\n", ignored.get(index).map(|items| items.join(",")).unwrap_or_default());
+        }
+        let (entries, memory) = lists.get(index).cloned().unwrap_or_default();
+        if let Some(list) = &descriptor.extras.entries {
+            text += &format!("{id}.{}={}\n", list.id, entries.join(","));
+        }
+        if let Some(key) = descriptor.extras.memory {
+            text += &format!("{id}.{key}={}\n", memory.join(","));
         }
     }
     text += &format!("{UPDATES_KEY}={}\n", u8::from(updates.check));
@@ -177,9 +194,21 @@ mod tests {
         // CMP AC9: every component enabled, except the ones that sign in.
         let settings = parse("");
         for (descriptor, enabled) in REGISTRY.iter().zip(&settings.enabled) {
-            let signs_in = matches!(descriptor.id, "outlook365" | "outlook365_calendar" | "gmail" | "google_calendar" | "gitlab");
+            let signs_in = matches!(descriptor.id, "outlook365" | "outlook365_calendar" | "gmail" | "google_calendar" | "gitlab" | "github");
             assert_eq!(*enabled, !signs_in, "{}", descriptor.id);
         }
+    }
+
+    #[test]
+    fn github_lists_survive_a_restart() {
+        // GHB AC21: the watched repositories, and the issues opened from Notch.
+        let index = REGISTRY.iter().position(|descriptor| descriptor.id == "github").unwrap();
+        let mut settings = parse("");
+        settings.lists[index] = (vec!["acme/app@1796848305".into(), "o/n@1".into()], vec!["me:I_1".into()]);
+        let saved = text(&settings);
+        assert!(saved.contains("github.repos=acme/app@1796848305,o/n@1\n"));
+        assert!(saved.contains("github.opened=me:I_1\n"));
+        assert_eq!(parse(&saved).lists[index], settings.lists[index]);
     }
 
     #[test]

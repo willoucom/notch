@@ -302,9 +302,18 @@ impl App {
         } else if response.redraw {
             self.redraw();
         }
+        if response.lists {
+            self.components.sync_lists();
+            self.save_settings();
+        }
         if response.accounts {
             settings::window::set_accounts(&self.components.accounts());
             settings::window::set_items(&self.components.items());
+            settings::window::set_sign_in_codes(&self.components.sign_in_codes());
+            settings::window::set_entries(&self.components.entries());
+            for (index, result) in self.components.take_entry_results() {
+                settings::window::set_entry_result(index, result);
+            }
             let (results, prompt) = self.components.take_panel_requests();
             for (index, result) in results {
                 if result.is_err() && prompt.as_ref().is_some_and(|(prompted, _, _)| *prompted == index) {
@@ -402,6 +411,7 @@ impl App {
             options: self.components.options().to_vec(),
             texts: self.components.texts().to_vec(),
             ignored: self.components.ignored().to_vec(),
+            lists: self.components.lists().to_vec(),
             updates: self.updates.clone(),
         });
     }
@@ -580,6 +590,22 @@ pub fn add_account_with(index: usize, request: components::AccountRequest) {
     });
 }
 
+/// "Add" next to an editable list of the settings panel (spec GHB "Settings").
+pub fn add_entry(index: usize, text: &str) {
+    with_app(|app| {
+        let response = app.components.add_entry(index, text);
+        app.apply(response);
+    });
+}
+
+/// "Remove" on an entry of an editable list.
+pub fn remove_entry(index: usize, entry: &str) {
+    with_app(|app| {
+        let response = app.components.remove_entry(index, entry);
+        app.apply(response);
+    });
+}
+
 /// "Remove" in the settings panel (spec CMP, AC19).
 pub fn remove_account(index: usize, address: &str) {
     with_app(|app| {
@@ -598,6 +624,8 @@ fn open_settings() {
                     accounts: a.components.accounts(),
                     texts: a.components.texts().to_vec(),
                     items: a.components.items(),
+                    codes: a.components.sign_in_codes(),
+                    entries: a.components.entries(),
                     updates: a.installed.then_some(a.updates.check),
                 }
             })
@@ -698,7 +726,7 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
             hwnd,
             renderer,
             pill_brush: None,
-            components: Components::new(saved.options, saved.texts, saved.ignored),
+            components: Components::new(saved.options, saved.texts, saved.ignored, saved.lists),
             tray: None,
             appbar: None,
             expanded: false,
