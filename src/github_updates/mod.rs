@@ -142,7 +142,14 @@ fn run(receiver: Receiver<Message>, network: Sender<Message>, post: impl Fn(Upda
         return;
     }
     let cookie = watch_network(network);
-    serve(&receiver, latest, install::install, post, crate::log::event);
+    // What the check freed goes back to Windows (spec SKL, design D15); here
+    // rather than in `serve`, so that its tests stay off the process heap.
+    let check = || {
+        let result = latest();
+        crate::memory::give_back();
+        result
+    };
+    serve(&receiver, check, install::install, post, crate::log::event);
     if let Some(cookie) = cookie {
         let _ = NetworkInformation::RemoveNetworkStatusChanged(cookie);
     }

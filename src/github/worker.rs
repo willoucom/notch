@@ -150,6 +150,8 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
                 break;
             }
             due = Instant::now() + PERIOD;
+            // What the round freed goes back to Windows (spec SKL, design D15).
+            crate::memory::give_back();
         }
         let message = match receiver.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => message,

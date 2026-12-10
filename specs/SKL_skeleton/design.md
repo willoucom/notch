@@ -33,11 +33,44 @@
 
 Found while measuring the memory after the tab switches (AC57, T46): with the GitLab tab shown once, about 14 MB more stay at rest than after expanding on "Home" only (26 MB against 12.7 MB, the clock and GitLab, fixed data set).
 
-- **Cause**: software Direct2D keeps private memory for the text drawn in one frame, about 65 KB per `DrawTextLayout`, and gives it back only when its factory (`ID2D1Factory`) is released. Releasing the render target, the text layouts, the DirectWrite factory, `Flush` between draws, the heap's free memory (`HeapSetInformation` with `HeapOptimizeResources`) or the segment heap gives nothing back. The amount follows the number of texts of the largest frame, not the surface size or the text, and does not grow from frame to frame: the GitLab board, about 150 texts in one frame, leaves about 10 MB. `examples/d2d_text_memory.rs` shows it without a window.
+- **Cause**: software Direct2D keeps private memory for the text drawn in one frame, about 65 KB per `DrawTextLayout`, and gives it back only when its factory (`ID2D1Factory`) is released. While the factory lives, releasing the render target, the text layouts, the DirectWrite factory, `Flush` between draws, the heap's free memory (`HeapSetInformation` with `HeapOptimizeResources`) or the segment heap gives nothing back. Once the factory is released, `HeapOptimizeResources` does give back what the heap kept (D15, issue #64). The amount follows the number of texts of the largest frame, not the surface size or the text, and does not grow from frame to frame: the GitLab board, about 150 texts in one frame, leaves about 10 MB. `examples/d2d_text_memory.rs` shows it without a window.
 - **Decision D10 — A new Direct2D factory once a tab or a notification is gone**: when the island collapses and a component tab or a notification has just ended (the collapse that already shrinks the surface, section "Tabs"), `Renderer::reset` creates a new factory and DC render target, then replaces the previous ones, which are released, and binds the new target to the current DIB: if the creation fails, the previous ones are kept. The DIB and its DC are kept.
 - **Brushes**: every brush is bound to the factory that made it, and holds it. Before the reset, the island releases its pill brush and asks every holder to release its own: `Components::release_device_resources` calls `Component::release_device_resources` (new method, empty by default) on every enabled component, and releases those of the tab headers, the pin and the notification card. Each holder already makes its brushes at its first frame when it has none (`brush: Option<…>`, `brushes: Option<…>`): it makes them again at the next one. The island's pill brush becomes an `Option` made the same way.
 - **Not on a plain switch between collapsed and "Home"**: that switch keeps today's single frame (AC10). "Home" draws a few dozen texts at most, which keep under 2 MB.
+- **Given back to Windows**: the memory the factory frees goes back to the process heap, not to Windows; D15 gives it back.
 - **Test bench**: `examples/d2d_text_memory.rs [texts] [width] [height] [frames] [same] [flush]` builds a software DC render target and its DIB as `Renderer` does, draws the given number of text layouts on a surface of the given size, binds it back to a small surface, then releases the target, the Direct2D factory and the DirectWrite factory, printing the private memory and the working set after each step (`K32GetProcessMemoryInfo`). It uses only `windows` features already enabled.
+
+### Heap memory given back (issue #64)
+
+Found while setting the memory shares (T50): with the clock and GitLab, the private memory at rest after the tab switches differed by 3.7 MB from one run to the next, against 0.7 MB at most for the other components, so that GitLab's share had to cover its worst run.
+
+- **Cause**: measured with a probe that walked every heap of the measurement build (`HeapWalk`, `VirtualQuery`), never committed. At rest after the tab switches, the blocks in use in the process heap are the same in every run (3.9 to 4.15 MB, about 19,400 blocks), as is the private memory outside the heaps (1.4 to 1.9 MB). What differs is the free memory the process heap keeps committed: 5 to 9 MB. The memory software Direct2D frees with its factory (D10) goes back to the heap, which gives a page back to Windows only when it is wholly free; blocks still in use, allocated meanwhile by the island and by the workers, are spread through that memory and hold different pages from one run to the next, as the threads' allocations interleave differently. Each later round of a worker frees its own buffers the same way: about 1 MB moves at each round.
+- **Decision D15 — The process heap gives back its free memory after a reset and after every round**: `memory::give_back()` (new module `src/memory.rs`) calls `HeapSetInformation(GetProcessHeap(), HeapOptimizeResources, …)` with a `HEAP_OPTIMIZE_RESOURCES_INFORMATION` of version 1, declared in the module as the `windows` crate does not have it. Windows then decommits the heap's free pages it can (<https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsetinformation>). It is called:
+  - by the island in `reset_renderer`, after `Renderer::reset`, once the previous factory is released;
+  - by each worker after a round of checks, before it sleeps: GitLab (`gitlab::worker`), Gmail and Google Calendar (`google::worker`), Outlook 365 and Outlook 365 calendar (`microsoft365::worker`), GitHub (`github::worker`), and the update checks (`github_updates`).
+- **The process heap only**: the free memory that differs from run to run is in it; the other heaps of the process hold less than 1.5 MB together. Called on every heap, `HeapOptimizeResources` gave back no more.
+- **Not `HeapCompact`**: measured alone on the process heap, it gives nothing back; with `HeapOptimizeResources`, nothing more than `HeapOptimizeResources` alone.
+- **Not the segment heap**: it would change every allocation of the process through the manifest, and D10 found that it does not give back Direct2D's text memory either.
+- **Not on a plain switch between collapsed and "Home"**: as D10, so that the path of AC10 is unchanged.
+- **Not on a timer**: P2 allows no timer at rest; the reset and the rounds are the moments that free memory.
+
+Measured with the probe, the clock and GitLab, 3 runs, 30 s after launch: `HeapOptimizeResources` on the process heap takes the private memory from 15.27 to 15.99 MB down to 11.45 to 11.82 MB, and the private working set from 11.46 to 11.88 MB down to 9.64 to 9.99 MB, in 0.3 to 0.8 ms. `HeapCompact` alone left the three runs at 13.77 to 17.91 MB.
+
+#### Files changed for the heap memory given back
+
+| File | Change |
+| --- | --- |
+| `src/memory.rs` | New: `give_back`. |
+| `src/main.rs` | `mod memory`. |
+| `src/island.rs` | `reset_renderer` calls `memory::give_back` after `Renderer::reset`. |
+| `src/gitlab/worker.rs`, `src/google/worker.rs`, `src/microsoft365/worker.rs`, `src/github/worker.rs`, `src/github_updates/mod.rs` | `memory::give_back` after a round, before the worker sleeps. |
+| `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs`, `examples/outlook365_probe.rs` | Include `src/memory.rs`, as they include the workers. |
+
+#### Budget impact of the heap memory given back
+
+- Memory: at rest after the tab switches, about 4 MB less private memory and 2 MB less private working set with the clock and GitLab, and runs within 0.4 MB of each other instead of 3.7 MB. Measured again with `scripts/measure.ps1` in the verification; the shares of P2 are revised from those figures in issue #65, not here.
+- CPU: under 1 ms once per tab or notification closed, and once per round of a worker (every 60 s at most); nothing at rest otherwise. The path of AC10 is unchanged.
+- No new crate and no new `windows` feature: `HeapSetInformation` and `GetProcessHeap` are in `Win32_System_Memory`, already enabled.
 
 ## Hover
 

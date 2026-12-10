@@ -162,6 +162,8 @@ fn run<T: Clone>(
                 break;
             }
             due = Instant::now() + service.period;
+            // What the round freed goes back to Windows (spec SKL, design D15).
+            crate::memory::give_back();
         }
         let first = match receiver.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => message,

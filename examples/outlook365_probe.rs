@@ -17,6 +17,8 @@ mod events;
 mod inbox;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/memory.rs"]
+mod memory;
 #[path = "../src/storage.rs"]
 mod storage;
 #[path = "../src/fixed_data/mod.rs"]
