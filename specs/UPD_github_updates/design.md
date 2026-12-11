@@ -9,7 +9,7 @@
 - `src/components/notifications.rs`: `Sender` becomes an enum, so that update notifications can be dropped (NTF AC12).
 - `src/island.rs`: starts and stops the worker, handles its updates (`WM_GITHUB_UPDATES`), sends the notifications.
 - `src/settings/store.rs`: `github_updates` and `github_updates.notified` keys.
-- `src/settings/window.rs`: "Check for updates" checkbox under "Start at sign-in" (CMP AC20, AC21).
+- `src/settings/panel.rs`: "Check for updates" checkbox under "Start at sign-in" (CMP AC20, AC21); in `src/settings/window.rs` until issue #44 (spec CMP, design "Settings in the island").
 - `src/main.rs`: `mod github_updates`.
 - `installer/notch.iss`: relaunch after an update (D5).
 

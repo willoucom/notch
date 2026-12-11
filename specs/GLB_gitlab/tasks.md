@@ -118,8 +118,8 @@ The author chose to have every criterion checked by unit tests rather than by ha
 | AC32 | `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_lead_to_a_sign_in` |
 | AC33 | `gitlab::auth::tests::token_scopes`, `components::gitlab::tests::add_account_entries` |
 | AC34 | `gitlab::auth::tests::token_scopes`, `query_refusals`, `components::gitlab::tests::add_errors_are_told` |
-| AC35 | `gitlab::worker::tests::refused_sign_in_tells_its_way`, `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_lead_to_a_sign_in`, `settings::window::tests::one_way_checked_at_a_time` |
-| AC36 | `settings::window::tests::application_to_create_on_a_self_managed_instance`, `gitlab::tests::token_page_fills_name_and_scope` |
+| AC35 | `gitlab::worker::tests::refused_sign_in_tells_its_way`, `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_lead_to_a_sign_in`, `settings::panel::tests::one_way_checked_at_a_time` |
+| AC36 | `settings::panel::tests::application_to_create_on_a_self_managed_instance`, `gitlab::tests::token_page_fills_name_and_scope` |
 | AC37 | `gitlab::worker::tests::accounts_listed_without_their_secret`, `gitlab::store::tests::kept_sign_in_round_trip` |
 
 ### T9 — Sign-in that cannot start

@@ -16,16 +16,18 @@ Its memory at rest also depends on which components are enabled: each one adds i
 
 - On launch, a black shape appears at the top of the primary monitor, horizontally centered, stuck to the top edge. Only its bottom corners are rounded.
 - Collapsed shape: 200 × 32 DIP, radius 14 DIP.
-- Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec OTK). A component's tab may make it wider (see "Tabs").
+- Expanded shape: 420 DIP wide, radius 28 DIP; 110 DIP high at least, higher when a component shows content below the clock (spec OTK). A component's tab may make it wider (see "Tabs"), and the settings panel higher (spec CMP).
 - The island switches from one shape to the other at once, with no animation: no intermediate shape is drawn.
 - Components may show indicators on the left and on the right of the collapsed island, around the clock (specs OTK, OTC).
 - Right-clicking the island opens the access menu (spec CMP).
+- The expanded island collapses when the mouse leaves it, except while a text field of the settings panel is typed in, and after "Settings…" until the mouse has entered and left it (spec CMP, "Settings in the island").
 
 ### Tabs
 
 - A component may add a tab of its own to the expanded island (e.g. GitLab, spec GLB). The **main tab** is what the expanded island shows otherwise: the clock and the components' lists.
 - The expanded island always shows a row of tab headers below the clock: "Home" for the main tab first, then the components' tabs in the settings panel order. "Home" is shown even when no enabled component adds a tab. The header of the shown tab is highlighted. The clock stays at the top on every tab.
-- Every time the island expands, it shows the main tab.
+- Every time the island expands, it shows the main tab, unless the settings panel is open: it then shows the panel (spec CMP, "Settings in the island").
+- The settings panel shows in the place of a tab, opened and closed by the gear just left of the clock (spec CMP). While it is shown, no tab header is highlighted.
 - Clicking a tab header shows that tab at once, in a single frame, with no animation. The island takes the size the tab needs, staying centered at the top of the screen; it is never wider than its monitor.
 - Clicking a tab header does not take focus.
 - A notification (spec NTF) shows no tab header.
@@ -126,7 +128,7 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **AC2** — Given the collapsed island, when the mouse enters the shape, then it expands at once.
 - **AC3** — Given the expanded island, when the mouse leaves the shape, then it collapses at once.
 - **AC4** — Given a quick enter then leave, then the island ends collapsed, with no intermediate shape drawn.
-- **AC5** — Given an active window (e.g. an editor), when the island is clicked, then the active window keeps the focus.
+- **AC5** — Replaced by AC66 (a text field of the settings panel takes the focus).
 - **AC6** — Given a transparent area of the island surface, when it is clicked, then the click reaches the window below.
 - **AC7** — Given the application is running, then it appears neither in the taskbar nor in Alt+Tab.
 - **AC8** — Given a display at 100 %, 150 % then 200 % scale, then the island is sharp and keeps its DIP dimensions; a scale change at runtime repositions it.
@@ -187,6 +189,7 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **AC63** — Given `scripts/measure.ps1 -NoTabs`, when it runs, then it checks the memory budgets on the never-expanded figures, and fails when they are over.
 - **AC64** — Given `scripts/measure.ps1 -Components clock,unknown`, when it runs, then it stops before any measurement, names `unknown` as an unknown component and fails.
 - **AC65** — Given a measurement where the island quits before it is measured, then `scripts/measure.ps1` stops, says the island quit with its exit code, and fails.
+- **AC66** — Given an active window (e.g. an editor), when the island is clicked anywhere but in a text field of the settings panel (spec CMP, AC29), its menu not opened, then the active window keeps the focus.
 
 ## Impact on existing specs
 
@@ -196,6 +199,7 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.
 - **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications. A notification shows no tab header (AC39) and no pin (AC51).
 - **GLB**: the GitLab component adds the first tab (AC36 to AC41).
+- **CMP**: the settings panel shows in the island in the place of a tab, opened by a gear left of the clock; the island stays expanded while one of its text fields is typed in, which is the only click that takes the focus (AC66, CMP AC23 to AC34).
 - **MBX, CAL**: their lists are on the main tab, below the "Home" header row instead of right below the clock; nothing else changes. The expanded island is higher by the height of the header row.
 - **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged.
 - **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
@@ -204,6 +208,8 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **OTK**, **GML**, **OTC**, **GCL**, **GLB**: each spec declares its component's memory share, private memory and private working set, measured with the fixed data set after the tab switches (AC61, AC62). Their behavior is unchanged.
 
 ## Changes
+
+- Settings in the island (issue #44, spec CMP AC23 to AC34): the expanded island has a gear left of the clock, the settings panel shows in the place of a tab, and a click in one of its text fields takes the focus, so that the user can type. AC5 is replaced by AC66, which keeps it for every other click.
 
 - Memory budget per component (AC61 to AC65, issue #46): one fixed memory budget for the whole island left less margin to each new component. The budget is now the base of P2 plus a share per enabled component. `scripts/measure.ps1` also no longer passes a run that checked no memory budget, nor one whose island quit.
 

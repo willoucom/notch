@@ -50,7 +50,7 @@ Not settled by any official source; checked with `examples/gitlab_probe.rs` on G
 | `src/components/gitlab/board.rs` | Tab layout and drawing; click targets (merge request, Copy, sign-in rows). |
 | `src/components/mod.rs` | `REGISTRY` entry (D11); the tab methods of `Component`; text and list options of `Descriptor` (see "Settings"). |
 | `src/island.rs` | Tab state, header row, surface size per tab (D9, SKL design "Tabs"). |
-| `src/settings/window.rs` | "Add account" prompt of GitLab, its error line, text option, project list. |
+| `src/settings/panel.rs` | "Add account" prompt of GitLab, its error line, text option, project list (in `src/settings/window.rs` until issue #44). |
 | `src/settings/store.rs` | Text values (`gitlab.review_command`, `gitlab.ignored`). |
 | `src/main.rs` | `mod credentials; mod gitlab; mod oauth;`. |
 | `build.rs` | Also decrypts `secrets/gitlab.enc.env` (D7). |
@@ -144,7 +144,8 @@ Specified for the island in `specs/SKL_skeleton/design.md`, section "Tabs". For 
   - a line below shows "Continue in your browser" or "Checking the token…" while the worker works, then the failure text, in the panel's text color; a success hides the prompt and lists the account (CMP AC18). Enter runs the shown step's button.
 - "Review command": a label and an edit control; the value is saved when the control loses the focus or the panel closes (`EN_KILLFOCUS`).
 - "Projects": a list view with checkboxes (`LVS_EX_CHECKBOXES`), 8 rows high, sorted by path; a change of a checkbox (`LVN_ITEMCHANGED`) ignores or shows the project at once.
-- The panel receives the component's projects and the result of a prompt as it receives the accounts (`set_accounts`): `set_items`, `set_add_result`. The panel's "Add account" button asks the component, which answers with the prompt to open (`Component::take_prompt`), as do checking "GitLab" with no kept account and the tab's sign-in and "token has expired" rows; the island then opens the panel with `open_add_account(index, address, token)` from a message posted to itself, once its state is no longer borrowed.
+- Since issue #44, the panel is drawn in the island (spec CMP, design "Settings in the island"): its edit controls are drawn text fields, its list view a list of checkbox rows, its buttons and radio buttons drawn too; what they do is unchanged.
+- The panel receives the component's projects and the result of a prompt as it receives the accounts (`set_accounts`): `set_items`, `set_add_result`. Since issue #44, it reads them at each layout and lists every project, with no 8-row limit; the island opens the prompt at once, without a posted message (spec CMP, design "Settings in the island", D3 and "Messages"). The panel's "Add account" button asks the component, which answers with the prompt to open (`Component::take_prompt`), as do checking "GitLab" with no kept account and the tab's sign-in and "token has expired" rows; the island then opens the panel with `open_add_account(index, address, token)` from a message posted to itself, once its state is no longer borrowed.
 
 ## System APIs
 

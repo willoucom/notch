@@ -15,6 +15,13 @@
 - [x] T13 — Check AC9 and AC17 to AC19 by hand with the Gmail component, record the results below
 - [x] T14 — Settings panel: "Check for updates" checkbox under "Start at sign-in", only in a copy installed by the installer (spec UPD, design D1), routed to `island.rs` to start or stop the update worker (AC20, AC21, AC22)
 - [x] T15 — Check AC20 to AC22 by hand on an installed copy and on a copy outside the install folder, record the results below
+- [x] T16 — Gear left of the clock, drawn and hit-tested with the pin; `Frame::gear`; no header highlighted while the panel is shown; `Components::set_settings`, `gear_hit`, `header_hit`, `show_tab`, `panel_data` (AC23, AC24, AC25)
+- [x] T17 — `settings::panel`: rows from `Data`, drawing, click targets and commands, scroll and its bar (AC4, AC6, AC7, AC12, AC17 to AC22, AC24, AC26, AC31)
+- [x] T18 — Text fields: editing, caret, paste, dots for the token; GitLab's prompt, text options and GitHub's editable list moved from the window, with their tests (AC29, AC33)
+- [x] T19 — `island.rs`: `App::panel`, the window's functions as `App` methods, holds, focus and keyboard, wheel, layout for the panel, panel kept across a collapse, "Settings…" and the tray icon; `src/settings/window.rs` and `WM_OPEN_PROMPT` removed (AC27, AC28, AC30, AC32)
+- [x] T20 — Update specs SKL (AC5 → AC66, gear, holds), GLB, GHB, OTK and UPD (module names)
+- [x] T21 — `scripts/measure.ps1` after opening and closing the panel (AC34); clippy and tests
+- [x] T22 — Check AC23 to AC33 by hand, record the results below
 
 ## Verification results
 
@@ -73,3 +80,18 @@ Accounts in the settings panel (T13), checked by hand by the author with the Gma
 Unit tests of the settings store: AC8 `settings::store::tests::states_survive_a_restart`, AC9 `settings::store::tests::first_launch_defaults`.
 
 AC19, Gmail and Google Calendar: the removed account's data used to stay in the island until the worker's next round of checks, which first checks the remaining accounts over the network. It now leaves as soon as the worker lists the accounts again (unit test `components::mailbox::tests::removed_account_leaves_before_the_next_round`; `Calendar::retain` follows the same rule, read in the code).
+
+Settings in the island (T16 to T21, issue #44):
+
+| Criterion | Result |
+| --- | --- |
+| AC23 | Unit test `components::pin::tests::the_gear_mirrors_the_pin`: drawn left of the clock, hit there, not on the clock nor the pin; hidden with the headers during a notification |
+| AC29 | Unit test `settings::panel::tests::keys_edit_the_field_at_the_caret`: typing (with a surrogate pair), Backspace, Delete, Left, Right, Home, End, Enter running "Add", Esc |
+| AC31 | Unit test `settings::panel::tests::the_wheel_scrolls_within_the_panel` |
+| AC33 | Unit test `settings::panel::tests::a_token_shows_as_dots` |
+| Text option kept | Unit test `settings::panel::tests::a_text_option_is_kept_when_the_typing_ends` |
+| GLB AC23 in the panel | Unit test `settings::panel::tests::unchecking_an_item_ignores_it` |
+| Look of the rows | Panel drawn off screen into the renderer's DIB with the fixed rows (checkboxes, options, an account, the GitLab prompt on its token, a typed token as dots with the caret, the project list, a device code, the watched repositories, "Start at sign-in", "Check for updates"), checked on the image: legible, aligned, nothing overlapping |
+| AC34 | `scripts/measure.ps1`, every component, fixed data set, the panel opened and closed 6 times by `--measure-tabs`: CPU at rest 0.03 % (never expanded) and 0.07 % (after the cycles), CPU expanding and collapsing 0 %, private memory 21.47 MB < 38 MB, private working set 15.15 MB < 34 MB after the cycles: OK |
+
+AC24 to AC28, AC30 and AC32, checked by hand on the debug build (T22): the gear opens the panel below the headers and closes it to "Home", a header closes it to its tab; a checkbox clicked while another window is active leaves that window the focus; a click in a text field takes the focus, Esc gives it back; the wheel scrolls the panel; "Settings…" and a left click on the tray icon open the island on the panel.
