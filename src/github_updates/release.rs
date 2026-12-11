@@ -39,6 +39,12 @@ pub fn should_notify(running: Version, latest: Version, notified: Option<Version
     latest > running && notified != Some(latest)
 }
 
+/// The version the update icon offers: the latest one while it is newer,
+/// whether it was notified or not (UPD AC14, AC15, AC19).
+pub fn available(running: Version, latest: Version) -> Option<Version> {
+    (latest > running).then_some(latest)
+}
+
 /// The hash in a `.sha256` file written by `sha256sum`: its first field, in
 /// hexadecimal.
 pub fn checksum(file: &str) -> Option<[u8; 32]> {
@@ -115,6 +121,15 @@ mod tests {
         // UPD AC4: not again for the same version, again for a newer one.
         assert!(!should_notify(version("0.1.0"), version("0.2.0"), Some(version("0.2.0"))));
         assert!(should_notify(version("0.1.0"), version("0.3.0"), Some(version("0.2.0"))));
+    }
+
+    #[test]
+    fn newer_version_is_offered_even_once_notified() {
+        // UPD AC14, AC15: the icon offers a newer version, notified or not.
+        assert_eq!(available(version("0.1.0"), version("0.2.0")), Some(version("0.2.0")));
+        // UPD AC19: none for the running version or an older one.
+        assert_eq!(available(version("0.2.0"), version("0.2.0")), None);
+        assert_eq!(available(version("0.3.0"), version("0.2.0")), None);
     }
 
     #[test]

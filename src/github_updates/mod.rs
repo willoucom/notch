@@ -1,5 +1,5 @@
 //! Updates from GitHub releases (spec UPD). The `github_updates` worker
-//! thread checks the latest release at start then every 24 hours, and again
+//! thread checks the latest release at start then every 2 hours, and again
 //! as soon as the internet connection comes back after a failed check; it
 //! sleeps in `recv_timeout` in between. Clicking the notification asks it to
 //! install the new version.
@@ -28,7 +28,7 @@ use release::Version;
 pub const WM_GITHUB_UPDATES: u32 = WM_APP + 4;
 
 /// Between two checks (spec UPD, "Checking").
-const PERIOD: Duration = Duration::from_secs(24 * 60 * 60);
+const PERIOD: Duration = Duration::from_secs(2 * 60 * 60);
 
 #[derive(Debug, PartialEq)]
 pub enum Update {
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn network_back_after_a_successful_check_changes_nothing() {
-        // UPD "Checking": after a successful check, the next one waits 24 hours.
+        // UPD "Checking": after a successful check, the next one waits 2 hours.
         let (checks, _) = serve_messages(vec![Message::NetworkBack], &[Some(version("0.2.0"))], true);
         assert_eq!(checks, 1);
     }

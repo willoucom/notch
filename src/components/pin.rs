@@ -5,6 +5,8 @@
 //! The gear of the settings panel (spec CMP, design "Settings in the island",
 //! D10) mirrors it left of the clock, with the same font and brush.
 //!
+//! The update icon (spec UPD, design D6) sits left of the gear, the same way.
+//!
 //! Their resources live as long as the tab headers' (CMP AC10).
 
 use std::rc::Rc;
@@ -22,6 +24,8 @@ const PUSHED: u16 = 0xE842;
 const RELEASED: u16 = 0xE718;
 /// "Settings" glyph, a gear.
 const GEAR: u16 = 0xE713;
+/// "Download" glyph: a newer version to install.
+const UPDATE: u16 = 0xE896;
 const GLYPH_SIZE: f32 = 14.0;
 /// Side of the click target, in DIPs.
 const TARGET: f32 = 24.0;
@@ -41,13 +45,15 @@ pub struct Pin {
     target: Option<D2D_RECT_F>,
     /// The gear's target of the last frame.
     gear: Option<D2D_RECT_F>,
+    /// The update icon's target of the last frame.
+    update: Option<D2D_RECT_F>,
 }
 
 impl Pin {
     pub fn new(scale: f32) -> Result<Self> {
         let factory = super::fonts::factory()?;
         let format = text_format(&factory, scale)?;
-        Ok(Self { factory, format, scale, brush: None, highlight: None, target: None, gear: None })
+        Ok(Self { factory, format, scale, brush: None, highlight: None, target: None, gear: None, update: None })
     }
 
     /// Releases the brushes, made again at the next frame (SKL design D10).
@@ -83,6 +89,18 @@ impl Pin {
         self.gear = Some(rect);
     }
 
+    /// Draws the update icon in the island's top `row`, one target left of
+    /// the gear (UPD AC14).
+    pub fn draw_update(&mut self, target: &ID2D1RenderTarget, row: &D2D_RECT_F, scale: f32) {
+        if !self.prepare(target, scale) {
+            return;
+        }
+        let left = (row.left + row.right) / 2.0 - (OFFSET + 2.0 * TARGET) * scale;
+        let rect = square(row, left, scale);
+        self.glyph(target, &rect, UPDATE);
+        self.update = Some(rect);
+    }
+
     /// Whether a point of the last frame is on the pin.
     pub fn hit(&self, point: Point) -> bool {
         self.target.is_some_and(|rect| point.within(&rect))
@@ -93,6 +111,11 @@ impl Pin {
         self.gear.is_some_and(|rect| point.within(&rect))
     }
 
+    /// Whether a point of the last frame is on the update icon.
+    pub fn update_hit(&self, point: Point) -> bool {
+        self.update.is_some_and(|rect| point.within(&rect))
+    }
+
     /// The pin is no longer shown: no click reaches it.
     pub fn hide(&mut self) {
         self.target = None;
@@ -101,6 +124,11 @@ impl Pin {
     /// The gear is no longer shown: no click reaches it.
     pub fn hide_gear(&mut self) {
         self.gear = None;
+    }
+
+    /// The update icon is no longer shown: no click reaches it.
+    pub fn hide_update(&mut self) {
+        self.update = None;
     }
 
     /// The format for `scale` and the brushes: false when they cannot be made.
@@ -194,5 +222,28 @@ mod tests {
         // A notification shows no gear: hidden, no click reaches it.
         pin.hide_gear();
         assert!(!pin.gear_hit(Point { x: 170.0, y: 16.0 }));
+    }
+
+    #[test]
+    fn the_update_icon_is_left_of_the_gear() {
+        // UPD AC14: drawn just left of the gear; a click there hits it, not the gear.
+        let mut renderer = crate::render::Renderer::new().unwrap();
+        renderer.resize(windows::Win32::Foundation::SIZE { cx: 420, cy: 32 }).unwrap();
+        let mut pin = Pin::new(1.0).unwrap();
+        let row = D2D_RECT_F { left: 0.0, top: 0.0, right: 420.0, bottom: 32.0 };
+        renderer
+            .draw(|target| {
+                pin.draw_gear(target, &row, false, 1.0);
+                pin.draw_update(target, &row, 1.0);
+            })
+            .unwrap();
+        assert!(pin.update_hit(Point { x: 146.0, y: 16.0 }));
+        assert!(!pin.gear_hit(Point { x: 146.0, y: 16.0 }));
+        // Neither the gear nor the clock is the update icon.
+        assert!(!pin.update_hit(Point { x: 170.0, y: 16.0 }));
+        assert!(!pin.update_hit(Point { x: 210.0, y: 16.0 }));
+        // Hidden, as collapsed or during a notification, no click reaches it.
+        pin.hide_update();
+        assert!(!pin.update_hit(Point { x: 146.0, y: 16.0 }));
     }
 }
