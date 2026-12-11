@@ -57,8 +57,9 @@ impl Headers {
         self.brushes = None;
     }
 
-    /// Draws the headers in `row`, the `shown` one highlighted (SKL AC35, AC36).
-    pub fn draw(&mut self, target: &ID2D1RenderTarget, row: &D2D_RECT_F, tabs: &[(Tab, String)], shown: Tab, scale: f32) {
+    /// Draws the headers in `row`, the `shown` one highlighted (SKL AC35,
+    /// AC36); none while the settings panel is shown (`None`, CMP AC24).
+    pub fn draw(&mut self, target: &ID2D1RenderTarget, row: &D2D_RECT_F, tabs: &[(Tab, String)], shown: Option<Tab>, scale: f32) {
         if scale != self.scale {
             let Ok(format) = text_format(&self.factory, scale) else { return };
             self.format = format;
@@ -101,7 +102,7 @@ impl Headers {
             if pill.right <= pill.left {
                 break;
             }
-            let is_shown = *tab == shown;
+            let is_shown = shown == Some(*tab);
             unsafe {
                 if is_shown {
                     let rounded = D2D1_ROUNDED_RECT { rect: pill, radiusX: PILL_HEIGHT * s / 2.0, radiusY: PILL_HEIGHT * s / 2.0 };
@@ -192,7 +193,7 @@ mod tests {
         let mut headers = Headers::new(1.0).unwrap();
         let row = D2D_RECT_F { left: 0.0, top: 0.0, right: 400.0, bottom: 28.0 };
         let tabs = order([(5, Some("GitLab".to_string()))].into_iter());
-        renderer.draw(|target| headers.draw(target, &row, &tabs, None, 1.0)).unwrap();
+        renderer.draw(|target| headers.draw(target, &row, &tabs, Some(None), 1.0)).unwrap();
         let mut hits: Vec<Tab> = Vec::new();
         for x in 0..400 {
             if let Some(tab) = headers.hit(Point { x: x as f32, y: 14.0 })

@@ -66,6 +66,9 @@ pub struct Frame {
     pub headers: Option<D2D_RECT_F>,
     /// The pin, when shown: pushed in (SKL "Minimizing to a line").
     pub pin: Option<bool>,
+    /// The gear, when shown: highlighted while the settings panel is shown
+    /// (CMP "Settings in the island").
+    pub gear: Option<bool>,
     /// The area of a component tab, below the headers; unused on "Home".
     pub tab: D2D_RECT_F,
 }
@@ -384,7 +387,7 @@ pub enum AccountRequest {
     Token { address: String, token: String },
 }
 
-/// A text option of a component, shown as an edit control in the panel.
+/// A text option of a component, shown as a text field in the panel.
 pub struct TextDescriptor {
     /// Key in the settings file, after `<component id>.`.
     pub id: &'static str,
@@ -476,8 +479,11 @@ pub struct Components {
     /// The tab shown in the expanded island (SKL "Tabs").
     tab: Tab,
     headers: Option<Headers>,
-    /// Lives as long as `headers` (CMP AC10).
+    /// Lives as long as `headers` (CMP AC10); draws the gear too.
     pin: Option<Pin>,
+    /// The settings panel is shown in the place of a tab (CMP design
+    /// "Settings in the island", D2).
+    settings: bool,
 }
 
 impl Components {
@@ -499,7 +505,52 @@ impl Components {
             tab: None,
             headers: None,
             pin: None,
+            settings: false,
         }
+    }
+
+    /// The settings panel is shown, or no longer: while it is, the component
+    /// tab shown is closed, the bodies are not drawn, no header is
+    /// highlighted and the components get no click (CMP AC24).
+    pub fn set_settings(&mut self, shown: bool) {
+        if shown {
+            self.close_tab();
+        }
+        self.settings = shown;
+    }
+
+    /// What the settings panel shows of the components, and "Check for updates".
+    pub fn panel_data(&self, updates: Option<bool>) -> crate::settings::panel::Data {
+        crate::settings::panel::Data {
+            states: self.states(),
+            options: self.options.clone(),
+            accounts: self.accounts(),
+            texts: self.texts.clone(),
+            items: self.items(),
+            codes: self.sign_in_codes(),
+            entries: self.entries(),
+            updates,
+        }
+    }
+
+    /// The header under a point of the last frame.
+    pub fn header_hit(&self, point: Point) -> Option<Tab> {
+        self.headers.as_ref().and_then(|headers| headers.hit(point))
+    }
+
+    /// Shows a tab, as a click on its header (SKL AC37, CMP AC25).
+    pub fn show_tab(&mut self, tab: Tab) -> Response {
+        if tab == self.tab {
+            return Response::NONE;
+        }
+        self.close_tab();
+        self.tab = tab;
+        Response::RELAYOUT
+    }
+
+    /// Whether a point of the last frame is on the gear (CMP AC24, AC25).
+    pub fn gear_hit(&self, point: Point) -> bool {
+        self.pin.as_ref().is_some_and(|pin| pin.gear_hit(point))
     }
 
     /// Every component instance: the registered ones, then (debug builds) the
@@ -763,14 +814,14 @@ impl Components {
     /// While a notification is shown, the components' bodies are not drawn and
     /// have no click target: only the card reacts.
     pub fn on_click(&mut self, point: Point) -> Response {
+        // The island hands the panel's clicks to the panel (CMP D2); a
+        // notification, shown in its place, still gets its own.
+        if self.settings && !self.notifications.is_shown() {
+            return Response::NONE;
+        }
         // A header shows its tab at once (SKL AC37).
-        if let Some(tab) = self.headers.as_ref().and_then(|headers| headers.hit(point)) {
-            if tab == self.tab {
-                return Response::NONE;
-            }
-            self.close_tab();
-            self.tab = tab;
-            return Response::RELAYOUT;
+        if let Some(tab) = self.header_hit(point) {
+            return self.show_tab(tab);
         }
         // On a component tab, its content alone takes the clicks.
         if let Some(index) = self.tab {
@@ -785,6 +836,9 @@ impl Components {
     }
 
     pub fn on_hover(&mut self, point: Option<Point>) -> Response {
+        if self.settings && !self.notifications.is_shown() {
+            return Response::NONE;
+        }
         if let Some(index) = self.tab {
             let response = match self.slots.get_mut(index).and_then(Option::as_mut) {
                 Some(component) => component.on_hover(point),
@@ -867,6 +921,7 @@ impl Components {
             }
             if let Some(pin) = self.pin.as_mut() {
                 pin.hide();
+                pin.hide_gear();
             }
         }
         closed
@@ -922,8 +977,8 @@ impl Components {
         let mut left = frame.row.left + padding * s;
         let mut right = frame.row.right - padding * s;
         let shown = self.notifications.is_shown();
-        // On a component tab, the bodies are not drawn.
-        let bodies = !shown && self.tab.is_none();
+        // On a component tab or the settings panel, the bodies are not drawn.
+        let bodies = !shown && self.tab.is_none() && !self.settings;
         let mut top = frame.body.top;
         let most_urgent = most_urgent(self.all().map(|component| component.urgency()));
         for (index, component) in self.all_mut().enumerate() {
@@ -964,8 +1019,9 @@ impl Components {
                     .enumerate()
                     .map(|(index, slot)| (index, slot.as_ref().and_then(|component| component.tab_title())));
                 let tabs = tabs::order(titles);
+                let highlighted = if self.settings { None } else { Some(self.tab) };
                 if let Some(headers) = self.headers.as_mut() {
-                    headers.draw(target, &row, &tabs, self.tab, s);
+                    headers.draw(target, &row, &tabs, highlighted, s);
                 }
             }
             None => {
@@ -986,6 +1042,21 @@ impl Components {
             None => {
                 if let Some(pin) = self.pin.as_mut() {
                     pin.hide();
+                }
+            }
+        }
+        match frame.gear {
+            Some(highlighted) => {
+                if self.pin.is_none() {
+                    self.pin = Pin::new(s).ok();
+                }
+                if let Some(pin) = self.pin.as_mut() {
+                    pin.draw_gear(target, &frame.row, highlighted, s);
+                }
+            }
+            None => {
+                if let Some(pin) = self.pin.as_mut() {
+                    pin.hide_gear();
                 }
             }
         }
@@ -1067,7 +1138,7 @@ mod tests {
         renderer.resize(windows::Win32::Foundation::SIZE { cx: 420, cy: 110 }).unwrap();
         let row = D2D_RECT_F { left: 0.0, top: 0.0, right: 420.0, bottom: 34.0 };
         let headers = D2D_RECT_F { left: 20.0, top: 34.0, right: 400.0, bottom: 62.0 };
-        let frame = Frame { row, slot: row, body: headers, expanded: true, scale: 1.0, headers: Some(headers), pin: Some(true), tab: headers };
+        let frame = Frame { row, slot: row, body: headers, expanded: true, scale: 1.0, headers: Some(headers), pin: Some(true), gear: Some(false), tab: headers };
         renderer.draw(|target| components.draw(target, &frame)).unwrap();
         let point = (20..400)
             .map(|x| Point { x: x as f32, y: 48.0 })
