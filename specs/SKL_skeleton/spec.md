@@ -199,9 +199,8 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **MBX**: the simulated mailboxes use its display; they make its criteria checkable without an account.
 - **NTF**: the simulated notification and the notifications of the simulated mailboxes are NTF notifications. A notification shows no tab header (AC39) and no pin (AC51).
 - **GLB**: the GitLab component adds the first tab (AC36 to AC41).
-- **CMP**: the settings panel shows in the island in the place of a tab, opened by a gear left of the clock; the island stays expanded while one of its text fields is typed in, which is the only click that takes the focus (AC66, CMP AC23 to AC34).
 - **MBX, CAL**: their lists are on the main tab, below the "Home" header row instead of right below the clock; nothing else changes. The expanded island is higher by the height of the header row.
-- **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged.
+- **CMP**: in a debug build, the settings panel shows and changes the debug build's own settings (AC43); release builds are unchanged. The settings panel shows in the island in the place of a tab, opened by a gear left of the clock; the island stays expanded while one of its text fields is typed in, which is the only click that takes the focus (AC66, CMP AC23 to AC34).
 - **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
 - **OTK**, **GML**, **OTC**, **GCL**, **GLB**, **UPD**: none in their behavior; in a measurement build started with `--fixed-data`, they show the fixed data set instead of their accounts (AC52 to AC55).
 - **Principles, P2**: the budgets are checked by `scripts/measure.ps1` on a measurement build with the fixed data set, after the tab switches (AC57). The memory budgets become a base, the island with the clock and the update checks, plus a share per enabled component, declared in the component's spec (AC61, AC62).

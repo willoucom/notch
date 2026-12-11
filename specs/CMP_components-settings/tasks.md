@@ -22,6 +22,7 @@
 - [x] T20 — Update specs SKL (AC5 → AC66, gear, holds), GLB, GHB, OTK and UPD (module names)
 - [x] T21 — `scripts/measure.ps1` after opening and closing the panel (AC34); clippy and tests
 - [x] T22 — Check AC23 to AC33 by hand, record the results below
+- [x] T23 — Review fixes: Alt+F4 does not quit while the island has the focus, a right click ends the typing before the menu, "Start at sign-in" read by the island and set through `Command::Autostart`, the clipboard read bounded by `GlobalSize`, one layout per account change; unit tests of the panel's rows (AC3, AC4, AC6, AC7, AC12 to AC14, AC17, AC19 to AC21, AC27)
 
 ## Verification results
 
@@ -91,7 +92,25 @@ Settings in the island (T16 to T21, issue #44):
 | AC33 | Unit test `settings::panel::tests::a_token_shows_as_dots` |
 | Text option kept | Unit test `settings::panel::tests::a_text_option_is_kept_when_the_typing_ends` |
 | GLB AC23 in the panel | Unit test `settings::panel::tests::unchecking_an_item_ignores_it` |
+| AC4, AC6, AC7 in the panel | Unit test `settings::panel::tests::one_checkbox_per_component_reflecting_its_state`: one checkbox per component, checked when enabled, a click asks for the other state |
+| Options dimmed | Unit test `settings::panel::tests::options_are_dimmed_while_the_component_is_unchecked` |
+| AC17, AC19 in the panel | Unit test `settings::panel::tests::accounts_are_listed_with_remove_then_add_account`: each address with "Remove", then "Add account"; "Remove" asks to remove that address |
+| AC12 to AC14, AC20, AC21 in the panel | Unit test `settings::panel::tests::start_at_sign_in_and_check_for_updates`: "Start at sign-in" shows the state read on opening and asks for the other; "Check for updates" only in an installed copy |
+| AC27, the panel's part | Unit test `settings::panel::tests::the_panel_keeps_its_state_across_a_collapse`: scroll, typed text and field kept, resources released |
 | Look of the rows | Panel drawn off screen into the renderer's DIB with the fixed rows (checkboxes, options, an account, the GitLab prompt on its token, a typed token as dots with the caret, the project list, a device code, the watched repositories, "Start at sign-in", "Check for updates"), checked on the image: legible, aligned, nothing overlapping |
 | AC34 | `scripts/measure.ps1`, every component, fixed data set, the panel opened and closed 6 times by `--measure-tabs`: CPU at rest 0.03 % (never expanded) and 0.07 % (after the cycles), CPU expanding and collapsing 0 %, private memory 21.47 MB < 38 MB, private working set 15.15 MB < 34 MB after the cycles: OK |
+
+After the review fixes (T23), checked by hand on the debug build, the installed copy running beside it:
+
+| Criterion | Check | Result |
+| --- | --- | --- |
+| AC3 | The island opened from the tray icon, then while a field is typed in: Alt+F4 does not quit Notch | OK |
+| AC26 | With another window active, "Add account", "Remove" and "Add" do what they did in the window; the other window keeps the focus | OK |
+| AC28 | Opened by "Settings…": stays expanded with the mouse away; collapses once the mouse entered and left; opened again, collapses when another window is clicked | OK |
+| AC30 | Typing in a field, the mouse leaves: stays expanded; Esc: collapses, the previous window has the focus again | OK |
+| AC32 | "Settings…" again with the panel shown: the same panel, no window | OK |
+| Text option kept on "Quit" | A review command typed, then right click and "Quit": kept in the settings file and shown again after a restart | OK |
+| AC27 | Text typed in a field, not kept, the mouse leaves then comes back: the island expands on the panel with the same text | OK |
+| AC27, AC31 scroll | Not seen on screen: the panel fits the author's monitor; covered by `settings::panel::tests::the_panel_keeps_its_state_across_a_collapse` and `the_wheel_scrolls_within_the_panel` | Unit tests |
 
 AC24 to AC28, AC30 and AC32, checked by hand on the debug build (T22): the gear opens the panel below the headers and closes it to "Home", a header closes it to its tab; a checkbox clicked while another window is active leaves that window the focus; a click in a text field takes the focus, Esc gives it back; the wheel scrolls the panel; "Settings…" and a left click on the tray icon open the island on the panel.

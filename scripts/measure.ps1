@@ -13,7 +13,8 @@
     --measure-toggle, where the island expands and collapses by itself every
     700 ms, measured 3 times, keeping the median; then (unless -NoTabs)
     --measure-tabs, where the island expands, switches between "Home" and the
-    first component tab and collapses by itself a few times, then rests:
+    first component tab, opens and closes the settings panel (spec CMP, AC34)
+    and collapses by itself a few times, then rests:
     measured at rest again (spec SKL, AC42). The memory budgets are checked
     on this last measurement; the never-expanded one is shown for information
     (AC57), or checked with -NoTabs (AC63). The memory budget is the base of
@@ -78,8 +79,8 @@ $Periodic = @('outlook365', 'gmail', 'outlook365_calendar', 'google_calendar', '
 # Startup work (first checks of the enabled components) is over after this delay.
 $SettleSeconds = 3
 $ToggleSettleSeconds = 10
-# --measure-tabs switches for about 21 s after launch, then rests.
-$TabsSettleSeconds = 25
+# --measure-tabs switches for about 29 s after launch, then rests.
+$TabsSettleSeconds = 33
 # -MemoryOnly: rest before reading the memory, never expanded and after the tab switches.
 $MemoryOnlyIdleSeconds = 30
 $MemoryOnlyTabsIdleSeconds = 10

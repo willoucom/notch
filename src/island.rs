@@ -26,6 +26,7 @@ use crate::github_updates::release::{self, Version};
 use crate::github_updates::{self, Update, WM_GITHUB_UPDATES};
 use crate::render::Renderer;
 use crate::settings;
+use crate::settings::panel::{Command, Key, Panel};
 use crate::tray::{self, MenuCommand, Tray};
 
 /// Dimensions in DIPs (logical pixels at 96 dpi).
@@ -58,9 +59,10 @@ const MEASURE_TIMER_ID: usize = 3;
 const MEASURE_HALF_CYCLE_MS: u32 = 700;
 /// `--measure-tabs`: expands, switches tabs and collapses by itself, then rests (SKL AC42).
 const MEASURE_TABS_TIMER_ID: usize = 7;
-/// Steps of one `--measure-tabs` cycle: expand, tab, "Home", tab, collapse.
-const MEASURE_TABS_CYCLE: u32 = 5;
-/// Cycles of `--measure-tabs`, `MEASURE_HALF_CYCLE_MS` apart: about 21 s.
+/// Steps of one `--measure-tabs` cycle: expand, tab, "Home", tab, settings
+/// panel opened with the gear, closed with it, collapse (CMP AC34).
+const MEASURE_TABS_CYCLE: u32 = 7;
+/// Cycles of `--measure-tabs`, `MEASURE_HALF_CYCLE_MS` apart: about 29 s.
 const MEASURE_TABS_CYCLES: u32 = 6;
 /// Debug builds: delay of a simulated new mail notification (spec SKL, AC16).
 #[cfg(debug_assertions)]
@@ -72,9 +74,6 @@ const SIMULATE_DELAY_MS: u32 = 10_000;
 const SIMULATE_MAIL_TIMER_ID: usize = 6;
 #[cfg(debug_assertions)]
 const SIMULATE_MAIL_STEP_MS: u32 = 10_000;
-/// Posted to itself to open the settings panel on a component's "Add account"
-/// prompt, once the app state is no longer borrowed.
-const WM_OPEN_PROMPT: u32 = WM_APP + 5;
 
 struct App {
     hwnd: HWND,
@@ -104,10 +103,14 @@ struct App {
     /// The width and height in DIPs of the expanded island on the component
     /// tab shown; `None` on "Home" (SKL "Tabs").
     tab_size: Option<(f32, f32)>,
-    /// The prompt `WM_OPEN_PROMPT` opens: component, address, personal access token.
-    prompt: Option<(usize, String, bool)>,
-    /// The "Add account" result told in that prompt once it is open (spec GLB AC38).
-    prompt_result: Option<std::result::Result<(), String>>,
+    /// The settings panel, open until the gear or a header closes it (spec
+    /// CMP "Settings in the island", design D2, D8).
+    panel: Option<Panel>,
+    /// Opened by "Settings…" or the tray icon: stays expanded until the mouse
+    /// has entered and left, or another window is clicked (CMP AC28, design D6).
+    menu_hold: bool,
+    /// The window active before a field of the panel was clicked (design D5).
+    previous_focus: Option<HWND>,
     /// Steps done by `--measure-tabs`.
     measure_tabs_step: u32,
 }
@@ -145,7 +148,12 @@ impl App {
                 (work.right - work.left) as f32 / self.scale - 2.0 * TAB_MARGIN,
                 (work.bottom - work.top) as f32 / self.scale - COLLAPSED.height - HEADER_HEIGHT - BODY_BOTTOM,
             );
-            self.tab_size = self.components.tab_size(max).map(|size| tab_canvas(size, max));
+            self.tab_size = if self.panel_shown() {
+                let data = self.panel_data();
+                self.panel.as_ref().map(|panel| tab_canvas((EXPANDED.width, panel.height(&data)), max))
+            } else {
+                self.components.tab_size(max).map(|size| tab_canvas(size, max))
+            };
             let (width, height) = self
                 .tab_size
                 .unwrap_or((EXPANDED.width, self.expanded_height(false).max(self.expanded_height(true))));
@@ -179,6 +187,9 @@ impl App {
     fn reset_renderer(&mut self) {
         self.pill_brush = None;
         self.components.release_device_resources();
+        if let Some(panel) = self.panel.as_mut() {
+            panel.release_device_resources();
+        }
         if let Err(error) = self.renderer.reset() {
             crate::log::event(&format!("Drawing: new Direct2D factory failed: {error}"));
         }
@@ -237,14 +248,17 @@ impl App {
             headers: headers.then_some(header_row),
             // With the headers: on every tab, never on a notification (SKL AC45, AC51).
             pin: headers.then_some(!self.minimized()),
+            // Beside it, highlighted while the settings panel is shown (CMP AC23, AC24).
+            gear: headers.then_some(self.panel.is_some()),
             tab: tab_area,
         };
+        let data = (headers && self.panel.is_some()).then(|| self.panel_data());
 
         if self.pill_brush.is_none() {
             let black = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
             self.pill_brush = Some(unsafe { self.renderer.target().CreateSolidColorBrush(&black, None)? });
         }
-        let Self { renderer, pill_brush, components, hwnd, origin, .. } = self;
+        let Self { renderer, pill_brush, components, hwnd, origin, panel, .. } = self;
         renderer.draw(|target| unsafe {
             if let Some(brush) = pill_brush.as_ref() {
                 target.FillRoundedRectangle(&shape, brush);
@@ -252,6 +266,9 @@ impl App {
             if !line {
                 target.PushAxisAlignedClip(&visible, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 components.draw(target, &frame);
+                if let (Some(panel), Some(data)) = (panel.as_mut(), data.as_ref()) {
+                    panel.draw(target, &tab_area, s, data);
+                }
                 target.PopAxisAlignedClip();
             }
         })?;
@@ -284,10 +301,303 @@ impl App {
 
     fn click(&mut self, point: Point) {
         if self.components.pin_hit(point) {
+            self.stop_typing();
             self.toggle_minimized();
+        } else if self.components.gear_hit(point) {
+            // Opens or closes the panel without taking focus (CMP AC24, AC25).
+            if self.panel.is_some() {
+                self.close_panel();
+            } else {
+                self.open_panel();
+            }
+            self.relayout();
+        } else if self.panel_shown() {
+            match self.components.header_hit(point) {
+                // A header closes the panel and shows its tab (CMP AC25).
+                Some(tab) => {
+                    self.close_panel();
+                    let _ = self.components.show_tab(tab);
+                    self.relayout();
+                }
+                None => self.panel_click(point),
+            }
         } else {
             let response = self.components.on_click(point);
             self.apply(response);
+        }
+    }
+
+    /// The settings panel is shown in the place of a tab (CMP design D2).
+    fn panel_shown(&self) -> bool {
+        self.expanded && self.panel.is_some() && !self.components.notification_shown()
+    }
+
+    fn panel_data(&self) -> settings::panel::Data {
+        self.components.panel_data(self.installed.then_some(self.updates.check))
+    }
+
+    fn typing(&self) -> bool {
+        self.panel.as_ref().is_some_and(Panel::is_typing)
+    }
+
+    /// Stays expanded with the mouse away (design D6).
+    fn held(&self) -> bool {
+        self.menu_hold || self.typing()
+    }
+
+    /// Opens the panel, closed; nothing else changes (design D2).
+    fn open_panel(&mut self) {
+        if self.panel.is_none() {
+            let data = self.panel_data();
+            // Read on every opening: the installer or Windows Settings may have changed it (CMP AC14, AC15).
+            self.panel = Some(Panel::new(&data, crate::autostart::is_enabled()));
+            self.components.set_settings(true);
+        }
+    }
+
+    /// Closes the panel: a text option being typed is kept, the panel's
+    /// resources go with a new Direct2D factory (design D8).
+    fn close_panel(&mut self) {
+        let Some(mut panel) = self.panel.take() else { return };
+        let typing = panel.is_typing();
+        let commands = panel.close(&self.panel_data());
+        drop(panel);
+        self.components.set_settings(false);
+        if typing {
+            self.typing_ended();
+        }
+        for command in commands {
+            self.run(command);
+        }
+        self.reset_renderer();
+    }
+
+    /// "Settings…", the tray icon or a prompt a component asks for: expands
+    /// the island on the panel; with the mouse away, it stays expanded until
+    /// the mouse has entered and left, or another window is clicked (CMP
+    /// AC28, AC32, design D7).
+    fn open_settings(&mut self) {
+        self.open_panel();
+        if self.peek_timer {
+            self.peek_timer = false;
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), PEEK_TIMER_ID);
+            }
+        }
+        self.components.end_notification();
+        if !self.tracking_mouse {
+            self.menu_hold = true;
+            unsafe {
+                let _ = SetForegroundWindow(self.hwnd);
+            }
+        }
+        if self.expanded {
+            self.relayout();
+        } else {
+            self.set_expanded(true);
+        }
+    }
+
+    /// A click in the panel: a click in a field takes the focus, a click
+    /// elsewhere ends the typing and gives it back (design D5).
+    fn panel_click(&mut self, point: Point) {
+        let data = self.panel_data();
+        let Some(panel) = self.panel.as_mut() else { return };
+        let was = panel.is_typing();
+        let commands = panel.click(point, &data);
+        let now = panel.is_typing();
+        if !was && now {
+            unsafe {
+                self.previous_focus = Some(GetForegroundWindow());
+                let _ = SetForegroundWindow(self.hwnd);
+            }
+        } else if was && !now {
+            self.typing_ended();
+        }
+        for command in commands {
+            self.run(command);
+        }
+        self.relayout();
+    }
+
+    /// Ends the typing, if any, as a click elsewhere in the island does.
+    fn stop_typing(&mut self) {
+        let data = self.panel_data();
+        let Some(panel) = self.panel.as_mut().filter(|panel| panel.is_typing()) else { return };
+        let commands = panel.end_typing(&data);
+        self.typing_ended();
+        for command in commands {
+            self.run(command);
+        }
+        self.redraw();
+    }
+
+    /// The typing ended in the island: the window active before gets the
+    /// focus back (CMP AC30).
+    fn typing_ended(&mut self) {
+        if let Some(previous) = self.previous_focus.take()
+            && !previous.is_invalid()
+            && previous != self.hwnd
+        {
+            unsafe {
+                let _ = SetForegroundWindow(previous);
+            }
+            // The island is no longer active: a click elsewhere cannot end the hold.
+            self.menu_hold = false;
+        }
+    }
+
+    /// A hold ended: collapses with the mouse away, then shows a waiting
+    /// notification (design D6).
+    fn release_hold(&mut self) {
+        if !self.held() && !self.tracking_mouse && !self.peek_timer {
+            self.set_expanded(false);
+        }
+        self.next();
+    }
+
+    /// Another window was activated: the typing and the hold end (CMP AC28, design D5).
+    fn deactivated(&mut self) {
+        let typing = self.typing();
+        if !typing && !self.menu_hold {
+            return;
+        }
+        let data = self.panel_data();
+        let commands = self.panel.as_mut().map(|panel| panel.end_typing(&data)).unwrap_or_default();
+        self.previous_focus = None;
+        self.menu_hold = false;
+        for command in commands {
+            self.run(command);
+        }
+        self.redraw();
+        self.release_hold();
+    }
+
+    /// `WM_CHAR` while a field is typed in (CMP AC29, AC30).
+    fn char(&mut self, unit: u16) {
+        let data = self.panel_data();
+        let hwnd = self.hwnd;
+        let Some(panel) = self.panel.as_mut() else { return };
+        match panel.char(unit, hwnd, &data) {
+            Key::Ignored => {}
+            Key::Edited => self.redraw(),
+            Key::Ended(commands) => {
+                self.typing_ended();
+                for command in commands {
+                    self.run(command);
+                }
+                self.relayout();
+                self.release_hold();
+            }
+        }
+    }
+
+    /// `WM_KEYDOWN`: true when a field took the key (CMP AC29).
+    fn key_down(&mut self, key: VIRTUAL_KEY) -> bool {
+        let Some(panel) = self.panel.as_mut() else { return false };
+        let edited = panel.key_down(key) == Key::Edited;
+        if edited {
+            self.redraw();
+        }
+        edited
+    }
+
+    /// The wheel over the panel scrolls it (CMP AC31).
+    fn wheel(&mut self, delta: i16) {
+        if !self.panel_shown() {
+            return;
+        }
+        let data = self.panel_data();
+        if let Some(panel) = self.panel.as_mut() {
+            panel.wheel(delta, &data);
+        }
+        self.redraw();
+    }
+
+    /// Does what a click in the panel asks for (design D4).
+    fn run(&mut self, command: Command) {
+        match command {
+            Command::Component(index, enabled) => self.set_component(index, enabled),
+            Command::Option(index, option, value) => {
+                if let Some(response) = self.components.set_option(index, option, value) {
+                    self.save_settings();
+                    self.apply(response);
+                }
+            }
+            Command::AddAccount(index) => {
+                let response = self.components.add_account(index);
+                self.apply(response);
+            }
+            Command::AddAccountWith(index, request) => {
+                let response = self.components.add_account_with(index, request);
+                self.apply(response);
+            }
+            Command::RemoveAccount(index, address) => {
+                let response = self.components.remove_account(index, &address);
+                self.apply(response);
+            }
+            Command::Text(index, text, value) => {
+                if let Some(response) = self.components.set_text(index, text, &value) {
+                    self.save_settings();
+                    self.apply(response);
+                }
+            }
+            Command::Ignored(index, ignored) => {
+                if let Some(response) = self.components.set_ignored(index, ignored) {
+                    self.save_settings();
+                    self.apply(response);
+                }
+            }
+            Command::AddEntry(index, text) => {
+                let response = self.components.add_entry(index, &text);
+                self.apply(response);
+            }
+            Command::RemoveEntry(index, entry) => {
+                let response = self.components.remove_entry(index, &entry);
+                self.apply(response);
+            }
+            Command::CheckUpdates(check) => self.set_check_updates(check),
+            Command::Autostart(wanted) => {
+                // On failure, the box shows the real state again (CMP AC14).
+                let actual = if crate::autostart::set_enabled(wanted).is_ok() { wanted } else { crate::autostart::is_enabled() };
+                if let Some(panel) = self.panel.as_mut() {
+                    panel.set_autostart(actual);
+                }
+            }
+            Command::Copy(code) => {
+                let _ = components::gitlab::copy_to_clipboard(self.hwnd, &code);
+            }
+            Command::Open(url) => crate::gitlab::open(&url),
+        }
+    }
+
+    /// Enables or disables a component and saves the settings.
+    fn set_component(&mut self, index: usize, enabled: bool) {
+        let showing = self.components.notification_shown();
+        let changed = self.components.set_enabled(index, enabled, self.hwnd, self.scale, true).unwrap_or(false);
+        if changed {
+            self.save_settings();
+            self.relayout();
+        }
+        // The notification shown came from the disabled component (NTF AC7).
+        if showing && !self.components.notification_shown() {
+            self.end_notification();
+        }
+    }
+
+    /// "Check for updates" in the settings panel (spec UPD, CMP AC20): saved,
+    /// then the worker starts and checks at once, or stops (UPD AC9).
+    fn set_check_updates(&mut self, check: bool) {
+        self.updates.check = check;
+        self.save_settings();
+        self.run_update_checks();
+        if !check {
+            let showing = self.components.notification_shown();
+            self.components.drop_update_notifications();
+            // The notification shown was an update one (NTF AC12).
+            if showing && !self.components.notification_shown() {
+                self.end_notification();
+            }
         }
     }
 
@@ -299,7 +609,9 @@ impl App {
     }
 
     fn apply(&mut self, response: Response) {
-        if response.relayout {
+        // The panel's rows follow the components' account lists: one layout for both.
+        let panel = response.accounts && self.panel_requests();
+        if response.relayout || panel {
             self.relayout();
         } else if response.redraw {
             self.redraw();
@@ -308,36 +620,52 @@ impl App {
             self.components.sync_lists();
             self.save_settings();
         }
-        if response.accounts {
-            settings::window::set_accounts(&self.components.accounts());
-            settings::window::set_items(&self.components.items());
-            settings::window::set_sign_in_codes(&self.components.sign_in_codes());
-            settings::window::set_entries(&self.components.entries());
-            for (index, result) in self.components.take_entry_results() {
-                settings::window::set_entry_result(index, result);
-            }
-            let (results, prompt) = self.components.take_panel_requests();
-            for (index, result) in results {
-                if result.is_err() && prompt.as_ref().is_some_and(|(prompted, _, _)| *prompted == index) {
-                    self.prompt_result = Some(result);
-                } else {
-                    settings::window::set_add_result(index, result);
-                }
-            }
-            if prompt.is_some() {
-                self.prompt = prompt;
-                unsafe {
-                    let _ = PostMessageW(Some(self.hwnd), WM_OPEN_PROMPT, WPARAM(0), LPARAM(0));
-                }
-            }
-        }
         self.next();
     }
 
-    /// Shows a waiting notification when the island is free: mouse away and
-    /// no display time running (spec NTF, AC1, AC4, AC5).
+    /// The components' account lists, results and prompts changed: the panel
+    /// reads them; a prompt opens the panel on it (CMP design D3, spec GLB AC38).
+    /// True when the shown panel needs a new layout.
+    fn panel_requests(&mut self) -> bool {
+        let entry_results = self.components.take_entry_results();
+        let (results, prompt) = self.components.take_panel_requests();
+        let prompted = prompt.as_ref().map(|(index, _, _)| *index);
+        // A failure in the prompt to open is told once it is open.
+        let (later, now): (Vec<_>, Vec<_>) = results.into_iter().partition(|(index, result)| result.is_err() && Some(*index) == prompted);
+        let typing = self.typing();
+        if self.panel.is_some() {
+            let data = self.panel_data();
+            if let Some(panel) = self.panel.as_mut() {
+                panel.sync(&data);
+                for (index, result) in entry_results {
+                    panel.entry_result(index, result);
+                }
+                for (index, result) in now {
+                    panel.add_result(index, result);
+                }
+            }
+        }
+        if let Some((index, address, token)) = prompt {
+            self.open_settings();
+            let data = self.panel_data();
+            if let Some(panel) = self.panel.as_mut() {
+                panel.open_prompt(index, &address, token, &data);
+                for (index, result) in later {
+                    panel.add_result(index, result);
+                }
+            }
+        }
+        // A prompt closed while one of its fields was typed in.
+        if typing && !self.typing() {
+            self.typing_ended();
+        }
+        self.panel_shown()
+    }
+
+    /// Shows a waiting notification when the island is free: mouse away, no
+    /// display time running, no hold (spec NTF, AC1, AC4, AC5; CMP design D6).
     fn next(&mut self) {
-        if !self.tracking_mouse && !self.peek_timer {
+        if !self.tracking_mouse && !self.peek_timer && !self.held() {
             self.show_next();
         }
     }
@@ -462,7 +790,16 @@ impl App {
     fn measure_tabs_step(&mut self) {
         match self.measure_tabs_step % MEASURE_TABS_CYCLE {
             0 => self.set_expanded(true),
-            4 => self.set_expanded(false),
+            // The gear, as a click on it (CMP AC34).
+            4 => {
+                self.open_panel();
+                self.relayout();
+            }
+            5 => {
+                self.close_panel();
+                self.relayout();
+            }
+            6 => self.set_expanded(false),
             _ => {
                 let response = self.components.switch_tab();
                 self.apply(response);
@@ -495,154 +832,31 @@ impl App {
             }
             let ended = self.components.end_notification();
             let closed = self.components.close_tab();
-            if ended || closed {
+            // The panel stays open, its resources go (CMP AC27, design D8).
+            let panel = self.panel.is_some();
+            if let Some(panel) = self.panel.as_mut() {
+                panel.release();
+            }
+            if ended || closed || panel {
                 let _ = self.layout();
                 self.reset_renderer();
             }
+        } else if self.panel.is_some() {
+            // Sized for the panel again (CMP AC27).
+            let _ = self.layout();
         }
         let _ = self.draw();
-    }
-}
-
-/// Enables or disables a component and saves the settings.
-/// Returns the component's actual state afterwards.
-pub fn set_component(index: usize, enabled: bool) -> bool {
-    let mut actual = !enabled;
-    with_app(|app| {
-        let showing = app.components.notification_shown();
-        let changed = app.components.set_enabled(index, enabled, app.hwnd, app.scale, true).unwrap_or(false);
-        let states = app.components.states();
-        actual = states.get(index).copied().unwrap_or(false);
-        if changed {
-            app.save_settings();
-            app.relayout();
-        }
-        // The notification shown came from the disabled component (NTF AC7).
-        if showing && !app.components.notification_shown() {
-            app.end_notification();
-        }
-    });
-    actual
-}
-
-/// Sets a component option and saves the settings. Returns its actual state afterwards.
-pub fn set_option(index: usize, option: usize, value: bool) -> bool {
-    let mut actual = !value;
-    with_app(|app| {
-        if let Some(response) = app.components.set_option(index, option, value) {
-            actual = value;
-            app.save_settings();
-            app.apply(response);
-        }
-    });
-    actual
-}
-
-/// "Check for updates" in the settings panel (spec UPD, CMP AC20): saved,
-/// then the worker starts and checks at once, or stops (UPD AC9).
-pub fn set_check_updates(check: bool) {
-    with_app(|app| {
-        app.updates.check = check;
-        app.save_settings();
-        app.run_update_checks();
-        if !check {
-            let showing = app.components.notification_shown();
-            app.components.drop_update_notifications();
-            // The notification shown was an update one (NTF AC12).
-            if showing && !app.components.notification_shown() {
-                app.end_notification();
-            }
-        }
-    });
-}
-
-/// "Add account" in the settings panel (spec CMP, AC18).
-pub fn add_account(index: usize) {
-    with_app(|app| {
-        let response = app.components.add_account(index);
-        app.apply(response);
-    });
-}
-
-/// A text option left in the settings panel (spec GLB "Settings").
-pub fn set_text(index: usize, text: usize, value: &str) {
-    with_app(|app| {
-        if let Some(response) = app.components.set_text(index, text, value) {
-            app.save_settings();
-            app.apply(response);
-        }
-    });
-}
-
-/// An item checked or unchecked in the settings panel (spec GLB AC23).
-pub fn set_ignored(index: usize, ignored: Vec<String>) {
-    with_app(|app| {
-        if let Some(response) = app.components.set_ignored(index, ignored) {
-            app.save_settings();
-            app.apply(response);
-        }
-    });
-}
-
-/// The "Add account" prompt of the settings panel, filled (spec GLB).
-pub fn add_account_with(index: usize, request: components::AccountRequest) {
-    with_app(|app| {
-        let response = app.components.add_account_with(index, request);
-        app.apply(response);
-    });
-}
-
-/// "Add" next to an editable list of the settings panel (spec GHB "Settings").
-pub fn add_entry(index: usize, text: &str) {
-    with_app(|app| {
-        let response = app.components.add_entry(index, text);
-        app.apply(response);
-    });
-}
-
-/// "Remove" on an entry of an editable list.
-pub fn remove_entry(index: usize, entry: &str) {
-    with_app(|app| {
-        let response = app.components.remove_entry(index, entry);
-        app.apply(response);
-    });
-}
-
-/// "Remove" in the settings panel (spec CMP, AC19).
-pub fn remove_account(index: usize, address: &str) {
-    with_app(|app| {
-        let response = app.components.remove_account(index, address);
-        app.apply(response);
-    });
-}
-
-fn open_settings() {
-    let states = APP.with(|cell| {
-        cell.try_borrow().ok().and_then(|app| {
-            app.as_ref().map(|a| {
-                settings::window::Opening {
-                    states: a.components.states(),
-                    options: a.components.options().to_vec(),
-                    accounts: a.components.accounts(),
-                    texts: a.components.texts().to_vec(),
-                    items: a.components.items(),
-                    codes: a.components.sign_in_codes(),
-                    entries: a.components.entries(),
-                    updates: a.installed.then_some(a.updates.check),
-                }
-            })
-        })
-    });
-    if let Some(opening) = states {
-        settings::window::open(&opening);
     }
 }
 
 /// Shows the Settings / Quit menu. Must run without the app state borrowed:
 /// the menu runs a modal loop that dispatches messages.
 fn show_menu(hwnd: HWND) {
+    // A right click ends the typing as any other click in the island, so
+    // that "Quit" keeps a text option being typed (CMP "Settings in the island").
+    with_app(App::stop_typing);
     match tray::show_menu(hwnd) {
-        Some(MenuCommand::Settings) => open_settings(),
+        Some(MenuCommand::Settings) => with_app(App::open_settings),
         Some(MenuCommand::OpenLog) => crate::log::open(),
         Some(MenuCommand::Quit) => unsafe {
             let _ = DestroyWindow(hwnd);
@@ -744,8 +958,9 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
             origin: POINT::default(),
             canvas: SIZE::default(),
             tab_size: None,
-            prompt: None,
-            prompt_result: None,
+            panel: None,
+            menu_hold: false,
+            previous_focus: None,
             measure_tabs_step: 0,
         };
         app.layout()?;
@@ -779,9 +994,8 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            if settings::window::handle_dialog_message(&msg) {
-                continue;
-            }
+            // WM_CHAR for the panel's fields (CMP design D5).
+            let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
 
@@ -816,11 +1030,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_MOUSELEAVE => {
             with_app(|app| {
                 app.tracking_mouse = false;
+                // The mouse entered and left: "Settings…" no longer holds it (CMP AC28).
+                app.menu_hold = false;
                 // Shows a waiting notification without a collapse (NTF AC4).
                 let response = app.components.on_hover(None);
                 app.apply(response);
-                // A notification shown keeps the island expanded until its end.
-                if !app.peek_timer {
+                // A notification shown keeps the island expanded until its end,
+                // a field typed in until the typing ends (CMP AC30).
+                if !app.peek_timer && !app.held() {
                     app.set_expanded(false);
                 }
             });
@@ -829,6 +1046,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_LBUTTONUP => {
             with_app(|app| app.click(point(lparam)));
             LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16;
+            with_app(|app| app.wheel(delta));
+            LRESULT(0)
+        }
+        WM_CHAR => {
+            with_app(|app| app.char(wparam.0 as u16));
+            LRESULT(0)
+        }
+        WM_KEYDOWN => {
+            let mut handled = false;
+            with_app(|app| handled = app.key_down(VIRTUAL_KEY(wparam.0 as u16)));
+            if handled { LRESULT(0) } else { unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) } }
+        }
+        WM_ACTIVATE => {
+            // WA_INACTIVE: another window was activated (CMP design D5, D6).
+            if wparam.0 & 0xFFFF == 0 {
+                with_app(App::deactivated);
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_APPBAR => {
             if let Some(opening) = fullscreen::decode(wparam, lparam) {
@@ -905,25 +1143,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         tray::WM_TRAY => {
             match (lparam.0 & 0xFFFF) as u32 {
-                NIN_SELECT | tray::NIN_KEYSELECT => open_settings(),
+                NIN_SELECT | tray::NIN_KEYSELECT => with_app(App::open_settings),
                 WM_CONTEXTMENU => show_menu(hwnd),
                 _ => {}
             }
             LRESULT(0)
         }
-        WM_OPEN_PROMPT => {
-            let (mut prompt, mut result) = (None, None);
-            with_app(|app| (prompt, result) = (app.prompt.take(), app.prompt_result.take()));
-            if let Some((index, address, token)) = prompt {
-                open_settings();
-                settings::window::open_add_account(index, &address, token);
-                if let Some(result) = result {
-                    settings::window::set_add_result(index, result);
-                }
-            }
-            LRESULT(0)
-        }
+        // Only a click in a field of the panel takes the focus, explicitly (SKL AC66).
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // Alt+F4 while the island has the focus (a field typed in, after
+        // "Settings…" or the menu) must not quit: quitting goes through the
+        // menu (CMP AC3). WM_CLOSE itself still closes, for the installer.
+        WM_SYSCOMMAND if (wparam.0 as u32) & 0xFFF0 == SC_CLOSE => LRESULT(0),
         // Windows ends the session: the process may be stopped before the
         // message loop ends (LOG design D6).
         WM_ENDSESSION if wparam.0 != 0 => {
