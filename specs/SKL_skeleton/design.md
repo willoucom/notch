@@ -9,7 +9,7 @@
 | `src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |
 | `src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
 | `src/autostart.rs` | Start at sign-in: the only place that knows how it is stored (AC12 to AC14). |
-| `src/components/pin.rs` | The pin of the expanded island: drawing, click target (AC45 to AC51). |
+| `src/components/pin.rs` | The pin of the expanded island: drawing, click target (AC45 to AC51); also the gear of the settings panel (spec CMP, design "Settings in the island", D10). |
 | `src/components/simulated_mailbox.rs` | Debug builds only: the two simulated mailboxes and their scenario (AC30 to AC34). |
 | `src/fixed_data/` | Measurement builds only: the `--fixed-data` mode and the fixed data set (AC52 to AC60). |
 | `examples/fixed_data/` | The local HTTPS server that `scripts/measure.ps1` starts for the measurement, with the fixed data set (AC57). |
@@ -18,7 +18,7 @@
 ## Window
 
 - Styles: `WS_POPUP` + `WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` (AC5, AC7).
-- `WM_MOUSEACTIVATE` returns `MA_NOACTIVATE` (AC5).
+- `WM_MOUSEACTIVATE` returns `MA_NOACTIVATE` (AC5, then AC66). The only activations are explicit: a click on a text field of the settings panel, and "Settings…" (spec CMP, design "Settings in the island", D5 and D7).
 - The window has the size of the largest shape it can show at the moment: the expanded "Home" shape, or the tab or notification shown (see "Tabs", "Surface"). A plain switch between collapsed and expanded "Home" only redraws the content; the window is resized only when a tab or a notification opens or ends.
 - Per-pixel alpha layered window: Windows ignores zero-alpha pixels when hit-testing, which gives click-through outside the shape with no code (AC6).
 - `WM_MOUSELEAVE` comes from the `Win32_UI_Controls` feature. Without the import, the name would be a catch-all binding in the `match` and swallow every following message.
@@ -76,9 +76,10 @@ Measured with the probe, the clock and GitLab, 3 runs, 30 s after launch: `HeapO
 
 - Right click: opens the access menu (spec CMP).
 - Hover: `WM_MOUSEMOVE` arms `TrackMouseEvent(TME_LEAVE)` and expands; `WM_MOUSELEAVE` collapses. Each switch draws a single frame: no animation, no frame timer (AC2, AC3, AC4).
+- Exceptions to the collapse (issue #44): while a text field of the settings panel is typed in, and after "Settings…" until the mouse has entered and left the island, `WM_MOUSELEAVE` leaves it expanded (spec CMP, design "Settings in the island", D6).
 - The spring animation was removed: a software Direct2D frame costs 1.5 to 2.5 ms of CPU whatever its size and content (mostly `EndDraw`), so its 15 frames per transition went over the P2 budget (`specs/OTC_outlook365_calendar/tasks.md`).
 - `notch.exe --measure-toggle` switches the shape every 700 ms by itself, for `scripts/measure.ps1` (AC10), which therefore never moves the mouse.
-- `notch.exe --measure-tabs` plays 6 cycles of expand, first component tab, "Home", tab, collapse, 700 ms apart (about 21 s), then rests; `scripts/measure.ps1` measures it at rest after the cycles (AC42; `-NoTabs` skips it). With no component tab, the cycles only expand and collapse.
+- `notch.exe --measure-tabs` plays 6 cycles of expand, first component tab, "Home", tab, settings panel opened then closed with the gear (spec CMP AC34, added by issue #44), collapse, 700 ms apart (about 29 s), then rests; the panel opens and closes even with no component tab; `scripts/measure.ps1` measures it at rest after the cycles (AC42; `-NoTabs` skips it). With no component tab, the cycles expand, open and close the panel, and collapse.
 
 ## Start at sign-in (AC12 to AC14)
 
@@ -374,6 +375,7 @@ Added for the GitLab board (spec GLB, issue #42): a component can show content t
 - **Component side**: new `Component` methods with empty defaults, `tab_title`, `tab_size`, `draw_tab`, `on_tab_click`, `on_tab_closed`. The tabs are the enabled components whose `tab_title` is `Some`, in `REGISTRY` order.
 - **Header row**: 28 DIP high, below the clock's row, the headers centered: the island being centered too, a header stays at the same place on screen on every tab, so the mouse stays over the header just clicked when the island shrinks (found in T29). It is always drawn on the expanded island except while a notification is shown (AC35, AC39). The shown header in white on a dark grey pill, the others in grey; its resources (`components/tabs.rs`: text format, layouts of the titles, brushes) are made at the first expanded frame, rebuilt on a scale change or when a title changes, and released when no component is enabled, so that no DirectWrite factory is left (CMP AC10). With no component body, the clock now sits in the top row instead of being vertically centered in the 110 DIP shape: the header row is below it.
 - **Clicks**: a click on a header changes `tab` and relayouts at once, in a single frame (AC37). On a component tab, clicks below the header row go to `on_tab_click` of that component only.
+- **Settings panel** (issue #44, spec CMP, design "Settings in the island"): shown in the place of a tab, sized the same way (its width is the expanded island's, its height its rows' up to the work area); while it is shown, no header is highlighted and `Components` neither draws the bodies nor routes clicks to the components. Unlike a tab, it stays open across a collapse until the gear or a header closes it.
 - **Surface**: `layout` sizes the canvas for the shown tab: on Home, today's size plus the header row; on a component tab, its `tab_size`, bounded by the monitor's work area less 16 DIP on each side (AC41), centered at the top. On collapse, `on_tab_closed` is called and the canvas goes back to the Home size: the larger bitmap is freed (AC42).
 
 ### Files changed for tabs

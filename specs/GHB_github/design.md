@@ -45,7 +45,7 @@ Not settled by any official source; checked with `examples/github_probe.rs` on g
 | `src/components/github/columns.rs` | The rules of spec "GitHub tab": the column of each item, the order, the cap of 10 rows (D9). |
 | `src/components/github/board.rs` | Tab layout and drawing; click targets (items, sign-in rows). |
 | `src/components/mod.rs` | `REGISTRY` entry (D11); an editable list option in `Extras` (see "Settings"). |
-| `src/settings/window.rs` | GitHub's "Add account" prompt (code and Copy), the watched repositories field and list. |
+| `src/settings/panel.rs` | GitHub's "Add account" prompt (code and Copy), the watched repositories field and list (in `src/settings/window.rs` until issue #44). |
 | `src/settings/store.rs` | `github.repos`, `github.opened`. |
 | `src/main.rs` | `mod github; mod http;`. |
 | `build.rs` | Also decrypts `secrets/github.enc.env` (D8). |
@@ -101,6 +101,7 @@ JSON read with `Windows.Data.Json`, as the other components.
 
 - `github=0|1`, `github.notify=0|1` (default 1), `github.repos=<owner/name>@<added>,…` (GitHub names hold no `,` nor `@`), `github.opened=<login>:<node id>,…`, cut at every round to the issues still tracked. Disabled on first launch (CMP AC9).
 - `Extras` gets `entries: Option<&'static str>`: the label of an editable list (a single-line edit control, an "Add" button, then one row per entry with a "Remove" button), for GitHub's "Watched repositories". The result of an addition comes back as the result of "Add account" does (`set_add_result`), its error on the line below the field: "No signed-in account can read this repository", "Type a repository as owner/name"; an unreadable repository is shown with "(unreadable)" after it.
+- Since issue #44, the panel is drawn in the island (spec CMP, design "Settings in the island"): its edit control is a drawn text field and the results are read from the component at each layout, without `set_add_result`; what they do is unchanged.
 - GitHub's "Add account" opens no prompt: below the button, while the sign-in waits, a line `"Code: <code>"` ("Asking GitHub for a code…" until GitHub gives it) with a "Copy" button (clipboard, as GLB), then the line "Type the code on GitHub's page in your browser, then accept"; they go when the account is listed (CMP AC18), and a failure text takes the last line's place.
 
 ## Measurement

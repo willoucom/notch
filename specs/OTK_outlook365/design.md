@@ -18,9 +18,11 @@ D1, D2 and D3 were approved (D2 revised afterwards: zero user setup); spec OTK a
 | `src/components/outlook365/graph.rs` | Graph `$batch` request (WinHTTP) and response parsing (`Windows.Data.Json`). |
 | `src/components/mod.rs` | Layout regions, options, clicks, hover, component messages. |
 | `src/island.rs` | Variable expanded height, click and hover routing. |
-| `src/settings/store.rs`, `src/settings/window.rs` | Component options (`outlook365.notify`). |
+| `src/settings/panel.rs` | Component options (`outlook365.notify`), kept by the settings store; `src/settings/window.rs` until issue #44. |
 | `build.rs` | Also decrypts `secrets/microsoft.enc.env` (D2). |
 | `secrets/microsoft.enc.env` | `NOTCH_MICROSOFT_CLIENT_ID`, encrypted (D2). |
+
+Since issue #44, the options are drawn by `src/settings/panel.rs`, in the island (spec CMP, design "Settings in the island").
 
 Since spec OTC (D1, D6), `worker.rs`, `auth.rs` and the WinHTTP client of `graph.rs` live in `src/microsoft365/`, shared with Outlook 365 calendar; the `$batch` request and its parsing stay with the component, in `src/components/outlook365/inbox.rs`. The sections below name the files of today.
 
