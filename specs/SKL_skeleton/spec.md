@@ -28,6 +28,7 @@ Its memory at rest also depends on which components are enabled: each one adds i
 - The expanded island always shows a row of tab headers below the clock: "Home" for the main tab first, then the components' tabs in the settings panel order. "Home" is shown even when no enabled component adds a tab. The header of the shown tab is highlighted. The clock stays at the top on every tab.
 - Every time the island expands, it shows the main tab, unless the settings panel is open: it then shows the panel (spec CMP, "Settings in the island").
 - The settings panel shows in the place of a tab, opened and closed by the gear just left of the clock (spec CMP). While it is shown, no tab header is highlighted.
+- While a newer version of Notch is known, the update icon shows just left of the gear (spec UPD, AC14).
 - Clicking a tab header shows that tab at once, in a single frame, with no animation. The island takes the size the tab needs, staying centered at the top of the screen; it is never wider than its monitor.
 - Clicking a tab header does not take focus.
 - A notification (spec NTF) shows no tab header.
@@ -208,6 +209,7 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 
 ## Changes
 
+- Update icon (spec UPD AC14 to AC19): the top row of the expanded island holds the update icon left of the gear while a newer version is known.
 - Settings in the island (issue #44, spec CMP AC23 to AC34): the expanded island has a gear left of the clock, the settings panel shows in the place of a tab, and a click in one of its text fields takes the focus, so that the user can type. AC5 is replaced by AC66, which keeps it for every other click.
 
 - Memory budget per component (AC61 to AC65, issue #46): one fixed memory budget for the whole island left less margin to each new component. The budget is now the base of P2 plus a share per enabled component. `scripts/measure.ps1` also no longer passes a run that checked no memory budget, nor one whose island quit.

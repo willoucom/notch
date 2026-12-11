@@ -102,6 +102,7 @@ Added by issue #44: the separate window did not match the look of the island.
 - Amended by **GLB**: GitLab also starts disabled (AC9) and lists its accounts in the panel (AC17 to AC19); its "Add account" asks for the instance's address, and for a self-managed instance an application ID or a personal access token; its options include a text field and a list of projects.
 - Amended by **GHB**: GitHub also starts disabled (AC9) and lists its accounts in the panel (AC17 to AC19); its "Add account" shows the code to type on GitHub's page, with a "Copy" button, while the sign-in waits; its options include an editable list of watched repositories, each with a "Remove" button.
 - Amended by **UPD**: the panel has a "Check for updates" checkbox in installed copies (AC20 to AC22).
+- Amended by **UPD** (update icon): while a newer version is known, the expanded island shows the update icon just left of the gear (UPD AC14); the gear and its criteria are unchanged.
 - Amended by **LOG**: the access menu has a third entry, "Open log", between "Settings…" and "Quit" (AC2).
 - Start at sign-in (AC12 to AC16): the behavior itself is in **SKL** (SKL AC12 to AC14); **INS** turns on the same start at sign-in (AC14).
 
