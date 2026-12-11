@@ -7,7 +7,9 @@
 - `src/github_updates/http.rs` (new): WinHTTP client for `github.com` (see D3).
 - `src/github_updates/install.rs` (new): download, checksum check, installer launch.
 - `src/components/notifications.rs`: `Sender` becomes an enum, so that update notifications can be dropped (NTF AC12).
-- `src/island.rs`: starts and stops the worker, handles its updates (`WM_GITHUB_UPDATES`), sends the notifications.
+- `src/island.rs`: starts and stops the worker, handles its updates (`WM_GITHUB_UPDATES`), sends the notifications; keeps the version the update icon offers and handles a click on it (D6).
+- `src/components/pin.rs`: draws the update icon left of the gear and tells whether a click hits it (D6).
+- `src/components/mod.rs`: `Frame::update`, whether the update icon is drawn, and `update_hit` (D6).
 - `src/settings/store.rs`: `github_updates` and `github_updates.notified` keys.
 - `src/settings/panel.rs`: "Check for updates" checkbox under "Start at sign-in" (CMP AC20, AC21); in `src/settings/window.rs` until issue #44 (spec CMP, design "Settings in the island").
 - `src/main.rs`: `mod github_updates`.
@@ -31,9 +33,9 @@ Comparison: `X.Y.Z` parsed as three integers, compared with `env!("CARGO_PKG_VER
 
 ### D4 — Worker thread
 
-A `github_updates` thread, like the `google` worker: it sleeps in `recv_timeout` until the next check (at start, then every 24 hours, UPD AC2) or a command:
+A `github_updates` thread, like the `google` worker: it sleeps in `recv_timeout` until the next check (at start, then every 2 hours, UPD AC13; `PERIOD` was 24 hours before the update icon extension, UPD AC2) or a command:
 
-- `Install(version)`: sent by the notification click (UPD AC3);
+- `Install(version)`: sent by the notification click (UPD AC3) or the update icon click (UPD AC16);
 - `Stop`: sent when the worker is dropped.
 
 After a failed check, the next one is due at once when `NetworkInformation::NetworkStatusChanged` reports internet access, as in the `google` worker (UPD AC12); the handler is registered for the thread's lifetime and removed when it stops.
@@ -56,6 +58,14 @@ The worker runs only while the copy is installed (D1) and "Check for updates" is
 
 The checksum comes from the same release as the installer: it detects a corrupted or truncated download, not a release replaced by someone who controls the repository. Checking the installer's Authenticode signature is left to the SignPath Foundation signing (issue #34).
 
+### D6 — Update icon (UPD AC14 to AC19)
+
+Added by the update icon extension: a missed notification left no trace of the newer version.
+
+- **State.** The island keeps `available: Option<Version>`, in memory only. On `Latest(version)`, it becomes `Some(version)` when `version` is newer than the running one, whatever `github_updates.notified` says, and `None` otherwise (UPD AC14, AC15, AC19); the notification rule of D2 is unchanged. Nothing is saved: after a restart, the check at start sets it again (UPD AC15), and a Notch updated to the latest version starts with `None`. Dropping the worker when "Check for updates" is unchecked sets it to `None` and redraws (UPD AC18). `InstallFailed` leaves it as it is (UPD AC17).
+- **Drawing.** `Frame` gets `update: bool`, true only with the tab headers (so never collapsed nor on a notification, as the gear) and while `available` is `Some` (UPD AC14). `Pin` draws it as it draws the gear, with the same text format and white brush, one target further left: its left edge is `center - (OFFSET + 2 * TARGET) * scale`, so that the update icon, the gear, the clock and the pin sit in that order. Glyph: "Download", `0xE896`, present in both Segoe Fluent Icons and Segoe MDL2 Assets, the fonts `list::icon_family` chooses from. No new brush, format or font is created.
+- **Click.** `Island::click` tests `update_hit` before the gear; a hit sends `Install(version)` to the worker, as the notification's click does (`Worker::install_action`), and changes nothing else in the island: the click takes no focus, like every click outside a text field (CMP). A second click while the first install runs queues a second `Install`, which the worker runs after the first; the installer closes Notch first in the normal case, so no guard is added.
+
 ## System APIs
 
 - WinHTTP: `WinHttpOpen`, `WinHttpConnect`, `WinHttpOpenRequest`, `WinHttpSetOption` (`WINHTTP_OPTION_DISABLE_FEATURE`), `WinHttpSendRequest`, `WinHttpReceiveResponse`, `WinHttpQueryHeaders` (`WINHTTP_QUERY_LOCATION`, status), `WinHttpReadData`.
@@ -65,6 +75,7 @@ The checksum comes from the same release as the installer: it detects a corrupte
 
 ## Budget impact
 
-- At rest: one thread parked in `recv_timeout` (no CPU); no WinHTTP session kept between checks. One check every 24 hours is the approved periodic check of UPD; measured with `scripts/measure.ps1 -IdleSeconds 120` on an installed copy (UPD AC11).
+- At rest: one thread parked in `recv_timeout` (no CPU); no WinHTTP session kept between checks. One check every 2 hours is the approved periodic check of UPD; measured with `scripts/measure.ps1 -IdleSeconds 120` on an installed copy (UPD AC11). Going from 24 to 2 hours changes neither the thread nor the memory kept between checks; only the number of checks grows, each one a single request whose session is closed right after.
+- Update icon: one `Option<Version>` in the island and one more glyph drawn with the resources the gear already uses; nothing drawn or kept while no newer version is known.
 - A copy that is not installed, or with "Check for updates" unchecked, starts no thread and opens nothing (UPD AC7, AC9).
 - No new dependency.
