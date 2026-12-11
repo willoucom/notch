@@ -96,6 +96,8 @@ struct App {
     updates: settings::store::Updates,
     installed: bool,
     update_worker: Option<github_updates::Worker>,
+    /// The newer version the update icon offers (UPD design D6).
+    available: Option<Version>,
     dpi: u32,
     scale: f32,
     origin: POINT,
@@ -250,6 +252,8 @@ impl App {
             pin: headers.then_some(!self.minimized()),
             // Beside it, highlighted while the settings panel is shown (CMP AC23, AC24).
             gear: headers.then_some(self.panel.is_some()),
+            // Left of the gear, while a newer version is known (UPD AC14).
+            update: headers && self.available.is_some(),
             tab: tab_area,
         };
         let data = (headers && self.panel.is_some()).then(|| self.panel_data());
@@ -303,6 +307,11 @@ impl App {
         if self.components.pin_hit(point) {
             self.stop_typing();
             self.toggle_minimized();
+        } else if self.components.update_hit(point) {
+            // Installs the version offered, as the notification's click does (UPD AC16).
+            if let (Some(worker), Some(version)) = (&self.update_worker, self.available) {
+                worker.install_action(version)();
+            }
         } else if self.components.gear_hit(point) {
             // Opens or closes the panel without taking focus (CMP AC24, AC25).
             if self.panel.is_some() {
@@ -751,6 +760,8 @@ impl App {
     fn run_update_checks(&mut self) {
         if !(self.installed && self.updates.check) {
             self.update_worker = None;
+            // No check, no update icon (UPD AC18).
+            self.available = None;
         } else if self.update_worker.is_none() {
             self.update_worker = github_updates::Worker::start(self.hwnd).ok();
         }
@@ -758,13 +769,23 @@ impl App {
 
     /// An update posted by the worker; dropped once the worker is gone.
     fn on_update(&mut self, update: Update) {
-        let Some(worker) = &self.update_worker else { return };
+        if self.update_worker.is_none() {
+            return;
+        }
         let notification = match update {
             Update::Latest(latest) => {
+                let running = Version::running();
+                // The update icon, whether notified or not (UPD AC14, AC15, AC19).
+                let available = running.and_then(|running| release::available(running, latest));
+                if available != self.available {
+                    self.available = available;
+                    self.redraw();
+                }
                 let notified = self.updates.notified.as_deref().and_then(Version::parse);
-                if !Version::running().is_some_and(|running| release::should_notify(running, latest, notified)) {
+                if !running.is_some_and(|running| release::should_notify(running, latest, notified)) {
                     return;
                 }
+                let Some(worker) = &self.update_worker else { return };
                 let click = worker.install_action(latest);
                 self.updates.notified = Some(latest.to_string());
                 self.save_settings();
@@ -953,6 +974,7 @@ pub fn run(measure_toggle: bool, measure_tabs: bool, simulate_mail: bool) -> Res
             updates: saved.updates,
             installed: github_updates::is_installed(),
             update_worker: None,
+            available: None,
             dpi: 96,
             scale: 1.0,
             origin: POINT::default(),

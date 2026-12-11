@@ -12,6 +12,12 @@
 - [x] T10 — Spec CMP, tasks T14 and T15: "Check for updates" checkbox
 - [x] T11 — Check the ACs by hand on a copy of this branch installed with `installer/build.ps1` (version 0.1.0 of `Cargo.toml`), updating to the latest release (v0.2.0); the worker loop is split from the network (`serve`) so that AC10 and AC12 have unit tests; record the results below
 - [x] T12 — Measure AC11 (`scripts/measure.ps1 -IdleSeconds 120`, installed release build), record the results below
+- [x] T13 — `src/github_updates/mod.rs`: `PERIOD` of 2 hours (design D4; AC13)
+- [x] T14 — `src/github_updates/release.rs`: "newer than the running version" rule of the update icon, apart from `notified`; unit test citing the ACs (design D6; AC14, AC15, AC19)
+- [x] T15 — `src/components/pin.rs`, `src/components/mod.rs`: update icon drawn left of the gear with the "Download" glyph, `Frame::update`, `update_hit`; unit test of its place and hit (design D6; AC14)
+- [x] T16 — `src/island.rs`: `available` set on `Latest`, kept on `InstallFailed`, cleared when the worker is dropped; `Frame::update` with the headers only; a click on the icon sends `Install` (design D6; AC14 to AC19)
+- [x] T17 — Check AC13 to AC19 by hand on a copy of this branch installed with `installer/build.ps1`, against the latest release; record the results below
+- [x] T18 — Measure AC11 again (`scripts/measure.ps1 -IdleSeconds 120`), record the results below
 
 ## Verification results
 
@@ -50,3 +56,33 @@ Checked by hand on Windows by the user, with `notch-setup-0.1.0.exe` built from 
 | Private memory at rest | 7.85 MB | < 10 MB | OK (AC11) |
 | Private working set at rest | 5.5 MB | < 8 MB | OK (AC11) |
 | CPU expanding and collapsing (median of 3 runs) | 0.16 % | < 2 % | OK |
+
+Update icon and 2-hour check (T13 to T18), unit tests (`cargo test`):
+
+| Criterion | Test |
+| --- | --- |
+| AC13 | Not checked by hand (2 hours): the next check is due `PERIOD` after the previous one (`serve`), read in the code |
+| AC14 | `release::tests::newer_version_is_offered_even_once_notified`, `pin::tests::the_update_icon_is_left_of_the_gear` |
+| AC15 | `release::tests::newer_version_is_offered_even_once_notified` |
+| AC19 | `release::tests::newer_version_is_offered_even_once_notified` |
+
+Checked by hand on Windows by the user, with `notch-setup-0.1.0.exe` built from this branch and installed over Notch 2026.12.8, whose `settings.ini` already held `github_updates.notified=2026.12.8`; results read in `settings.ini`, the log, the uninstall entry and `Run\Notch`:
+
+| Criterion | Result |
+| --- | --- |
+| AC14 | OK: the update icon shows just left of the gear on "Home" and on another tab, and not in the collapsed island |
+| AC15 | OK: at start, no notification and `notified` unchanged; the update icon shows in the expanded island |
+| AC16 | OK: clicking the update icon closes Notch, which starts again on 2026.12.8 with no window or question (log, uninstall entry); `github_updates` settings and `Run\Notch` unchanged |
+| AC17 | Not checked by hand (a failed install cannot be produced without a forged release): `InstallFailed` leaves `available` unchanged, read in `Island::on_update` |
+| AC18 | OK: unchecking "Check for updates" hides the update icon at once; checking it again shows it back after the check |
+| AC19 | OK: on 2026.12.8, the expanded island shows no update icon |
+
+`scripts/measure.ps1 -IdleSeconds 120`, fixed data set, every component (the update check runs in this mode):
+
+| Measure | Value | Budget | Result |
+| --- | --- | --- | --- |
+| CPU at rest (120 s, periodic check), never expanded | 0.03 % | < 0.1 % | OK (AC11) |
+| CPU expanding and collapsing (median of 3 runs) | 0.16 % | < 2 % | OK |
+| CPU at rest (120 s, periodic check) after tab switches | 0.03 % | < 0.1 % | OK (AC11) |
+| Private memory at rest after tab switches | 23.01 MB | < 38 MB | OK (AC11) |
+| Private working set at rest after tab switches | 16.15 MB | < 34 MB | OK (AC11) |

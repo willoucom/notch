@@ -69,6 +69,8 @@ pub struct Frame {
     /// The gear, when shown: highlighted while the settings panel is shown
     /// (CMP "Settings in the island").
     pub gear: Option<bool>,
+    /// The update icon is shown (UPD "Update icon").
+    pub update: bool,
     /// The area of a component tab, below the headers; unused on "Home".
     pub tab: D2D_RECT_F,
 }
@@ -553,6 +555,11 @@ impl Components {
         self.pin.as_ref().is_some_and(|pin| pin.gear_hit(point))
     }
 
+    /// Whether a point of the last frame is on the update icon (UPD AC16).
+    pub fn update_hit(&self, point: Point) -> bool {
+        self.pin.as_ref().is_some_and(|pin| pin.update_hit(point))
+    }
+
     /// Every component instance: the registered ones, then (debug builds) the
     /// simulated mailboxes.
     fn all(&self) -> impl Iterator<Item = &dyn Component> + '_ {
@@ -922,6 +929,7 @@ impl Components {
             if let Some(pin) = self.pin.as_mut() {
                 pin.hide();
                 pin.hide_gear();
+                pin.hide_update();
             }
         }
         closed
@@ -1060,6 +1068,13 @@ impl Components {
                 }
             }
         }
+        if let Some(pin) = self.pin.as_mut() {
+            if frame.update {
+                pin.draw_update(target, &frame.row, s);
+            } else {
+                pin.hide_update();
+            }
+        }
         if let Some(component) = self.tab.and_then(|index| self.slots.get_mut(index)).and_then(Option::as_mut) {
             component.draw_tab(target, &frame.tab, s);
         }
@@ -1138,7 +1153,7 @@ mod tests {
         renderer.resize(windows::Win32::Foundation::SIZE { cx: 420, cy: 110 }).unwrap();
         let row = D2D_RECT_F { left: 0.0, top: 0.0, right: 420.0, bottom: 34.0 };
         let headers = D2D_RECT_F { left: 20.0, top: 34.0, right: 400.0, bottom: 62.0 };
-        let frame = Frame { row, slot: row, body: headers, expanded: true, scale: 1.0, headers: Some(headers), pin: Some(true), gear: Some(false), tab: headers };
+        let frame = Frame { row, slot: row, body: headers, expanded: true, scale: 1.0, headers: Some(headers), pin: Some(true), gear: Some(false), update: false, tab: headers };
         renderer.draw(|target| components.draw(target, &frame)).unwrap();
         let point = (20..400)
             .map(|x| Point { x: x as f32, y: 48.0 })
