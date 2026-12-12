@@ -1,6 +1,6 @@
 # GLB — GitLab component
 
-Depends on: CMP (components and settings panel), SKL (island skeleton, tabs), NTF (notifications)
+Depends on: CMP (components and settings panel), SKL (island skeleton, tabs), NTF (notifications), KBN (kanban board)
 
 ## Goal
 
@@ -88,18 +88,16 @@ The **action columns** are "Feedback to address", "Updated since your feedback" 
 ### GitLab tab
 
 - The component adds a "GitLab" tab to the expanded island (spec SKL, "Tabs"). Its header shows the same number as the collapsed counter, when it is not 0.
-- On the GitLab tab, the island widens to show the board: two lanes, "My merge requests" above "Others' merge requests", of three columns side by side each, in the order given in "Columns". The island is never wider than its monitor.
-- Each column has a header with its name and the number of merge requests in it.
-- In a column, merge requests are grouped by project, projects in alphabetical order, under a header with the project's name; the project's group path is shown dimmed before the name.
+- The GitLab tab shows a kanban board (spec KBN), which gives its layout, its project headers, its "N more" rows, its Copy button and its rows of accounts in error. What follows is GitLab's own.
+- Two lanes, "My merge requests" above "Others' merge requests", of three columns each, in the order given in "Columns".
 - Within a project, merge requests are sorted oldest first, except in "Feedback to address", where the one with the most recent feedback comes first.
-- A column shows at most 10 merge requests; the next ones are summed up in a last row, "N more".
 - An empty column shows "No merge request".
-- Each merge request takes one or two lines, with its number (`!123`), its title on one line, cut with an ellipsis when too long, and:
+- Each merge request shows its number (`!123`) and its title, and on its second line:
   - for my merge requests: a "draft" tag when it is a draft; in "Feedback to address", the number of new comments and who wrote them; the reviewers by name, highlighted when they approve; the people who approve without being reviewers, by their initials; how long it has been open;
-  - for others' merge requests: its author and how long it has been open; in "Updated since your feedback", when the commits were pushed; a **Copy** button on the right when a review command is set (see "Settings").
-- Clicking a merge request, outside its Copy button, opens it on GitLab in the default browser.
-- Clicking **Copy** puts `<review command> <merge request address>` in the clipboard; the button shows "Copied" for a moment.
-- With several accounts, each project header ends with the account (`username@host`), dimmed.
+  - for others' merge requests: its author and how long it has been open; in "Updated since your feedback", when the commits were pushed.
+- Clicking a merge request opens it on GitLab in the default browser.
+- Others' merge requests have a Copy button when a review command is set (see "Settings"); it copies `<review command> <merge request address>`.
+- With several accounts, the account shown in each project header is `username@host`.
 
 ### Notifications
 

@@ -97,10 +97,10 @@ The author chose to have every criterion checked by unit tests rather than by ha
 | AC11 | `components::gitlab::columns::tests::others_drafts_and_approved_ones_are_left_out` |
 | AC12 | `components::gitlab::columns::tests::counter_sums_the_action_columns`, `components::gitlab::tests::error_rows_and_indicator` |
 | AC13 | `components::gitlab::columns::tests::counter_caps_at_99` |
-| AC14 | `components::gitlab::board::tests::a_click_opens_the_merge_request`, `rows_shrink_to_fit_a_short_monitor` |
-| AC15 | `components::gitlab::columns::tests::column_shows_ten_then_more` |
-| AC16 | `components::gitlab::board::tests::a_click_opens_the_merge_request` |
-| AC17 | `components::gitlab::board::tests::copy_buttons_follow_the_review_command`, `settings::store::tests::texts_and_ignored_items_survive_a_restart` |
+| AC14 | `components::gitlab::board::tests::two_lanes_of_three_columns`, `components::kanban_board::tests::rows_shrink_to_fit_a_short_monitor` |
+| AC15 | `components::kanban_board::tests::column_shows_ten_then_more`, `components::gitlab::columns::tests::order_within_a_project` |
+| AC16 | `components::gitlab::board::tests::a_merge_request_opens_on_gitlab`, `components::kanban_board::tests::an_item_shows_two_lines_and_opens` |
+| AC17 | `components::gitlab::board::tests::copy_follows_the_review_command`, `components::kanban_board::tests::copy_button_only_with_a_copy_text`, `settings::store::tests::texts_and_ignored_items_survive_a_restart` |
 | AC18 | `components::gitlab::board::tests::reviewers_and_approvers_of_my_merge_request` |
 | AC19 | `components::gitlab::tests::notification_of_a_merge_request_that_enters_a_column` |
 | AC20 | `components::gitlab::columns::tests::entering_an_action_column_is_notified_most_recent_first` |
@@ -108,17 +108,17 @@ The author chose to have every criterion checked by unit tests rather than by ha
 | AC22 | `components::gitlab::tests::notification_of_a_merge_request_that_enters_a_column` |
 | AC23 | `components::tests::ignored_items_stay_listed_unchecked`, `components::gitlab::tests::two_accounts_on_one_board`, `settings::store::tests::texts_and_ignored_items_survive_a_restart` |
 | AC24 | `components::gitlab::tests::two_accounts_on_one_board` |
-| AC25 | `gitlab::worker::tests::refused_sign_in_tells_its_way`, `gitlab::auth::tests::token_answers`, `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_lead_to_a_sign_in` |
+| AC25 | `gitlab::worker::tests::refused_sign_in_tells_its_way`, `gitlab::auth::tests::token_answers`, `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_name_the_account` |
 | AC26 | `gitlab::worker::tests::account_added_again_is_listed_once` |
 | AC27 | `components::gitlab::tests::network_loss_keeps_the_last_board_dimmed`, `network_loss_before_the_first_round_is_not_stale`, `gitlab::worker::tests::network_back_checks_at_once` |
 | AC28 | `gitlab::worker::tests::rounds_every_minute`, `notes_are_read_only_for_new_or_changed_merge_requests`, `notes_not_given_are_read_again`, `gitlab::graphql::tests::notes_of_a_partial_answer` |
 | AC29 | Measured (`scripts/measure.ps1`, above) |
 | AC30 | Checked by hand (TCP connections, above) |
 | AC31 | `components::gitlab::tests::enabling_without_an_account_starts_add_account`, `oauth::tests::a_cancelled_wait_frees_the_port` |
-| AC32 | `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_lead_to_a_sign_in` |
+| AC32 | `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_name_the_account` |
 | AC33 | `gitlab::auth::tests::token_scopes`, `components::gitlab::tests::add_account_entries` |
 | AC34 | `gitlab::auth::tests::token_scopes`, `query_refusals`, `components::gitlab::tests::add_errors_are_told` |
-| AC35 | `gitlab::worker::tests::refused_sign_in_tells_its_way`, `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_lead_to_a_sign_in`, `settings::panel::tests::one_way_checked_at_a_time` |
+| AC35 | `gitlab::worker::tests::refused_sign_in_tells_its_way`, `components::gitlab::tests::error_rows_and_indicator`, `components::gitlab::board::tests::error_rows_name_the_account`, `settings::panel::tests::one_way_checked_at_a_time` |
 | AC36 | `settings::panel::tests::application_to_create_on_a_self_managed_instance`, `gitlab::tests::token_page_fills_name_and_scope` |
 | AC37 | `gitlab::worker::tests::accounts_listed_without_their_secret`, `gitlab::store::tests::kept_sign_in_round_trip` |
 

@@ -9,7 +9,7 @@
   - self-managed, personal access token: the token pasted by the user, used as is; no refresh.
 - **D3 — Incremental checks**. Every round lists every open merge request of the account's groups with its light fields (D5 without the notes, plus the change signals `updatedAt`, `diffHeadSha`, `userNotesCount`, `resolvableDiscussionsCount`, `resolvedDiscussionsCount`). Its last 100 notes are read only for a merge request that is new or whose change signals differ from the previous round; a merge request no longer listed was merged or closed and leaves the board. `updatedAt` alone is not enough: on GitLab.com, a commit push did not always change it, and an approval or a thread resolution never did (T1); the approval state and the reviewers come with the light fields. Changed in T1: the first design asked only for the merge requests updated since the previous round (`updatedAfter`) and read everything again every 30 minutes.
 - **D12 — Too old an instance is told by GitLab's own answer**. The GraphQL reference gives no "Introduced in" version for any field Notch uses (T1): no oldest version can be computed from it. When GitLab refuses Notch's query because a field does not exist, the instance is too old (spec AC4); the message names `MIN_VERSION`, the oldest GitLab version on which Notch was checked (19.7 on GitLab.com in T1; lowered when an older self-managed instance is checked and works). An older instance that has every field is not refused.
-- **D4 — The board's rules are pure functions** of the merge request facts (D5) and the account's username: `columns.rs`, without window, network or measurement, with the unit tests of spec AC7 to AC13, AC15, AC20 and AC21.
+- **D4 — The board's rules are pure functions** of the merge request facts (D5) and the account's username: `columns.rs`, without window, network or measurement, with the unit tests of spec AC7 to AC13, AC20 and AC21; the test of AC15 is the kanban board's since spec KBN.
 - **D5 — Facts kept per merge request**: id, project path and name, iid, title, web URL, author (username, name), created and updated times, draft, approved, approvers, reviewers; from its last 100 notes: the user's last comment, the last commit push (system note "added N commit"), the user's last action (the later of the two), the feedback since that action (count, authors, latest time). On a merge request with more than 100 notes, older ones are not seen. The notes themselves are not kept.
 - **D6 — Own module `gitlab`**, self-contained like `google` (no `crate::` import besides the shared `oauth`, `credentials` and `storage`). `examples/gitlab_probe.rs` includes its HTTP client (`src/gitlab/http.rs`) with those shared modules, and makes its own requests for the checks of T1. Its HTTP client is its own: hosts are any instance's. The loopback sign-in, PKCE and base64url helpers of `google/auth.rs` move to `src/oauth.rs`, shared by both modules, with their tests; Gmail and Google Calendar behave as before.
 - **D7 — GitLab.com application ID, encrypted with SOPS** as Google's (GML design D6): `secrets/gitlab.enc.env` holds `NOTCH_GITLAB_CLIENT_ID`, decrypted by `build.rs` into `cargo:rustc-env` and read with `option_env!`; without it, the build warns and only the GitLab.com sign-in fails. Continuous integration decrypts it with the same `SOPS_AGE_KEY` (spec "Impact on existing specs", REL).
@@ -46,8 +46,8 @@ Not settled by any official source; checked with `examples/gitlab_probe.rs` on G
 | `src/gitlab/facts.rs` | The facts of D5 drawn from a merge request's notes: last comment and last action of the user, last push, the others' comments; the feedback rule. |
 | `src/gitlab/worker.rs` | `gitlab` worker thread: every account's tokens and rounds. |
 | `src/components/gitlab/mod.rs` | `Gitlab` component: counter, tab, notifications, accounts, options. |
-| `src/components/gitlab/columns.rs` | The rules of spec "Columns", the counter, the notification diff (D4). |
-| `src/components/gitlab/board.rs` | Tab layout and drawing; click targets (merge request, Copy, sign-in rows). |
+| `src/components/gitlab/columns.rs` | The rules of spec "Columns", the counter, the notification diff (D4), the order within a project. |
+| `src/components/gitlab/board.rs` | GitLab's input for the kanban board (spec KBN): lane titles, column names, empty text, merge request rows, Copy text, error rows. Since spec KBN, the layout and drawing are the board's. |
 | `src/components/mod.rs` | `REGISTRY` entry (D11); the tab methods of `Component`; text and list options of `Descriptor` (see "Settings"). |
 | `src/island.rs` | Tab state, header row, surface size per tab (D9, SKL design "Tabs"). |
 | `src/settings/panel.rs` | "Add account" prompt of GitLab, its error line, text option, project list (in `src/settings/window.rs` until issue #44). |
@@ -106,7 +106,7 @@ HTTP 401 with an OAuth token → one refresh, then `NeedsSignIn`; with a persona
 - `column(facts, me) -> Option<Column>`, in this order: someone else's draft, or one the user approves (`approvedBy` holds the user) → none (spec AC11); the user's own: feedback since the user's last action, in an unresolved thread, a plain comment (not in a resolvable discussion) of a current approver left out → `Feedback`, else not draft and approved → `Ready`, else `Waiting`; someone else's: no comment of the user → `ToReview`, a push after the user's last comment → `Updated`, else `WaitingForAuthor`.
 - `count(board)`: the merge requests in `Feedback`, `Updated` and `ToReview`; `99+` above 99 (spec AC12, AC13).
 - `actions(board)` keeps, after each round, the (account, id, column) of every merge request in an action column; `entered(previous, board, first)`: the merge requests in an action column where they were not at the previous round (spec "Notifications", AC19), most recent first, none for the accounts in `first` (spec AC21). One notification per round for the whole component: the first of them, with "and N more" (spec AC20). The most recent is the one whose latest feedback ("Feedback to address"), latest push ("Updated since your feedback") or `updatedAt` ("To review") is the latest.
-- `show(board, column)`: sorting and grouping of spec "GitLab tab" (projects by name, then path and account), and the cap of 10 rows per column with the number left out (spec AC15).
+- `ordered(board, column)`: the merge requests of a column in the order of spec "GitLab tab" within a project (oldest first, the most recent feedback first in "Feedback to address"). Grouping by project and the cap of 10 rows (spec AC15) are the kanban board's since spec KBN (KBN design D2).
 
 ## Component (`components/gitlab`)
 
@@ -128,9 +128,9 @@ Specified for the island in `specs/SKL_skeleton/design.md`, section "Tabs". For 
 
 ## GitLab tab (`board.rs`)
 
-- Width: 3 columns of 300 DIP, 12 DIP apart, with the 20 DIP insets: 964 DIP, or less on a narrower monitor (columns shrink, texts are cut with an ellipsis).
-- Height: lane title 24 DIP, column header 40 DIP, project header 22 DIP, one row per merge request of 40 DIP (two lines). When the content is higher than the work area allows, each column shows fewer than 10 rows, the rest in "N more".
-- Sign-in and token rows of spec "Errors", one per account in error, above the lanes.
+Drawn by the kanban board (KBN design), since spec KBN; its sizes and layout moved there unchanged.
+
+- Input: the two lanes of `Column::MINE` and `Column::OTHERS`, each column's merge requests in `columns::ordered` order; the sign-in and token rows of spec "Errors", one per account in error, as the board's error rows.
 - Text layouts are created when the tab is shown and released by `on_tab_closed`: at rest, the component keeps only the facts and the counter's layout.
 
 ## Settings

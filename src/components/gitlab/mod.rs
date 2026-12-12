@@ -30,7 +30,8 @@ use crate::gitlab::facts::MergeRequest;
 use crate::gitlab::store;
 use crate::gitlab::worker::{Command, Problem, Update, Worker};
 use crate::gitlab::{self as service, CLIENT_ID, GITLAB_COM, MIN_VERSION};
-use board::{Action, Board, ErrorRow, View};
+use super::kanban_board::{self, Board, Click};
+use board::{ErrorRow, View};
 use columns::{Key, Placed};
 
 pub const DESCRIPTOR: Descriptor = Descriptor {
@@ -205,11 +206,11 @@ impl Gitlab {
         Response { accounts: true, ..Response::NONE }
     }
 
-    fn copy(&mut self, link: String) -> Response {
-        if copy_to_clipboard(self.hwnd, &format!("{} {link}", self.review_command)).is_err() {
+    fn copy(&mut self, text: String) -> Response {
+        if copy_to_clipboard(self.hwnd, &text).is_err() {
             return Response::NONE;
         }
-        self.copied = Some(link);
+        self.copied = Some(text);
         self.generation += 1;
         unsafe {
             SetTimer(Some(self.hwnd), self.timer_id, COPIED_MS, None);
@@ -458,8 +459,8 @@ impl Component for Gitlab {
 
     fn tab_size(&self, max: (f32, f32)) -> (f32, f32) {
         let (placed, errors) = (self.placed(), self.errors());
-        let view = View { errors: &errors, board: &placed, several: self.accounts.len() > 1, copy: false, copied: None, now: 0 };
-        board::size(&view, max)
+        let view = View { errors: &errors, board: &placed, several: self.accounts.len() > 1, review_command: None, copied: None, now: 0 };
+        kanban_board::size(&board::content(&view), max)
     }
 
     fn draw_tab(&mut self, target: &ID2D1RenderTarget, rect: &D2D_RECT_F, scale: f32) {
@@ -472,29 +473,33 @@ impl Component for Gitlab {
             errors: &errors,
             board: &placed,
             several: self.accounts.len() > 1,
-            copy: !self.review_command.trim().is_empty(),
+            review_command: Some(self.review_command.as_str()).filter(|command| !command.trim().is_empty()),
             copied: self.copied.as_deref(),
             now: now(),
         };
         if let Some(board) = self.board.as_mut() {
-            board.draw(target, rect, &view, self.generation);
+            board.draw(target, rect, &board::content(&view), self.generation);
         }
     }
 
     fn on_tab_click(&mut self, point: Point) -> Response {
-        let Some(action) = self.board.as_ref().and_then(|board| board.click(point)) else { return Response::NONE };
-        match action {
-            Action::Open(link) => service::open_link(&link, &self.bases()),
-            Action::Copy(link) => return self.copy(link),
-            Action::SignIn(Some(account)) => {
-                self.signing_in = self.accounts.iter().find(|a| a.name == account).map(|a| a.base.clone());
-                self.worker.send(Command::SignIn(account));
-            }
-            Action::SignIn(None) => return self.open_prompt(GITLAB_COM, false),
-            Action::Token(account) => {
-                let base = self.accounts.iter().find(|a| a.name == account).map(|a| a.base.clone()).unwrap_or_default();
-                return self.open_prompt(&base, true);
-            }
+        let Some(click) = self.board.as_ref().and_then(|board| board.click(point)) else { return Response::NONE };
+        match click {
+            Click::Open(link) => service::open_link(&link, &self.bases()),
+            Click::Copy(text) => return self.copy(text),
+            // The row of that account in the current errors: none when they changed since the draw.
+            Click::Error(account) => match error_row(&self.errors(), account.as_deref()) {
+                Some(ErrorRow::SignIn(Some(account))) => {
+                    self.signing_in = self.accounts.iter().find(|a| a.name == account).map(|a| a.base.clone());
+                    self.worker.send(Command::SignIn(account));
+                }
+                Some(ErrorRow::SignIn(None)) => return self.open_prompt(GITLAB_COM, false),
+                Some(ErrorRow::Token(account)) => {
+                    let base = self.accounts.iter().find(|a| a.name == account).map(|a| a.base.clone()).unwrap_or_default();
+                    return self.open_prompt(&base, true);
+                }
+                None => {}
+            },
         }
         Response::NONE
     }
@@ -575,6 +580,17 @@ fn error_rows(accounts: &[Account]) -> Vec<ErrorRow> {
             _ => None,
         })
         .collect()
+}
+
+/// The row of `errors` for `account`, as a click on the board gives it.
+fn error_row(errors: &[ErrorRow], account: Option<&str>) -> Option<ErrorRow> {
+    errors
+        .iter()
+        .find(|row| match row {
+            ErrorRow::SignIn(name) => name.as_deref() == account,
+            ErrorRow::Token(name) => Some(name.as_str()) == account,
+        })
+        .cloned()
 }
 
 /// The collapsed island's indicator: `None`, nothing shown (AC12); `Some(true)`,
@@ -711,6 +727,12 @@ mod tests {
             error_rows(&accounts),
             [ErrorRow::SignIn(Some("me@gitlab.com".into())), ErrorRow::Token("me@git.example.com".into())]
         );
+        // GLB AC25, AC35: a click on a row leads to that account's row; an
+        // account no longer in error, to none.
+        let rows = error_rows(&accounts);
+        assert_eq!(error_row(&rows, Some("me@git.example.com")), Some(ErrorRow::Token("me@git.example.com".into())));
+        assert_eq!(error_row(&rows, Some("me@other.example.com")), None);
+        assert_eq!(error_row(&error_rows(&[]), None), Some(ErrorRow::SignIn(None)));
         // GLB AC25: the icon dimmed; the counter of the others, or the icon alone.
         assert!(dimmed(&accounts));
         assert_eq!(indicator(1, &accounts), Some(true));
