@@ -218,7 +218,7 @@ Debug build with the GitLab component (spec GLB, T8):
 | AC38 | GitLab tab shown, mouse out of the island and back: the island expands on the main tab | OK |
 | AC39 | GitLab enabled, "Simulate new mail" in the menu: the clock and the notification card, no tab header | OK |
 | AC40 | GitLab tab shown, mouse on the island, "GitLab" unchecked with the keyboard in the panel: the island shows the main tab at once | OK |
-| AC41 | Not checked by hand (no monitor of the author narrower than the 980 DIPs the GitLab tab needs). Unit tests: `island::tests::a_tab_is_no_wider_than_the_monitor` (the island's width within the work area less the margins), `components::gitlab::board::tests::rows_shrink_to_fit_a_short_monitor` (the board's width and rows within the size it is given) | OK (unit tests) |
+| AC41 | Not checked by hand (no monitor of the author narrower than the 980 DIPs the GitLab tab needs). Unit tests: `island::tests::a_tab_is_no_wider_than_the_monitor` (the island's width within the work area less the margins), `components::kanban_board::tests::rows_shrink_to_fit_a_short_monitor` (the board's width and rows within the size it is given) | OK (unit tests) |
 
 `scripts/measure.ps1` on a release build with the tabs, clock and update checks enabled (the "Home" header alone):
 
@@ -255,7 +255,7 @@ As for spec GLB, every tab criterion has unit tests; the headers are drawn into 
 | AC38 | `components::tests::collapsing_goes_back_home` |
 | AC39 | `island::tests::no_headers_during_a_notification` |
 | AC40 | `components::tests::disabling_the_shown_tab_goes_back_home` |
-| AC41 | `island::tests::a_tab_is_no_wider_than_the_monitor`, `components::gitlab::board::tests::rows_shrink_to_fit_a_short_monitor` |
+| AC41 | `island::tests::a_tab_is_no_wider_than_the_monitor`, `components::kanban_board::tests::rows_shrink_to_fit_a_short_monitor` |
 | AC42 | Measured (`scripts/measure.ps1`, above; issue #46) |
 
 ### Pin (T32 to T36)

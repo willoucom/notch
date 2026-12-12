@@ -138,64 +138,16 @@ pub fn entered<'a>(previous: &HashSet<Key>, board: &[Placed<'a>], first: &[Strin
     entered
 }
 
-/// The rows a column shows at most (spec AC15).
-pub const MAX_ROWS: usize = 10;
-
-/// The merge requests of one project in a column.
-#[derive(Debug)]
-pub struct Group<'a> {
-    pub account: &'a str,
-    pub project_path: &'a str,
-    pub project_name: &'a str,
-    pub requests: Vec<Placed<'a>>,
-}
-
-/// A column as the tab shows it.
-#[derive(Debug)]
-pub struct Shown<'a> {
-    pub column: Column,
-    /// Every merge request of the column, shown or not.
-    pub total: usize,
-    pub groups: Vec<Group<'a>>,
-    /// The ones beyond the cap, summed up as "N more".
-    pub more: usize,
-}
-
-/// A column of the tab: grouped by project, projects in alphabetical order;
-/// oldest first within a project, except in "Feedback to address" where the
-/// most recent feedback comes first; at most `cap` rows, `MAX_ROWS` or less when the
-/// monitor is too short (spec "GitLab tab", design "GitLab tab").
-pub fn show<'a>(board: &[Placed<'a>], column: Column, cap: usize) -> Shown<'a> {
+/// The merge requests of a column in their order within a project: oldest
+/// first, except in "Feedback to address" where the most recent feedback comes
+/// first (spec "GitLab tab"). The kanban board groups them by project (spec KBN).
+pub fn ordered<'a>(board: &[Placed<'a>], column: Column) -> Vec<Placed<'a>> {
     let mut requests: Vec<Placed> = board.iter().filter(|placed| placed.column == column).copied().collect();
-    requests.sort_by(|a, b| {
-        let (a_light, b_light) = (&a.request.light, &b.request.light);
-        let project = |light: &crate::gitlab::graphql::Light| light.project_name.to_lowercase();
-        project(a_light)
-            .cmp(&project(b_light))
-            .then_with(|| a_light.project_path.cmp(&b_light.project_path))
-            .then_with(|| a.account.cmp(b.account))
-            .then_with(|| match column {
-                Column::Feedback => b.moment().cmp(a.moment()),
-                _ => a_light.created_at.cmp(&b_light.created_at),
-            })
+    requests.sort_by(|a, b| match column {
+        Column::Feedback => b.moment().cmp(a.moment()),
+        _ => a.request.light.created_at.cmp(&b.request.light.created_at),
     });
-    let total = requests.len();
-    let mut groups: Vec<Group> = Vec::new();
-    for placed in requests.into_iter().take(cap) {
-        let light = &placed.request.light;
-        match groups.last_mut() {
-            Some(group) if group.account == placed.account && group.project_path == light.project_path => {
-                group.requests.push(placed);
-            }
-            _ => groups.push(Group {
-                account: placed.account,
-                project_path: &light.project_path,
-                project_name: &light.project_name,
-                requests: vec![placed],
-            }),
-        }
-    }
-    Shown { column, total, groups, more: total.saturating_sub(cap) }
+    requests
 }
 
 #[cfg(test)]
@@ -216,12 +168,6 @@ mod tests {
             ..Light::default()
         };
         MergeRequest { light, summary: summarize(notes, "me") }
-    }
-
-    fn in_project(mut request: MergeRequest, path: &str) -> MergeRequest {
-        request.light.project_name = path.rsplit('/').next().unwrap_or_default().into();
-        request.light.project_path = path.into();
-        request
     }
 
     #[test]
@@ -312,38 +258,20 @@ mod tests {
     }
 
     #[test]
-    fn column_shows_ten_then_more() {
-        // GLB AC15.
-        let requests: Vec<MergeRequest> = (0..13).map(|i| request(&i.to_string(), "bob", &[])).collect();
-        let shown = show(&place("me@gitlab.com", "me", &requests), Column::ToReview, MAX_ROWS);
-        assert_eq!(shown.total, 13);
-        assert_eq!(shown.more, 3);
-        assert_eq!(shown.groups.iter().map(|g| g.requests.len()).sum::<usize>(), 10);
-        // Oldest first: the 10 shown are the 10 oldest.
-        let first: Vec<&str> = shown.groups[0].requests.iter().map(|p| p.request.light.id.as_str()).collect();
-        assert_eq!(first, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
-    }
-
-    #[test]
-    fn grouped_by_project_in_alphabetical_order() {
-        // Spec "GitLab tab": projects by name; oldest first within a project;
-        // in "Feedback to address", the most recent feedback first.
-        let requests = vec![
-            in_project(request("1", "bob", &[]), "team/web"),
-            in_project(request("2", "bob", &[]), "other/Api"),
-            in_project(request("3", "bob", &[]), "team/web"),
-        ];
-        let shown = show(&place("me@gitlab.com", "me", &requests), Column::ToReview, MAX_ROWS);
-        let groups: Vec<(&str, usize)> = shown.groups.iter().map(|g| (g.project_name, g.requests.len())).collect();
-        assert_eq!(groups, [("Api", 1), ("web", 2)]);
-        assert_eq!(shown.groups[1].requests[0].request.light.id, "1");
+    fn order_within_a_project() {
+        // Spec "GitLab tab": oldest first; in "Feedback to address", the most
+        // recent feedback first.
+        let requests = vec![request("2", "bob", &[]), request("1", "bob", &[]), request("3", "bob", &[])];
+        let placed = place("me@gitlab.com", "me", &requests);
+        let ids: Vec<&str> = ordered(&placed, Column::ToReview).iter().map(|p| p.request.light.id.as_str()).collect();
+        assert_eq!(ids, ["1", "2", "3"]);
 
         let requests = vec![
             request("1", "me", &[push("me", "t1"), comment("bob", "t2", true, false)]),
             request("2", "me", &[push("me", "t1"), comment("bob", "t5", true, false)]),
         ];
-        let shown = show(&place("me@gitlab.com", "me", &requests), Column::Feedback, MAX_ROWS);
-        let ids: Vec<&str> = shown.groups[0].requests.iter().map(|p| p.request.light.id.as_str()).collect();
+        let placed = place("me@gitlab.com", "me", &requests);
+        let ids: Vec<&str> = ordered(&placed, Column::Feedback).iter().map(|p| p.request.light.id.as_str()).collect();
         assert_eq!(ids, ["2", "1"]);
     }
 

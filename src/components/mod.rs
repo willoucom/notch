@@ -15,6 +15,7 @@ pub mod gmail;
 pub mod github;
 pub mod gitlab;
 pub mod google_calendar;
+pub mod kanban_board;
 pub mod list;
 pub mod mailbox;
 pub mod notifications;

@@ -400,7 +400,8 @@ mod tests {
     fn reads_the_fixed_data_set() {
         // SKL AC52: two accounts, 120 merge requests in the action columns
         // (`99+`), more than 10 in every column of both lanes ("N more").
-        use crate::components::gitlab::columns::{self, Column, MAX_ROWS};
+        use crate::components::gitlab::columns::{self, Column};
+        use crate::components::kanban_board::MAX_ROWS;
         use crate::fixed_data::answers::{self, test_body};
         use crate::gitlab::facts::{MergeRequest, summarize};
 
@@ -444,8 +445,8 @@ mod tests {
         assert_eq!(columns::count(&board), 120);
         assert_eq!(columns::counter(columns::count(&board)).as_deref(), Some("99+"));
         for column in Column::MINE.into_iter().chain(Column::OTHERS) {
-            let shown = columns::show(&board, column, MAX_ROWS);
-            assert!(shown.total > MAX_ROWS && shown.more > 0, "{}: {} merge requests", column.name(), shown.total);
+            let total = columns::ordered(&board, column).len();
+            assert!(total > MAX_ROWS, "{}: {total} merge requests", column.name());
         }
     }
 
