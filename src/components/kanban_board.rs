@@ -467,9 +467,63 @@ impl Board {
     }
 }
 
+/// How long ago an ISO 8601 time was: `5m`, `3h`, `2d`, `3w`, `1y`.
+pub fn ago(iso: &str, now: i64) -> String {
+    let Some(then) = seconds(iso) else { return String::new() };
+    let minutes = (now - then).max(0) / 60;
+    match minutes {
+        0..60 => format!("{}m", minutes.max(1)),
+        60..1_440 => format!("{}h", minutes / 60),
+        1_440..20_160 => format!("{}d", minutes / 1_440),
+        20_160..525_600 => format!("{}w", minutes / 10_080),
+        _ => format!("{}y", minutes / 525_600),
+    }
+}
+
+/// Seconds since 1970 of an ISO 8601 time (`2026-12-01T10:00:00Z`, with
+/// optional fraction and `±hh:mm` offset).
+fn seconds(iso: &str) -> Option<i64> {
+    let number = |range: std::ops::Range<usize>| iso.get(range)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
+    let zone = iso.get(19..)?.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let offset = match zone.as_bytes().first() {
+        Some(b'+' | b'-') => {
+            let sign = if zone.starts_with('-') { -1 } else { 1 };
+            let hours = zone.get(1..3)?.parse::<i64>().ok()?;
+            let minutes = zone.get(4..6).and_then(|m| m.parse::<i64>().ok()).unwrap_or(0);
+            sign * (hours * 3600 + minutes * 60)
+        }
+        _ => 0,
+    };
+    // Days from civil (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ages() {
+        let now = seconds("2026-12-08T12:00:00Z").unwrap();
+        assert_eq!(ago("2026-12-08T11:59:30Z", now), "1m");
+        assert_eq!(ago("2026-12-08T11:15:00.123Z", now), "45m");
+        assert_eq!(ago("2026-12-08T09:00:00Z", now), "3h");
+        // An offset is taken into account: 11:00+01:00 is 10:00 UTC.
+        assert_eq!(ago("2026-12-08T11:00:00+01:00", now), "2h");
+        assert_eq!(ago("2026-12-05T12:00:00Z", now), "3d");
+        assert_eq!(ago("2026-11-10T12:00:00Z", now), "4w");
+        assert_eq!(ago("2024-12-08T12:00:00Z", now), "2y");
+        assert_eq!(ago("not a time", now), "");
+        assert_eq!(seconds("1970-01-01T00:00:00Z"), Some(0));
+    }
 
     fn item(project_path: &str, account: &str, id: &str) -> Item {
         Item {

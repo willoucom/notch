@@ -14,9 +14,9 @@ Every file named here is changed by the pull request (spec REL, "Spec conformanc
 
 | File | Role |
 | --- | --- |
-| `src/components/kanban_board.rs` | The board: input types (`Content`, `Lane`, `Column`, `Item`, `Part`, `ErrorRow`), `size`, `Board::new`, `draw`, `click`, `hover`; grouping by project, cap of 10 rows or less to fit the height, "N more"; sizes, text formats and tones moved from `gitlab/board.rs`. |
+| `src/components/kanban_board.rs` | The board: input types (`Content`, `Lane`, `Column`, `Item`, `Part`, `ErrorRow`), `size`, `Board::new`, `draw`, `click`, `hover`; grouping by project, cap of 10 rows or less to fit the height, "N more"; sizes, text formats and tones moved from `gitlab/board.rs`; `ago` and `seconds`, moved from `gitlab/board.rs` so that the issues display (spec ISS) uses them too. |
 | `src/components/mod.rs` | `pub mod kanban_board;`. |
-| `src/components/gitlab/board.rs` | GitLab's input for the board: lane titles, column names, "No merge request", `!iid`, the second line (draft, feedback, reviewers, author, ages), the Copy text, the error rows' texts; `ago`, `seconds`, `initials`, `reviewers` stay here. |
+| `src/components/gitlab/board.rs` | GitLab's input for the board: lane titles, column names, "No merge request", `!iid`, the second line (draft, feedback, reviewers, author, ages), the Copy text, the error rows' texts; `initials`, `reviewers` stay here. |
 | `src/components/gitlab/columns.rs` | `show`, `Group`, `Shown` and `MAX_ROWS` go to the board; the order within a project of spec GLB "GitLab tab" (oldest first, most recent feedback first in "Feedback to address") stays, as `ordered(board, column)`. |
 | `src/components/gitlab/mod.rs` | `tab_size`, `draw_tab`, `on_tab_click` use `kanban_board`; `Click::Error(account)` is mapped to that account's sign-in or token prompt. |
 | `specs/GLB_gitlab/design.md` | "Modules" and "GitLab tab" refer to KBN (spec GLB "Impact on existing specs" of KBN). |
