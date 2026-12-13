@@ -122,6 +122,19 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - Asked not to switch tabs, it checks the memory budgets on the never-expanded measurement, so that no run passes without a memory check.
 - Given a component id it does not know, it stops before measuring and names that id. When the island quits during a measurement, it stops and says so, with the island's exit code, instead of measuring a process that is gone.
 - `scripts/measure.ps1 -Live` measures the delivered release build with the user's own settings and accounts, the same way, and shows the figures for information, without checking them against the budgets. It is the only measurement that includes signing in to the services, which the local server does not replace.
+
+### Scenario with the fixed data set
+
+The behavior of the issues display (spec ISS) over time, issues changing column and notifications, is checked without an account and without anyone looking at the screen.
+
+- A **check build** is a debug build that has the fixed data set. Like a debug build, it logs the issues changing column and the notifications (spec LOG, "Debug build only").
+- Started with `--fixed-data`, with its local server started with `--scenario`, it gets from that server the issues of the scenario instead of the fixed data set's GitHub issues, changed at each round:
+  1. an issue I opened with no comment, an issue of someone else, an issue I opened, and a pull request I opened;
+  2. someone else comments on my first issue;
+  3. at the same round, someone else mentions me in a comment of their issue, and comments on my second issue;
+  4. I comment on my first issue;
+  5. my second issue is closed.
+- `scripts/scenario.ps1` builds the check build and the local server, runs the island with GitHub issues and the scenario on a desktop of its own, as `scripts/measure.ps1` does, until the last round, then reads the log and checks each expected line. It shows each expected line with OK, MISSING or OUT OF ORDER, and fails when one is not OK, when the log names the pull request, when a notification comes before round 2's or when the local server could not answer a request. The mouse is never moved.
 - Neither measurement moves the mouse.
 
 ## Acceptance criteria
@@ -192,6 +205,9 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **AC64** — Given `scripts/measure.ps1 -Components clock,unknown`, when it runs, then it stops before any measurement, names `unknown` as an unknown component and fails.
 - **AC65** — Given a measurement where the island quits before it is measured, then `scripts/measure.ps1` stops, says the island quit with its exit code, and fails.
 - **AC66** — Given an active window (e.g. an editor), when the island is clicked anywhere but in a text field of the settings panel (spec CMP, AC29), its menu not opened, then the active window keeps the focus.
+- **AC67** — Given the check build, when `scripts/scenario.ps1` runs, then it shows OK for each of these lines of the log: my first issue enters "Waiting" (round 1), moves to "Reply expected" with a notification (round 2); the issue of someone else enters "Reply expected" and my second issue moves to "Reply expected", with one notification for the most recent and "and 1 more" (round 3); my first issue moves back to "Waiting" (round 4); my second issue leaves the tab (round 5); and no line names the pull request.
+- **AC68** — Given the check build, when `scripts/scenario.ps1` runs, then no notification is logged at round 1 (spec ISS AC16), and no request leaves the computer.
+- **AC69** — Given the measurement build, when `scripts/measure.ps1` runs, then its local server is started without `--scenario` and the fixed data set is unchanged.
 
 ## Impact on existing specs
 
@@ -206,11 +222,14 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 - **GML**, **GCL**: in a debug build, the kept sign-ins are the debug build's own (AC44); release builds are unchanged.
 - **OTK**, **GML**, **OTC**, **GCL**, **GLB**, **UPD**: none in their behavior; in a measurement build started with `--fixed-data`, they show the fixed data set instead of their accounts (AC52 to AC55).
 - **Principles, P2**: the budgets are checked by `scripts/measure.ps1` on a measurement build with the fixed data set, after the tab switches (AC57). The memory budgets become a base, the island with the clock and the update checks, plus a share per enabled component, declared in the component's spec (AC61, AC62).
+- **ISS**, **GHI**: their behavior over time is checked by `scripts/scenario.ps1` (AC67, AC68); their behavior is unchanged.
+- **LOG**: the check build logs the issues display's changes, as every debug build does (LOG AC17).
 - **OTK**, **GML**, **OTC**, **GCL**, **GLB**: each spec declares its component's memory share, private memory and private working set, measured with the fixed data set after the tab switches (AC61, AC62). Their behavior is unchanged.
 
 ## Changes
 
-- GitHub issues (spec GHI, issue #74): the fixed data set also holds GitHub issues.
+- GitHub issues (spec GHI): the fixed data set also holds GitHub issues.
+- Scenario with the fixed data set (AC67 to AC69): the issues display's changes over time are checked by `scripts/scenario.ps1` from the log of a check build, without an account and without anyone looking at the screen.
 - Update icon (spec UPD AC14 to AC19): the top row of the expanded island holds the update icon left of the gear while a newer version is known.
 - Settings in the island (issue #44, spec CMP AC23 to AC34): the expanded island has a gear left of the clock, the settings panel shows in the place of a tab, and a click in one of its text fields takes the focus, so that the user can type. AC5 is replaced by AC66, which keeps it for every other click.
 

@@ -258,6 +258,50 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 - No new crate. One more `windows` feature, used by the server only: `notch.exe` links nothing more.
 - D10: about 10 MB of private memory given back at rest after the GitLab tab, less after "Home" with a notification. Each collapse that ends a tab or a notification creates a Direct2D factory, a render target and the brushes again at the next frame, once per tab or notification closed; a plain switch between collapsed and "Home" never does, so the CPU of AC10 is unchanged.
 
+## Scenario with the fixed data set (AC67 to AC69)
+
+The issues display's changes over time were checked by hand, on github.com, with the author's screen and account. The scenario plays them on the local server and checks them from the log.
+
+### Decisions for the scenario
+
+- **D16 — The server holds the scenario**: the island runs as in any fixed-data run; only the server, started with `--scenario`, answers GitHub issues' searches and timelines with the scenario. The island needs no new argument, and `scripts/measure.ps1` starts the server without it (AC69).
+- **D17 — Rounds counted by the server**: a round of GitHub issues starts with its search `is:issue is:open author:`. The server counts these searches, and the scenario's state is the count, up to the last round. A change shows in the `updatedAt` of its issue at that round, so that the worker reads its timeline again (spec GHI design D4).
+- **D18 — The check build**: `cargo build --features fixed-data --target-dir target/check`, a debug build with the fixed data set. Its own target folder keeps it from replacing `target/debug/notch.exe`. Its settings, sign-ins and log are under `NotchMeasure`, as the measurement build's (`storage::ROOT`); as a debug build, it writes the lines of LOG D8.
+
+### Scenario
+
+`src/fixed_data/answers.rs`: `DataSet::scenario(self)` turns the scenario on; `DataSet` then counts the rounds (`AtomicUsize`, as `answer` takes `&self`). In `acme/app`, with times relative to the launch:
+
+| Issue | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 |
+| --- | --- | --- | --- | --- | --- |
+| #1, mine | no comment | someone else comments | | I comment | |
+| #2, someone else's | not found | | someone else mentions me in a comment | | |
+| #3, mine | no comment | | someone else comments | | closed: not found |
+| #4, my pull request | found by `author:` | | | | |
+
+GitHub issues' searches then find the scenario only, not the 7 items of GitHub nor `GITHUB_ISSUES`; GitHub's own searches are answered as without the scenario. The pull request is returned by the server although the search asks `is:issue`, so that GitHub issues' own filter is what keeps it out (ISS AC7). At round 3, #2's mention is later than #3's comment: #2 is the notification's issue, with "and 1 more".
+
+### `scripts/scenario.ps1`
+
+- Builds the check build (D18) and the server (`cargo build --release --example fixed_data`), starts the server with `--scenario`, then the check build with `--fixed-data=clock,github,github_issues --fixed-data-port=N` on a desktop of its own, as `scripts/measure.ps1` does, with the code both share in `scripts/local-server.ps1`.
+- Reads the lines `NotchMeasure\notch.log` gains after its start, until the line of round 5 or 6 minutes. Then stops the island and the server.
+- Shows each expected line of AC67 with OK, MISSING, or OUT OF ORDER when it comes before a line of an earlier round. It fails when a line is not OK, when a line names `#4`, when a notification is logged before round 2, or when the server could not answer a request, which it then shows.
+
+### Files changed for the scenario
+
+| File | Change |
+| --- | --- |
+| `src/fixed_data/answers.rs` | `DataSet::scenario`, the round count, the scenario's issues and timelines. |
+| `src/github_issues/worker.rs` | A unit test that plays the scenario's rounds through the worker's searches, the issues display and the lines of LOG D8. |
+| `examples/fixed_data/main.rs` | `--scenario`. |
+| `scripts/scenario.ps1` | New. |
+| `scripts/local-server.ps1` | New, from `scripts/measure.ps1`: `HiddenDesktop`, `FixedDataKey`, `Stop-Notch`, `Invoke-Cargo`, `Start-Server`, which now takes the server's arguments, and `Stop-Server`. |
+| `scripts/measure.ps1` | Includes `scripts/local-server.ps1`. |
+
+### Budget impact of the scenario
+
+None: the delivered build is unchanged, and the measurement build's server runs without `--scenario`.
+
 ## Memory budget per component (AC61 to AC65)
 
 One memory budget for the whole island gave each new component the margin the previous ones had left (issue #46). P2 now sets a base, and each component spec declares the share its component adds. The changes below are in `scripts/` and in the local server only: `notch.exe` is unchanged.
