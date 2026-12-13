@@ -9,6 +9,8 @@
 - [x] T7 — Microsoft 365: cause in `Failure::Problem`, Graph error message, WAM status, the account's user name, `log::check` after each check, failed sign-in dialog logged; unit tests of the causes citing AC6 and AC10. (D1, D5, D6; AC6, AC7, AC10)
 - [x] T8 — Updates: `latest()` and `install()` return their cause, `log::event` on failure; unit test citing AC8. (D5, D6; AC8)
 - [x] T9 — Verification: `cargo clippy --all-targets -- -D warnings`, `cargo test`; by hand on a debug build: the menu, opening the log, a GitLab failure, no network, a refused sign-in, the debug and release logs kept apart; `scripts/measure.ps1 -IdleSeconds 120` on a release build (AC14). Record the results below. (AC1 to AC16)
+- [x] T10 — `log::debug`; `issues::changes`, `Seen`, `issues::notice_line`, unit tests citing AC17 and AC10; the `github_issues` component logs them after each round. (D8; AC17, AC18)
+- [x] T11 — Verification: `cargo clippy --all-targets -- -D warnings`, `cargo test`; `scripts/scenario.ps1` (spec SKL AC67) for AC17; the release log of `scripts/measure.ps1 -Components clock,github,github_issues` holds no debug line (AC18). Record the results below. (AC17, AC18)
 
 ## Verification results
 
@@ -52,3 +54,12 @@ With these four network components, `main` is already over the memory budgets (i
 ### Review of the spec against the code
 
 The conformance review found, and this branch fixed: Outlook 365 failures keyed by an account not known before a first token (no "works again" line), now logged without an account (design D1); failures of a removed account or a disabled component left behind, now forgotten (`log::forget`, design D3); a GitLab sign-in cancelled because Notch stopped logged as a failure; the delay in the Graph 429 cause, which made every throttled check a new cause; "Notch quit" possibly written twice. Design D2 and D6 now say what the code does.
+
+### Debug build only (T10, T11)
+
+`cargo clippy --all-targets -- -D warnings` with and without `--features fixed-data`: no finding; `cargo test`: 286 passed.
+
+| AC | Covered by |
+| --- | --- |
+| AC17 | `components::issues::tests::changes_are_one_line_each`, `components::issues::tests::notification_of_issues_entering_an_action_column`, `github_issues::worker::tests::the_scenario_round_by_round`; `scripts/scenario.ps1` (spec SKL AC67): `GitHub issues, someone: acme/app #1 moves from Waiting to Reply expected` and `GitHub issues, someone: notification Reply expected, acme/app #1`, in the log and the console, without the title |
+| AC18 | `scripts/measure.ps1 -Components clock,github,github_issues -IdleSeconds 120` on the measurement build, a release build: the log gained only its three start lines |

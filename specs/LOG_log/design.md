@@ -85,6 +85,15 @@ The version is `env!("CARGO_PKG_VERSION")`, which the release run sets from the 
 - `island` handles it with `log::open()`. That function writes nothing: the file already exists, since the start line created it. It calls `ShellExecuteW` with the `open` verb on `notch.log`, which opens it in the editor Windows associates with `.log` files. If Windows reports no association (`SE_ERR_NOASSOC`), it opens `notepad.exe` with the path.
 - No component, shape or text of the island changes (AC15).
 
+### D8 — Debug build only: the issues display
+
+Added for the scenario of spec SKL (spec AC17, AC18), so that the issues display's changes over time are checked from the log.
+
+- `log::debug(text)`: `log::event(text)` when `cfg!(debug_assertions)`, nothing otherwise. The release build compiles the call to nothing (AC18).
+- `components::issues::changes(source, previous, placed) -> (Vec<String>, Seen)`: a pure function. `Seen` maps each `(account, issue id)` of the tab to its column and its `project reference` (`acme/app #5`). It returns one line per issue that enters the tab, moves to another column or leaves the tab, then the new `Seen`. It is unit-tested.
+- `components::issues::notice_line(source, entered)`: the line of a notification: its column, project and reference, and "and N more". It is built from what `notice` uses, without the title (AC10).
+- The `github_issues` component keeps `seen` and, after each round, logs `changes` and the notification line through `log::debug`. Neither runs in the release build: `seen` stays empty there.
+
 ## Modules
 
 | File | Role |
@@ -104,6 +113,9 @@ The version is `env!("CARGO_PKG_VERSION")`, which the release run sets from the 
 | `specs/OTK_outlook365/spec.md`, `specs/OTC_outlook365_calendar/spec.md`, `specs/GML_gmail/spec.md`, `specs/GCL_google_calendar/spec.md`, `specs/GLB_gitlab/spec.md`, `specs/UPD_github_updates/spec.md` | A failure is also written to the log |
 | `specs/CMP_components-settings/spec.md` | Access menu with "Open log" (CMP AC2) |
 | `specs/SKL_skeleton/spec.md` | Debug build menu, log kept apart |
+| `src/log.rs` | `debug` (D8) |
+| `src/components/issues.rs` | `changes`, `Seen`, `notice_line`, unit tests (D8) |
+| `src/components/github_issues/mod.rs` | `seen`, the debug lines after each round (D8) |
 
 ## System APIs
 
@@ -128,6 +140,13 @@ No new `windows` feature and no new dependency.
 - `"Update to <version> could not be installed: <cause>"`
 - `"Notch stopped unexpectedly: <reason>"`
 
+Debug build only (D8):
+
+- `"<source>, <account>: <project> <reference> enters <column>"`
+- `"<source>, <account>: <project> <reference> moves from <column> to <column>"`
+- `"<source>, <account>: <project> <reference> leaves the tab"`
+- `"<source>, <account>: notification <column>, <project> <reference>"`, then `", and <N> more"` when there are more
+
 When the account is not known yet (Outlook 365 before a first token), the prefix `<source>, <account>:` becomes `<source>:`.
 
 ## Budget impact
@@ -137,3 +156,4 @@ When the account is not known yet (Outlook 365 before a first token), the prefix
 - Disk: at most 2 MiB (D2).
 - Binary: a few KB.
 - Checked by `scripts/measure.ps1 -IdleSeconds 120` on a release build (AC14).
+- D8: none in the release build, where the lines are never built and `seen` stays empty.

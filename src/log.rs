@@ -58,6 +58,14 @@ pub fn event(text: &str) {
     write(&Now::current(), text);
 }
 
+/// A line of debug builds only (design D8): the release build writes nothing
+/// (spec AC18).
+pub fn debug(text: &str) {
+    if cfg!(debug_assertions) {
+        event(text);
+    }
+}
+
 /// The result of one check of one account (design D1, D3). `account` may be
 /// empty when the component does not know it yet.
 pub fn check(source: &str, account: &str, result: Result<(), String>) {

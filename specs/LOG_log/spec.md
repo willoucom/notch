@@ -27,6 +27,14 @@ When something goes wrong in the background (a service refuses a request, a chec
 - A debug build keeps its own log, apart from a release build's, as it keeps its own settings (spec SKL, "Debug builds kept apart"). A debug build also shows each line in its console.
 - The log never grows beyond 1 MB: when it would, it becomes the previous log, replacing an older one, and a new log starts. At most two logs are kept.
 
+### Debug build only
+
+- A debug build also logs what the issues display (spec ISS) does, so that its behavior can be checked from the log:
+  - each notification shown: the source, the account, the column, the issue's project and reference (`acme/app #5`), and "and N more" when there are more;
+  - each issue that enters or leaves a column, or the tab: the source, the account, the project and reference, the column it leaves and the one it enters; leaving the tab, only that it leaves it.
+- These lines name no title and no content, as every other line of the log.
+- A release build never logs them: its log is unchanged.
+
 ### Opening it
 
 - The menu that opens when the tray icon or the island is right-clicked (spec CMP, "Access menu") has one more entry, **Open log**, between "Settings…" and "Quit".
@@ -51,6 +59,8 @@ When something goes wrong in the background (a service refuses a request, a chec
 - **AC14** — Given the release build at rest with the components of the P2 measurements enabled, then `scripts/measure.ps1 -IdleSeconds 120` is recorded next to `main`'s; the budgets themselves are reviewed in issue #46.
 - **AC15** — Given the expanded and the collapsed island, then neither shows anything about the log.
 - **AC16** — Given a failing check, when its cause changes, then the new cause is logged in full and counted from one.
+- **AC17** — Given a debug build with GitHub issues enabled, when an issue moves from "Waiting" to "Reply expected" and a notification is shown for it, then the log and the console have one line for the move, with "GitHub issues", the account, the project, the reference and both columns, and one line for the notification, with the column, the project and the reference; neither line holds the issue's title.
+- **AC18** — Given a release build, when an issue changes column or a notification is shown, then nothing is logged (AC13 holds).
 
 ## Impact on principles
 
@@ -63,3 +73,4 @@ When something goes wrong in the background (a service refuses a request, a chec
 - **SKL**: in a debug build, the menu has a fourth entry, "Simulate new mail"; the debug build's log is kept apart from the release build's, as its settings are ("Debug builds kept apart").
 - **OTK**, **OTC**, **GML**, **GCL**, **GLB**: what each shows on a failure is unchanged; each failure is also logged.
 - **UPD**: what the user sees is unchanged; failed checks and installs are also logged.
+- **ISS**: what the user sees is unchanged; in a debug build, its notifications and the issues changing column are also logged.
