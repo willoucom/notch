@@ -14,7 +14,7 @@ use super::Point;
 // Sizes in DIPs.
 pub const ROW_HEIGHT: f32 = 40.0;
 pub const LINE_HEIGHT: f32 = 18.0;
-const GLYPH_WIDTH: f32 = 16.0;
+pub const GLYPH_WIDTH: f32 = 16.0;
 const LABEL_GAP: f32 = 4.0;
 const ASIDE_GAP: f32 = 8.0;
 const HIGHLIGHT_OUTSET: f32 = 8.0;
