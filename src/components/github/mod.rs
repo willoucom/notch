@@ -44,8 +44,9 @@ pub const DESCRIPTOR: Descriptor = Descriptor {
 };
 /// Index of the "notify" option.
 const NOTIFY: usize = 0;
-/// "Bulleted list" glyph of Segoe Fluent Icons and Segoe MDL2 Assets (design D10).
-const GLYPH: u16 = 0xE8FD;
+/// "Bulleted list" glyph of Segoe Fluent Icons and Segoe MDL2 Assets (design
+/// D10); GitHub issues' icon too (spec GHI, design D8).
+pub const GLYPH: u16 = 0xE8FD;
 /// After the repository in the panel's list (design "Settings").
 const UNREADABLE: &str = " (unreadable)";
 

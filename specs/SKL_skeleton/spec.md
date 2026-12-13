@@ -112,6 +112,7 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
   - mail components (Outlook 365, Gmail): 120 unread messages each, so the counter shows `99+`; the 5 listed messages have a sender name and a subject longer than their row;
   - calendar components (Outlook 365 calendar, Google Calendar): one event in progress, then events over the next 7 days, each with a title longer than its row and a location; the times are set from the launch time, so that the island shows the same rows whatever the day, only their times differing;
   - GitLab: two accounts, several projects in several groups, more than 10 merge requests in every column of both lanes, so that every column ends with an "N more" row, and 120 merge requests in the action columns, so that the counter shows `99+`; titles longer than their row, several reviewers and approvers;
+  - GitHub issues (spec GHI): several repositories, more than 10 issues in every column of the "GitHub issues" tab, so that every column ends with an "N more" row, and 122 issues in the action columns, so that its counter shows `99+`; titles longer than their row;
   - update checks: no newer release.
 - It needs no account and no sign-in. Its components send their requests as with an account, over a secure connection, but to a local server that `scripts/measure.ps1` starts before the measurement and stops after it, and that answers with the fixed data set: no request leaves the computer. Started without that server, the components show what they show when the network is cut.
 - The periodic checks of the components happen at the same times as with an account, and each one gets the same data: nothing changes after launch and no notification shows.
@@ -209,6 +210,7 @@ The memory budgets of P2 are checked on the island in the state the user leaves 
 
 ## Changes
 
+- GitHub issues (spec GHI, issue #74): the fixed data set also holds GitHub issues.
 - Update icon (spec UPD AC14 to AC19): the top row of the expanded island holds the update icon left of the gear while a newer version is known.
 - Settings in the island (issue #44, spec CMP AC23 to AC34): the expanded island has a gear left of the clock, the settings panel shows in the place of a tab, and a click in one of its text fields takes the focus, so that the user can type. AC5 is replaced by AC66, which keeps it for every other click.
 

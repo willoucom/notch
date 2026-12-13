@@ -38,6 +38,7 @@ Not settled by any official source; checked with `examples/github_probe.rs` on g
 | `src/github/mod.rs` | `CLIENT_ID` (`option_env!`), `parse_repository` (`owner/name` or its github.com address), `open_link`: opens an `https://github.com/` link only. |
 | `src/github/auth.rs` | Device flow: device code, opening the verification page, polling, `viewer { login }`; token refresh (D2). |
 | `src/github/store.rs` | Kept sign-ins: the two-line blob of D7, rewritten at every refresh. |
+| `src/github/accounts.rs` | The accounts and their tokens, once per process, shared with GitHub issues (spec GHI, design D1, D2). |
 | `src/github/graphql.rs` | The queries of "Queries", their variables, the parsing of their answers into facts. |
 | `src/github/news.rs` | The rules of D4: trigger, action, new or not, counter, the notification diff. |
 | `src/github/worker.rs` | `github` worker thread: every account's rounds, the watched repositories, the opened issues. |
@@ -69,7 +70,7 @@ Failures go to the prompt's error line: "Notch was not allowed on GitHub's page"
 ## Worker thread (`worker.rs`)
 
 - Same structure as `gitlab::worker`: started with the component, stopped when it is dropped, `recv_timeout(60 s)` between rounds; `CheckNow` on creation, on `SystemEvent::Resumed`, when an account is added and when the internet connection comes back.
-- Per account: its refresh token, access token and expiry (refreshed 5 minutes before it ends, or after an HTTP 401), login, baseline, the facts and `updatedAt` of every tracked item, whether its first round is over.
+- Per account: login, baseline, the facts and `updatedAt` of every tracked item, whether its first round is over. Its refresh token, access token and expiry (refreshed 5 minutes before it ends, or after an HTTP 401) are in `src/github/accounts.rs`, shared with GitHub issues (spec GHI, design D1): the worker adds, removes and forgets the accounts there, which tells GitHub issues' worker of each change (spec GHI, design D2).
 - The watched repositories (`owner/name` and the time each was added) and the opened issues (D4) come from the component; each repository is queried with the first account, in the list order, that could read it at the last check.
 - Commands: `CheckNow`, `AddAccount`, `Remove(login)`, `Forget`, `SignedIn(result)`, `Repositories(Vec<(repo, added)>)`, `AddRepository(text)`, `Opened(account, node id)`.
 - `AddRepository`: `parse_repository`, then `GET https://api.github.com/repos/{owner}/{name}` with each account's token until one answers 200; none → refused (spec AC21).

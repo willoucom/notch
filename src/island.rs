@@ -629,7 +629,24 @@ impl App {
             self.components.sync_lists();
             self.save_settings();
         }
+        if let Some(id) = response.sign_in {
+            self.sign_in(id);
+        }
         self.next();
+    }
+
+    /// A component asks for another's "Add account" (spec GHI, design D3): the
+    /// panel opens on it; a disabled component is enabled, as its checkbox
+    /// does, which starts "Add account" when it has no account.
+    fn sign_in(&mut self, id: &str) {
+        let Some(index) = components::REGISTRY.iter().position(|descriptor| descriptor.id == id) else { return };
+        self.open_settings();
+        if self.components.is_enabled(index) {
+            let response = self.components.add_account(index);
+            self.apply(response);
+        } else {
+            self.set_component(index, true);
+        }
     }
 
     /// The components' account lists, results and prompts changed: the panel

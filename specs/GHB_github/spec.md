@@ -25,6 +25,7 @@ Show in the island the GitHub activity that concerns the user: new issues in the
 - Notch only reads: it changes nothing on GitHub (no comment, no label, nothing marked as read).
 - Notch stores no password. The sign-in is kept encrypted for the current Windows user.
 - Issue and pull request data is kept in memory only. Only which issues of watched repositories the user has opened from Notch is kept on disk (see "New items").
+- The accounts signed in under GitHub also serve the GitHub issues component (spec GHI), which has none of its own: removing an account, or disabling GitHub, removes it from GitHub issues too. GitHub keeps them signed in while GitHub issues is disabled.
 
 ### Tracked items
 
@@ -129,6 +130,7 @@ Under the component, while it is checked, besides its accounts and the "Notify" 
 - **AC27** — Given the component was enabled and signed in to two accounts, when it is disabled then enabled again, then "Add account" starts, no account is listed until the user signs in, and the watched repositories are still listed.
 - **AC28** — Given any use of the component, then nothing changes on GitHub: no comment, no reaction, no label, no notification marked as read.
 - **AC29** — Given a new issue of a watched repository that is neither mine nor a review request, when I open it from Notch, then it is no longer new, and after a restart it is still not new.
+- **AC30** — Given GitHub and GitHub issues enabled with one signed-in account, when the account is removed under GitHub, then it leaves GitHub issues too; when GitHub issues is disabled then enabled again, then the account is still signed in under GitHub and no sign-in is asked.
 
 ## Impact on principles
 

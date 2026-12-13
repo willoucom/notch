@@ -13,6 +13,7 @@ pub mod clock;
 pub mod fonts;
 pub mod gmail;
 pub mod github;
+pub mod github_issues;
 pub mod gitlab;
 pub mod google_calendar;
 pub mod issues;
@@ -109,13 +110,16 @@ pub struct Response {
     pub accounts: bool,
     /// The component's kept lists (`Component::lists`) changed: they are saved.
     pub lists: bool,
+    /// The id of the component whose "Add account" starts in the settings
+    /// panel, enabling it first when it is disabled (spec GHI, design D3).
+    pub sign_in: Option<&'static str>,
 }
 
 impl Response {
-    pub const NONE: Self = Self { redraw: false, relayout: false, notifications: Vec::new(), accounts: false, lists: false };
+    pub const NONE: Self = Self { redraw: false, relayout: false, notifications: Vec::new(), accounts: false, lists: false, sign_in: None };
     // Spelled out: a constant cannot drop the rest of `NONE` (`..Self::NONE`).
-    pub const REDRAW: Self = Self { redraw: true, relayout: false, notifications: Vec::new(), accounts: false, lists: false };
-    pub const RELAYOUT: Self = Self { redraw: false, relayout: true, notifications: Vec::new(), accounts: false, lists: false };
+    pub const REDRAW: Self = Self { redraw: true, relayout: false, notifications: Vec::new(), accounts: false, lists: false, sign_in: None };
+    pub const RELAYOUT: Self = Self { redraw: false, relayout: true, notifications: Vec::new(), accounts: false, lists: false, sign_in: None };
 
     pub fn merge(mut self, mut other: Self) -> Self {
         self.notifications.append(&mut other.notifications);
@@ -124,6 +128,7 @@ impl Response {
             relayout: self.relayout | other.relayout,
             accounts: self.accounts | other.accounts,
             lists: self.lists | other.lists,
+            sign_in: self.sign_in.or(other.sign_in),
             ..self
         }
     }
@@ -455,6 +460,8 @@ pub static REGISTRY: &[Descriptor] =
         google_calendar::DESCRIPTOR,
         gitlab::DESCRIPTOR,
         github::DESCRIPTOR,
+        // Just after GitHub, whose accounts it reads (spec GHI, design D8).
+        github_issues::DESCRIPTOR,
     ];
 
 /// Timer ids below this value belong to the island itself.
@@ -482,6 +489,8 @@ pub struct Components {
     mail_step: u32,
     /// The tab shown in the expanded island (SKL "Tabs").
     tab: Tab,
+    /// The last tab `switch_tab` showed (spec GHI, design D7).
+    measured: Tab,
     headers: Option<Headers>,
     /// Lives as long as `headers` (CMP AC10); draws the gear too.
     pin: Option<Pin>,
@@ -507,6 +516,7 @@ impl Components {
             #[cfg(debug_assertions)]
             mail_step: 0,
             tab: None,
+            measured: None,
             headers: None,
             pin: None,
             settings: false,
@@ -762,6 +772,10 @@ impl Components {
         Some(self.notifications.take(Sender::Component(index),response))
     }
 
+    pub fn is_enabled(&self, index: usize) -> bool {
+        self.slots.get(index).is_some_and(Option::is_some)
+    }
+
     /// Accounts of every `REGISTRY` entry (empty when disabled).
     pub fn accounts(&self) -> Vec<Vec<String>> {
         self.slots.iter().map(|slot| slot.as_ref().map(|component| component.accounts()).unwrap_or_default()).collect()
@@ -893,19 +907,21 @@ impl Components {
         Some(self.slots.get(index)?.as_ref()?.tab_size(max))
     }
 
-    /// `--measure-tabs` (SKL AC42): shows the first component tab as a click on
-    /// its header would, or "Home" when a component tab is shown.
+    /// `--measure-tabs` (SKL AC42): shows the component tab after the last one
+    /// it showed, in header order, as a click on its header would, so that
+    /// every tab is shown in turn (spec GHI, design D7); or "Home" when a
+    /// component tab is shown.
     pub fn switch_tab(&mut self) -> Response {
         if self.close_tab() {
             return Response::RELAYOUT;
         }
-        match self.slots.iter().position(|slot| slot.as_ref().is_some_and(|component| component.tab_title().is_some())) {
-            Some(index) => {
-                self.tab = Some(index);
-                Response::RELAYOUT
-            }
-            None => Response::NONE,
-        }
+        let tabs: Vec<usize> =
+            self.slots.iter().enumerate().filter(|(_, slot)| slot.as_ref().is_some_and(|component| component.tab_title().is_some())).map(|(index, _)| index).collect();
+        let Some(&first) = tabs.first() else { return Response::NONE };
+        let next = self.measured.and_then(|last| tabs.iter().copied().find(|&index| index > last)).unwrap_or(first);
+        self.tab = Some(next);
+        self.measured = Some(next);
+        Response::RELAYOUT
     }
 
     /// Goes back to "Home" (SKL AC38). Returns true when a component tab was
@@ -1188,6 +1204,20 @@ mod tests {
         assert_eq!(components.tab, None);
         // SKL AC35: no component tab left, "Home" alone.
         assert!(!components.switch_tab().relayout);
+    }
+
+    #[test]
+    fn measuring_shows_every_tab_in_turn() {
+        // GHI design D7: each tab step shows the tab after the last one shown.
+        let (mut components, last) = with_tab();
+        components.slots[last - 1] = Some(Box::new(Tabbed));
+        let mut shown = Vec::new();
+        for _ in 0..3 {
+            components.switch_tab();
+            shown.push(components.tab);
+            components.switch_tab();
+        }
+        assert_eq!(shown, [Some(last - 1), Some(last), Some(last - 1)]);
     }
 
     #[test]

@@ -7,6 +7,7 @@
 //! by the local server, `examples/fixed_data/`.
 
 use std::fmt::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// GitLab instances of the two fixed accounts; requests to them reach the
 /// local server, which tells them apart by their token.
@@ -77,6 +78,9 @@ pub struct DataSet {
     /// Multiplies the merge requests of each column, to measure what one more
     /// kept merge request costs (`scripts/measure.ps1 -Scale`); 1 by default.
     scale: usize,
+    /// The scenario of spec SKL (AC67): the rounds of GitHub issues counted so
+    /// far, `None` without `--scenario` (design D16, D17).
+    scenario: Option<AtomicUsize>,
 }
 
 const MINUTE: u64 = 60;
@@ -85,11 +89,17 @@ const DAY: u64 = 24 * HOUR;
 
 impl DataSet {
     pub fn new(launch: u64, version: &str) -> Self {
-        Self { launch, version: version.into(), scale: 1 }
+        Self { launch, version: version.into(), scale: 1, scenario: None }
     }
 
     pub fn scaled(self, scale: usize) -> Self {
         Self { scale: scale.max(1), ..self }
+    }
+
+    /// GitHub issues answered with the scenario instead of `GITHUB_ISSUES`
+    /// (`--scenario`, spec SKL AC67).
+    pub fn scenario(self) -> Self {
+        Self { scenario: Some(AtomicUsize::new(0)), ..self }
     }
 
     /// The answer to a request, by method, path (without the query), body and
@@ -382,12 +392,30 @@ impl DataSet {
         }
         if body.contains("search(type: ISSUE") {
             let q = variable(body, "q")?;
-            let nodes: Vec<String> = GITHUB_ITEMS
+            // Only GitHub issues' searches find them: GitHub's answers stay as they are.
+            let issue_search_only = q.starts_with("is:issue is:open ") && !q.contains("repo:");
+            // The scenario's searches find the scenario only.
+            let scenario_search = issue_search_only && self.scenario.is_some();
+            let items = GITHUB_ITEMS
                 .iter()
                 .enumerate()
-                .filter(|(_, item)| q.contains(&format!("{}:{GITHUB_USER}", item.search)))
-                .map(|(index, item)| self.github_item(index, item))
-                .collect();
+                .filter(|(_, item)| !scenario_search && q.contains(&format!("{}:{GITHUB_USER}", item.search)))
+                .map(|(index, item)| self.github_item(index, item));
+            let issues: Vec<String> = match &self.scenario {
+                Some(rounds) if issue_search_only => {
+                    // A round of GitHub issues starts with its `author:` search (design D17).
+                    if q.starts_with(&format!("is:issue is:open author:{GITHUB_USER}")) {
+                        rounds.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let round = self.round();
+                    SCENARIO.iter().filter(|issue| issue.found(round, &q)).map(|issue| self.scenario_light(issue, round)).collect()
+                }
+                _ => (0..GITHUB_ISSUES)
+                    .filter(|&index| issue_search_only && q.contains(&format!("{}:{GITHUB_USER}", issue_search(index))))
+                    .map(|index| self.github_issue(index))
+                    .collect(),
+            };
+            let nodes: Vec<String> = items.chain(issues).collect();
             return Some(format!(
                 r#"{{"data":{{"search":{{"nodes":[{}],"pageInfo":{{"hasNextPage":false,"endCursor":null}}}}}}}}"#,
                 nodes.join(",")
@@ -396,17 +424,132 @@ impl DataSet {
         if body.contains("nodes(ids: $ids)") {
             let list = &body[body.find("\"ids\":[")?..];
             let list = &list[..list.find(']')?];
+            // The quoted ids, in the order asked, after `"ids":[`.
             let nodes: Vec<String> = list
                 .split('"')
-                .filter_map(|part| part.strip_prefix("GH_")?.parse::<usize>().ok())
-                .map(|index| match GITHUB_ITEMS.get(index) {
-                    Some(item) => format!(r#"{{"__typename":"{}","timelineItems":{{"nodes":[{}]}}}}"#, item.typename(), self.github_events(index, item)),
-                    None => "null".into(),
+                .skip(3)
+                .step_by(2)
+                .map(|id| {
+                    if let Some(index) = id.strip_prefix("GH_").and_then(|n| n.parse::<usize>().ok())
+                        && let Some(item) = GITHUB_ITEMS.get(index)
+                    {
+                        return format!(r#"{{"__typename":"{}","timelineItems":{{"nodes":[{}]}}}}"#, item.typename(), self.github_events(index, item));
+                    }
+                    if let Some(issue) = id.strip_prefix("GHS_").and_then(|n| n.parse::<u32>().ok()).and_then(|n| SCENARIO.iter().find(|issue| issue.number == n)) {
+                        return self.scenario_timeline(issue, self.round());
+                    }
+                    match id.strip_prefix("GHI_").and_then(|n| n.parse::<usize>().ok()).filter(|&index| index < GITHUB_ISSUES) {
+                        Some(index) => {
+                            let body = if issue_search(index) == "mentions" { format!("@{GITHUB_USER} can you look at this?") } else { "Steps to reproduce below.".into() };
+                            format!(r#"{{"__typename":"Issue","body":"{body}","timelineItems":{{"nodes":[{}]}}}}"#, self.github_issue_events(index))
+                        }
+                        None => "null".into(),
+                    }
                 })
                 .collect();
             return Some(format!(r#"{{"data":{{"nodes":[{}]}}}}"#, nodes.join(",")));
         }
         None
+    }
+
+    /// The scenario's round: the `author:` searches counted, from 1 to
+    /// `SCENARIO_ROUNDS` (design D17).
+    fn round(&self) -> usize {
+        self.scenario.as_ref().map_or(1, |rounds| rounds.load(Ordering::Relaxed).clamp(1, SCENARIO_ROUNDS))
+    }
+
+    /// A scenario's time: `seconds` after one hour before the launch.
+    fn scenario_at(&self, seconds: u64) -> u64 {
+        self.launch - HOUR + seconds
+    }
+
+    /// The comments of a scenario issue at a round: author, seconds, text.
+    fn scenario_comments(issue: &ScenarioIssue, round: usize) -> Vec<(&'static str, u64, String)> {
+        let mut comments = Vec::new();
+        match issue.number {
+            1 => {
+                if round >= 2 {
+                    comments.push((PEOPLE[1], 2 * MINUTE, "Seen.".to_string()));
+                }
+                if round >= 4 {
+                    comments.push((GITHUB_USER, 4 * MINUTE, "Answered.".to_string()));
+                }
+            }
+            // Later than #3's comment: the notification's issue at round 3.
+            2 if round >= 3 => comments.push((PEOPLE[0], 3 * MINUTE + 30, format!("@{GITHUB_USER} could you look?"))),
+            3 if round >= 3 => comments.push((PEOPLE[1], 3 * MINUTE, "Seen.".to_string())),
+            _ => {}
+        }
+        comments
+    }
+
+    fn scenario_light(&self, issue: &ScenarioIssue, round: usize) -> String {
+        let created = self.launch - issue.created_days * DAY;
+        let updated = Self::scenario_comments(issue, round).iter().map(|(_, at, _)| self.scenario_at(*at)).max().unwrap_or(created);
+        let (typename, path) = if issue.pull_request { ("PullRequest", "pull") } else { ("Issue", "issues") };
+        format!(
+            r#"{{"__typename":"{typename}","id":"GHS_{number}","number":{number},"title":"Scenario item {number}","url":"https://github.com/acme/app/{path}/{number}","createdAt":"{}","updatedAt":"{}","author":{{"login":"{}"}},"repository":{{"nameWithOwner":"acme/app"}},"assignees":{{"nodes":[]}}}}"#,
+            iso(created),
+            iso(updated),
+            issue.author,
+            number = issue.number,
+        )
+    }
+
+    fn scenario_timeline(&self, issue: &ScenarioIssue, round: usize) -> String {
+        let comments: Vec<String> = Self::scenario_comments(issue, round)
+            .iter()
+            .map(|(by, at, body)| {
+                format!(
+                    r#"{{"__typename":"IssueComment","createdAt":"{}","url":"https://github.com/acme/app/issues/{}#issuecomment-{at}","body":{},"author":{{"login":"{by}"}}}}"#,
+                    iso(self.scenario_at(*at)),
+                    issue.number,
+                    quote(body),
+                )
+            })
+            .collect();
+        format!(r#"{{"__typename":"Issue","body":"Steps to reproduce below.","timelineItems":{{"nodes":[{}]}}}}"#, comments.join(","))
+    }
+
+    /// An issue of spec ISS's fixed data set (see `GITHUB_ISSUES`).
+    fn github_issue(&self, index: usize) -> String {
+        let repo = ISSUE_REPOS[index % ISSUE_REPOS.len()];
+        let number = 200 + index;
+        let assignees = if issue_search(index) == "assignee" { format!(r#"{{"login":"{GITHUB_USER}"}}"#) } else { String::new() };
+        format!(
+            r#"{{"__typename":"Issue","id":"GHI_{index}","number":{number},"title":{},"url":"https://github.com/{repo}/issues/{number}","createdAt":"{}","updatedAt":"{}","author":{{"login":"{}"}},"repository":{{"nameWithOwner":"{repo}"}},"assignees":{{"nodes":[{assignees}]}}}}"#,
+            quote(&text(&SUBJECTS[index % SUBJECTS.len()..], 70)),
+            iso(self.launch - (index as u64 + 2) * DAY),
+            iso(self.github_issue_at(index)),
+            PEOPLE[index % PEOPLE.len()],
+        )
+    }
+
+    /// The latest comment of an issue: one every 7 minutes, the first 5 minutes ago.
+    fn github_issue_at(&self, index: usize) -> u64 {
+        self.launch - (index as u64 * 7 + 5) * MINUTE
+    }
+
+    /// "Reply expected": the user's comment, then someone else's, or a
+    /// mention in the body and someone else's comment; "Waiting": someone
+    /// else's comment, then the user's; "Assigned to you": no comment.
+    fn github_issue_events(&self, index: usize) -> String {
+        let other = PEOPLE[(index + 1) % PEOPLE.len()];
+        let at = self.github_issue_at(index);
+        let repo = ISSUE_REPOS[index % ISSUE_REPOS.len()];
+        let number = 200 + index;
+        let comment = |by: &str, at: u64| {
+            format!(
+                r#"{{"__typename":"IssueComment","createdAt":"{}","url":"https://github.com/{repo}/issues/{number}#issuecomment-{at}","body":"Seen.","author":{{"login":"{by}"}}}}"#,
+                iso(at)
+            )
+        };
+        match issue_search(index) {
+            "mentions" => comment(other, at),
+            "assignee" => String::new(),
+            _ if index < REPLY_EXPECTED => format!("{},{}", comment(GITHUB_USER, at - HOUR), comment(other, at)),
+            _ => format!("{},{}", comment(other, at - HOUR), comment(GITHUB_USER, at)),
+        }
     }
 
     fn github_item(&self, index: usize, item: &GithubItem) -> String {
@@ -480,6 +623,56 @@ const GITHUB_ITEMS: [GithubItem; 7] = [
     GithubItem { search: "review-requested", pull_request: true, repo: "acme/api", number: 120 },
     GithubItem { search: "review-requested", pull_request: true, repo: "acme/app", number: 71 },
 ];
+
+/// The issues of GitHub issues' fixed data set (spec GHI design
+/// "Measurement"), found by its searches only: 110 in "Reply expected" and 12
+/// in "Assigned to you", so that its counter shows `99+`, and 12 in "Waiting".
+const GITHUB_ISSUES: usize = 134;
+const REPLY_EXPECTED: usize = 110;
+const ASSIGNED: usize = 12;
+const ISSUE_REPOS: [&str; 4] = ["acme/app", "acme/api", "acme/web", "tools/cli"];
+
+/// An item of the scenario of spec SKL (AC67, design "Scenario"), in `acme/app`.
+struct ScenarioIssue {
+    number: u32,
+    author: &'static str,
+    pull_request: bool,
+    /// Days between its opening and the launch.
+    created_days: u64,
+}
+
+const SCENARIO_ROUNDS: usize = 5;
+const SCENARIO: [ScenarioIssue; 4] = [
+    ScenarioIssue { number: 1, author: GITHUB_USER, pull_request: false, created_days: 3 },
+    ScenarioIssue { number: 2, author: PEOPLE[0], pull_request: false, created_days: 2 },
+    ScenarioIssue { number: 3, author: GITHUB_USER, pull_request: false, created_days: 1 },
+    ScenarioIssue { number: 4, author: GITHUB_USER, pull_request: true, created_days: 1 },
+];
+
+impl ScenarioIssue {
+    /// Whether the search `q` finds it at `round`.
+    fn found(&self, round: usize, q: &str) -> bool {
+        let author = q.contains(&format!("author:{GITHUB_USER}"));
+        match self.number {
+            1 => author || (round >= 4 && q.contains(&format!("commenter:{GITHUB_USER}"))),
+            2 => round >= 3 && q.contains(&format!("mentions:{GITHUB_USER}")),
+            // Closed at round 5.
+            3 => author && round < SCENARIO_ROUNDS,
+            _ => author,
+        }
+    }
+}
+
+/// The search that finds an issue of `GITHUB_ISSUES`: the assigned ones by
+/// `assignee:`, one in two of "Reply expected" by `mentions:`, the others by
+/// `commenter:`.
+fn issue_search(index: usize) -> &'static str {
+    match index {
+        _ if index < REPLY_EXPECTED && index % 2 == 1 => "mentions",
+        _ if (REPLY_EXPECTED..REPLY_EXPECTED + ASSIGNED).contains(&index) => "assignee",
+        _ => "commenter",
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {

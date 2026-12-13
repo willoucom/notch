@@ -26,7 +26,9 @@ fn main() -> io::Result<()> {
     let launch = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
     // `--scale=N`: N times the merge requests of each GitLab column.
     let scale = std::env::args().find_map(|arg| arg.strip_prefix("--scale=")?.parse().ok()).unwrap_or(1);
-    let data = Arc::new(DataSet::new(launch, env!("CARGO_PKG_VERSION")).scaled(scale));
+    let data = DataSet::new(launch, env!("CARGO_PKG_VERSION")).scaled(scale);
+    // `--scenario`: GitHub issues answered with the scenario of spec SKL AC67.
+    let data = Arc::new(if std::env::args().any(|arg| arg == "--scenario") { data.scenario() } else { data });
     let identity = Arc::new(tls::Identity::new()?);
     // "METHOD path" and whether it was answered, with its count.
     let served: Arc<Mutex<BTreeMap<(bool, String), usize>>> = Arc::default();

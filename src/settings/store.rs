@@ -194,7 +194,7 @@ mod tests {
         // CMP AC9: every component enabled, except the ones that sign in.
         let settings = parse("");
         for (descriptor, enabled) in REGISTRY.iter().zip(&settings.enabled) {
-            let signs_in = matches!(descriptor.id, "outlook365" | "outlook365_calendar" | "gmail" | "google_calendar" | "gitlab" | "github");
+            let signs_in = matches!(descriptor.id, "outlook365" | "outlook365_calendar" | "gmail" | "google_calendar" | "gitlab" | "github" | "github_issues");
             assert_eq!(*enabled, !signs_in, "{}", descriptor.id);
         }
     }
