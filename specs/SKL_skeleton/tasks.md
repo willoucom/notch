@@ -61,6 +61,9 @@
 - [x] T59 — Build in release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test` with and without it, fix findings
 - [x] T60 — With the clock and GitLab, the private memory sampled every 0.5 s on the hidden desktop during `--measure-tabs` and 150 s at rest, 5 runs: compare the spread between runs after the tab switches and after each round with `main`'s, measured the same way (issue #64); record the results below (design D15)
 - [x] T61 — Measure with `scripts/measure.ps1 -NoToggle -NoBuild`, full runs, 3 runs each: the clock and GitLab, every component; and once `--measure-toggle` with every component, so that AC10 is checked again. Record the results below (AC10, AC42, AC57, AC61, AC62)
+- [x] T62 — `src/fixed_data/answers.rs`: `DataSet::scenario`, the round count, the scenario's issues and timelines; `--scenario` in `examples/fixed_data/main.rs`; a unit test playing each round through GitHub issues' worker and the issues display, citing AC67 (design D16, D17)
+- [x] T63 — `scripts/local-server.ps1` from `scripts/measure.ps1`; `scripts/scenario.ps1`: the check build, the server with `--scenario`, the island on its own desktop, the log read and checked (design D18, "`scripts/scenario.ps1`"; AC67, AC68)
+- [x] T64 — Verification: `scripts/scenario.ps1`; `scripts/measure.ps1 -Components clock,github,github_issues -IdleSeconds 120 -NoBuild` still passes with the server as before. Record the results below (AC67 to AC69)
 
 ## Verification results
 
@@ -474,3 +477,11 @@ CPU at rest over 120 s, budget < 0.1 %:
 | Every component, `origin/main` | 0.13 / 0.04 / 0.04 % | 0.07 / 0.05 / 0.05 % |
 
 Over the budget: 2 of the branch's 14 measurements, both in the second run of every component, and 1 of `origin/main`'s 6; T50, before D15, had one too (0.1 %). The same single overruns show without D15: they are not caused by it, and are left to issue #68. D15 adds one `HeapSetInformation` per round, measured at 0.3 to 0.8 ms: with every component, 4 to 5 calls a minute, under 0.01 % of one core.
+
+### Scenario with the fixed data set (T62 to T64)
+
+| AC | How it was checked | Result |
+| --- | --- | --- |
+| AC67 | `scripts/scenario.ps1`, the check build on the hidden desktop, one round a minute; unit test `github_issues::worker::tests::the_scenario_round_by_round` | The 9 expected lines OK, in the order of the rounds; no line names `#4`; exit code 0 |
+| AC68 | Same run | The first notification is round 2's; the local server answered every request |
+| AC69 | `scripts/measure.ps1 -Components clock,github,github_issues -IdleSeconds 120`, the server started without `--scenario` | Every budget OK: 0.01 % at rest never expanded and after the tab switches, 0 % expanding and collapsing; 14.55 / 9.57 MB after the tab switches, budget < 20 / < 15 MB |
