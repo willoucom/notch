@@ -1,8 +1,9 @@
-//! `github` worker thread (design "Worker thread"): every account's tokens
-//! and rounds, off the UI thread, with one WinHTTP session. It sleeps in
-//! `recv_timeout` between rounds. A sign-in runs on a short-lived thread of
-//! its own, so that the other accounts keep their rounds meanwhile; the worker
-//! alone writes the kept sign-ins.
+//! `github` worker thread (design "Worker thread"): every account's rounds,
+//! off the UI thread, with one WinHTTP session. It sleeps in `recv_timeout`
+//! between rounds. A sign-in runs on a short-lived thread of its own, so that
+//! the other accounts keep their rounds meanwhile; the worker alone adds,
+//! removes and forgets the accounts, which `accounts` keeps with their tokens
+//! for GitHub issues too (spec GHI, design D1).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,19 +14,18 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation, NetworkStatusChangedEventHandler};
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 
-use super::auth::{self, AddError, Added, Code, RefreshError};
+use super::accounts;
+use super::auth::{self, AddError, Added, Code};
 use super::graphql::{self, GqlError, Light, Roles, parse, string};
 use super::news::{Item, summarize};
-use super::store::{self, Kept};
+use super::store::Kept;
 use super::{CLIENT_ID, iso, parse_repository};
 use crate::http::Client;
 
 /// Delay between two rounds (spec "Checking").
-const PERIOD: Duration = Duration::from_secs(60);
-/// An access token this close to its expiry is refreshed first (design "Worker thread").
-const EXPIRY_MARGIN: Duration = Duration::from_secs(300);
+pub const PERIOD: Duration = Duration::from_secs(60);
 /// Pages of 100 read per role search.
-const ROLE_PAGES: u32 = 10;
+pub const ROLE_PAGES: u32 = 10;
 pub const REPOS_URL: &str = "https://api.github.com/repos/";
 
 pub enum Command {
@@ -109,20 +109,33 @@ impl Drop for Worker {
     }
 }
 
+/// An account's rounds; its sign-in and tokens are in `accounts`.
 struct Account {
-    kept: Kept,
-    access: Option<(String, Instant)>,
-    /// GitHub refused the kept sign-in: no request until it signs in again.
-    refused: Option<String>,
+    login: String,
+    /// Unix seconds: what happened before is not new (spec AC12).
+    baseline: i64,
     /// The tracked items by node id, with the `updatedAt` their timeline was read at.
     items: HashMap<String, (String, Item)>,
     first_done: bool,
 }
 
 impl Account {
-    fn new(kept: Kept) -> Self {
-        Self { kept, access: None, refused: None, items: HashMap::new(), first_done: false }
+    fn new((login, baseline): (String, i64)) -> Self {
+        Self { login, baseline, items: HashMap::new(), first_done: false }
     }
+}
+
+/// The worker's accounts after a change of `accounts::list`: those still
+/// signed in with the same baseline keep their items.
+fn relist(previous: Vec<Account>) -> Vec<Account> {
+    let mut previous = previous;
+    accounts::list()
+        .into_iter()
+        .map(|listed| match previous.iter().position(|account| account.login == listed.0 && account.baseline == listed.1) {
+            Some(index) => previous.swap_remove(index),
+            None => Account::new(listed),
+        })
+        .collect()
 }
 
 fn now() -> i64 {
@@ -133,10 +146,13 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
     if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
         return;
     }
-    let cookie = watch_network(sender.clone());
+    let network = sender.clone();
+    let cookie = watch_network(move || {
+        let _ = network.send(Message::NetworkBack);
+    });
     let mut signing: Option<Arc<AtomicBool>> = None;
     let mut client: Option<Client> = None;
-    let mut accounts: Vec<Account> = store::load_all().into_iter().map(Account::new).collect();
+    let mut accounts: Vec<Account> = relist(Vec::new());
 
     post(listed(&accounts));
     let mut due = Instant::now();
@@ -172,9 +188,9 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
                     signing = Some(cancel);
                 }
                 Message::Command(Command::Remove(login)) => {
-                    store::delete(&login);
+                    accounts::remove(&login);
                     crate::log::forget("GitHub", Some(&login));
-                    accounts.retain(|account| account.kept.login != login);
+                    accounts = relist(accounts);
                     post(listed(&accounts));
                     due = Instant::now();
                 }
@@ -185,13 +201,13 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
                 Message::Command(Command::AddRepository(text)) => {
                     let result = match (parse_repository(&text), client.as_ref()) {
                         (None, _) => Err(RepoError::Format),
-                        (Some(repo), Some(client)) => find_repository(&mut accounts, client, &repo),
+                        (Some(repo), Some(client)) => find_repository(&accounts, client, &repo),
                         (Some(_), None) => Err(RepoError::Unreadable),
                     };
                     post(Update::Repository(result));
                 }
                 Message::Command(Command::Forget) => {
-                    store::delete_all();
+                    accounts::forget();
                     crate::log::forget("GitHub", None);
                     break 'run;
                 }
@@ -206,11 +222,8 @@ fn run(receiver: Receiver<Message>, sender: Sender<Message>, post: impl Fn(Updat
                     };
                     // Added again: a new baseline, the new sign-in starts afresh (design D7).
                     let kept = Kept { login: added.login.clone(), refresh, baseline: now() };
-                    // A failure to keep it only costs a sign-in at the next launch.
-                    let _ = store::save(&kept);
-                    let mut account = Account::new(kept);
-                    account.access = Some((added.tokens.access, Instant::now() + added.tokens.expires_in));
-                    insert(&mut accounts, account);
+                    accounts::add(kept, added.tokens.access, added.tokens.expires_in);
+                    accounts = relist(accounts);
                     post(listed(&accounts));
                     post(Update::Added(Ok(added.login)));
                     due = Instant::now();
@@ -251,16 +264,16 @@ fn round(accounts: &mut [Account], client: Option<&Client>, repos: &[String]) ->
                 None => Err((Problem::Unavailable, "WinHTTP could not start".to_string())),
             };
             // LOG AC4 to AC7: every account's round goes to the log.
-            crate::log::check("GitHub", &account.kept.login, result.as_ref().map(|_| ()).map_err(|(_, cause)| cause.clone()));
+            crate::log::check("GitHub", &account.login, result.as_ref().map(|_| ()).map_err(|(_, cause)| cause.clone()));
             let result = result.map_err(|(problem, _)| problem);
             if result.is_ok() {
                 any = true;
                 if !account.first_done {
                     account.first_done = true;
-                    first.push(account.kept.login.clone());
+                    first.push(account.login.clone());
                 }
             }
-            (account.kept.login.clone(), result)
+            (account.login.clone(), result)
         })
         .collect();
     // Unreadable only when an account could say so.
@@ -270,30 +283,21 @@ fn round(accounts: &mut [Account], client: Option<&Client>, repos: &[String]) ->
 
 /// The accounts for the component: login and baseline, never the secret.
 fn listed(accounts: &[Account]) -> Update {
-    Update::Accounts(accounts.iter().map(|a| (a.kept.login.clone(), iso(a.kept.baseline))).collect())
+    Update::Accounts(accounts.iter().map(|a| (a.login.clone(), iso(a.baseline))).collect())
 }
 
-/// Puts an account in its place, sorted; an account added again replaces
-/// itself (spec AC3).
-fn insert(accounts: &mut Vec<Account>, account: Account) {
-    accounts.retain(|other| !other.kept.login.eq_ignore_ascii_case(&account.kept.login));
-    let at = accounts.partition_point(|other| other.kept.login < account.kept.login);
-    accounts.insert(at, account);
-}
-
-/// One account's round, and why it failed (spec LOG).
-fn check(account: &mut Account, client: &Client, remaining: &mut Vec<String>) -> Result<Vec<Item>, (Problem, String)> {
-    if let Some(cause) = &account.refused {
-        return Err((Problem::NeedsSignIn, cause.clone()));
-    }
+/// Runs `fetch` with the account's access token: refreshed and tried again
+/// once after an HTTP 401, then refused until a new sign-in (design D2). Also
+/// used by GitHub issues' worker (spec GHI).
+pub fn with_token<T>(login: &str, client: &Client, mut fetch: impl FnMut(&str) -> Result<T, GqlError>) -> Result<T, (Problem, String)> {
     for attempt in 0..2 {
-        let token = access(account, client)?;
-        match fetch(account, client, &token, remaining) {
-            Ok(items) => return Ok(items),
-            Err(GqlError::Unauthorized) if attempt == 0 => account.access = None,
+        let token = accounts::token(client, login)?;
+        match fetch(&token) {
+            Ok(found) => return Ok(found),
+            Err(GqlError::Unauthorized) if attempt == 0 => accounts::expire(login),
             Err(GqlError::Unauthorized) => {
                 let cause = GqlError::Unauthorized.to_string();
-                account.refused = Some(cause.clone());
+                accounts::refuse(login, &cause);
                 return Err((Problem::NeedsSignIn, cause));
             }
             Err(error) => return Err((Problem::Unavailable, error.to_string())),
@@ -302,9 +306,15 @@ fn check(account: &mut Account, client: &Client, remaining: &mut Vec<String>) ->
     Err((Problem::Unavailable, GqlError::Unauthorized.to_string()))
 }
 
+/// One account's round, and why it failed (spec LOG).
+fn check(account: &mut Account, client: &Client, remaining: &mut Vec<String>) -> Result<Vec<Item>, (Problem, String)> {
+    let login = account.login.clone();
+    with_token(&login, client, |token| fetch(account, client, token, remaining))
+}
+
 /// The searches, then the timelines of the new and changed items (design D3).
 fn fetch(account: &mut Account, client: &Client, token: &str, remaining: &mut Vec<String>) -> Result<Vec<Item>, GqlError> {
-    let login = account.kept.login.clone();
+    let login = account.login.clone();
     let mut found: Vec<(Light, Roles)> = Vec::new();
     let add = |found: &mut Vec<(Light, Roles)>, lights: Vec<Light>, roles: Roles| {
         for light in lights {
@@ -331,8 +341,8 @@ fn fetch(account: &mut Account, client: &Client, token: &str, remaining: &mut Ve
     let ids: Vec<String> = changed.iter().map(|&i| found[i].0.id.clone()).collect();
     let timelines = graphql::timelines(client, token, &ids)?;
     let mut read: HashMap<usize, Vec<graphql::Event>> =
-        changed.into_iter().zip(timelines).filter_map(|(i, events)| Some((i, events?))).collect();
-    let baseline = iso(account.kept.baseline);
+        changed.into_iter().zip(timelines).filter_map(|(i, timeline)| Some((i, timeline?.events))).collect();
+    let baseline = iso(account.baseline);
     let mut previous = std::mem::take(&mut account.items);
     for (index, (light, roles)) in found.into_iter().enumerate() {
         let entry = match read.remove(&index) {
@@ -371,36 +381,10 @@ fn changed(found: &[(Light, Roles)], previous: &HashMap<String, (String, Item)>)
         .collect()
 }
 
-/// A valid access token, refreshed when needed. The new refresh token is kept
-/// before the access token is used (design D2).
-fn access(account: &mut Account, client: &Client) -> Result<String, (Problem, String)> {
-    if let Some((token, expiry)) = &account.access
-        && *expiry > Instant::now() + EXPIRY_MARGIN
-    {
-        return Ok(token.clone());
-    }
-    match auth::refresh(client, CLIENT_ID, &account.kept.refresh) {
-        Ok(tokens) => {
-            if let Some(refresh) = tokens.refresh {
-                account.kept.refresh = refresh;
-                let _ = store::save(&account.kept);
-            }
-            account.access = Some((tokens.access.clone(), Instant::now() + tokens.expires_in));
-            Ok(tokens.access)
-        }
-        Err(RefreshError::Refused(cause)) => {
-            let cause = format!("sign-in refused: {cause}");
-            account.refused = Some(cause.clone());
-            Err((Problem::NeedsSignIn, cause))
-        }
-        Err(RefreshError::Unavailable(cause)) => Err((Problem::Unavailable, cause)),
-    }
-}
-
 /// The repository's own `owner/name` when an account can read it (spec AC21).
-fn find_repository(accounts: &mut [Account], client: &Client, repo: &str) -> Result<String, RepoError> {
-    for account in accounts.iter_mut().filter(|account| account.refused.is_none()) {
-        let Ok(token) = access(account, client) else { continue };
+fn find_repository(accounts: &[Account], client: &Client, repo: &str) -> Result<String, RepoError> {
+    for account in accounts {
+        let Ok(token) = accounts::token(client, &account.login) else { continue };
         let Ok(response) = client.get(&format!("{REPOS_URL}{repo}"), Some(&token)) else { continue };
         if response.status == 200
             && let Some(name) = parse(&response.body).map(|json| string(&json, "full_name")).filter(|name| !name.is_empty())
@@ -446,11 +430,13 @@ fn start_adding(sender: Sender<Message>, cancel: Arc<AtomicBool>) {
     });
 }
 
-/// Starts a round whenever the internet connection becomes available (spec AC24).
-fn watch_network(sender: Sender<Message>) -> Option<i64> {
+/// Calls `back` whenever the internet connection becomes available (spec
+/// AC24); also used by GitHub issues' worker (spec GHI). The cookie removes
+/// the handler with `NetworkInformation::RemoveNetworkStatusChanged`.
+pub fn watch_network(back: impl Fn() + Send + 'static) -> Option<i64> {
     let handler = NetworkStatusChangedEventHandler::new(move |_| {
         if internet_available() {
-            let _ = sender.send(Message::NetworkBack);
+            back();
         }
         Ok(())
     });
@@ -469,10 +455,6 @@ mod tests {
     use crate::github::graphql::Kind;
     use crate::github::news::tests::light;
 
-    fn account(login: &str, refresh: &str) -> Account {
-        Account::new(Kept { login: login.into(), refresh: refresh.into(), baseline: 0 })
-    }
-
     #[test]
     fn rounds_every_minute() {
         // GHB AC5 to AC8: within 60 seconds.
@@ -480,21 +462,9 @@ mod tests {
     }
 
     #[test]
-    fn accounts_listed_without_their_secret() {
-        let Update::Accounts(list) = listed(&[account("octo", "ghr_secret")]) else { panic!("accounts") };
+    fn accounts_listed_with_their_baseline() {
+        let Update::Accounts(list) = listed(&[Account::new(("octo".into(), 0))]) else { panic!("accounts") };
         assert_eq!(list, [("octo".to_string(), "1970-01-01T00:00:00Z".to_string())]);
-    }
-
-    #[test]
-    fn account_added_again_is_listed_once() {
-        // GHB AC3; the list stays sorted.
-        let mut accounts = Vec::new();
-        insert(&mut accounts, account("zed", "1"));
-        insert(&mut accounts, account("amy", "2"));
-        insert(&mut accounts, account("zed", "3"));
-        let logins: Vec<&str> = accounts.iter().map(|a| a.kept.login.as_str()).collect();
-        assert_eq!(logins, ["amy", "zed"]);
-        assert_eq!(accounts[1].kept.refresh, "3");
     }
 
     #[test]
@@ -532,13 +502,13 @@ mod tests {
             }
         }
         let ids: Vec<String> = found.iter().map(|(light, _)| light.id.clone()).collect();
-        let (text, variables) = graphql::timelines_query(&ids);
-        let events = graphql::batch_events(&answer(&text, &variables), ids.len());
+        let (text, variables) = graphql::timelines_query(&ids, false);
+        let timelines = graphql::batch_events(&answer(&text, &variables), ids.len());
         let items: Vec<Item> = found
             .into_iter()
-            .zip(events)
-            .map(|((light, roles), events)| {
-                let summary = summarize(&light, roles, &events.unwrap(), GITHUB_USER, "1970-01-01T00:00:00Z");
+            .zip(timelines)
+            .map(|((light, roles), timeline)| {
+                let summary = summarize(&light, roles, &timeline.unwrap().events, GITHUB_USER, "1970-01-01T00:00:00Z");
                 Item { light, roles, summary }
             })
             .collect();
@@ -559,8 +529,16 @@ mod tests {
     fn read_only_requests() {
         // GHB AC28, design D1: the only requests of the component are the
         // GraphQL queries, the device flow, the token refresh and
-        // `GET /repos/{owner}/{name}`.
-        let sources = [include_str!("auth.rs"), include_str!("graphql.rs"), include_str!("worker.rs"), include_str!("mod.rs")];
+        // `GET /repos/{owner}/{name}`; GHI AC8: GitHub issues' too.
+        let sources = [
+            include_str!("accounts.rs"),
+            include_str!("auth.rs"),
+            include_str!("graphql.rs"),
+            include_str!("worker.rs"),
+            include_str!("mod.rs"),
+            include_str!("../github_issues/issues.rs"),
+            include_str!("../github_issues/worker.rs"),
+        ];
         let allowed = [graphql::ENDPOINT, auth::DEVICE_CODE_URL, auth::TOKEN_URL, REPOS_URL];
         for source in sources {
             let code = source.split("#[cfg(test)]").next().unwrap_or_default();

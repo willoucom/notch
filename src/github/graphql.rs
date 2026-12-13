@@ -59,6 +59,9 @@ pub struct Light {
     /// ISO 8601 UTC, as GitHub gives it: ordered as text.
     pub created_at: String,
     pub updated_at: String,
+    /// An issue's assignees, by login, read by GitHub issues only (spec GHI,
+    /// design D6); empty otherwise.
+    pub assignees: Vec<String>,
 }
 
 /// Why an item is tracked (spec "What is tracked"); several at once (AC10).
@@ -106,6 +109,17 @@ pub struct Event {
     pub url: String,
     /// Whom a review was requested from or who was assigned; `None` for a team.
     pub target: Option<String>,
+    /// The text of an issue's comment, read for its mentions and dropped with
+    /// the timeline (spec GHI, design D5); empty otherwise.
+    pub body: String,
+}
+
+/// The timeline of an item: an issue's own text, then its last events.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Timeline {
+    /// An issue's text; empty for a pull request.
+    pub body: String,
+    pub events: Vec<Event>,
 }
 
 /// Runs a query; `variables` is a JSON object. With `partial`, an answer with
@@ -144,6 +158,10 @@ pub fn viewer(client: &Client, token: &str) -> Result<String, GqlError> {
 
 const LIGHT: &str = "__typename ... on Issue { id number title url createdAt updatedAt author { login } repository { nameWithOwner } } \
     ... on PullRequest { id number title url createdAt updatedAt author { login } repository { nameWithOwner } }";
+/// The light fields of GitHub issues' searches, with the assignees (spec GHI,
+/// design D6).
+const ISSUE_LIGHT: &str = "__typename ... on Issue { id number title url createdAt updatedAt author { login } repository { nameWithOwner } \
+    assignees(first: 10) { nodes { login } } }";
 
 /// The three searches of an account (design "Queries", step 1), with the role
 /// each gives.
@@ -163,8 +181,18 @@ pub fn watched_search(repos: &[String]) -> String {
 
 /// The items a search finds; `pages`: how many pages of 100 to read at most.
 pub fn search(client: &Client, token: &str, text: &str, pages: u32) -> Result<Vec<Light>, GqlError> {
+    search_with(client, token, text, pages, LIGHT)
+}
+
+/// The issues a search of GitHub issues finds, with their assignees (spec
+/// GHI, design D6).
+pub fn search_issues(client: &Client, token: &str, text: &str, pages: u32) -> Result<Vec<Light>, GqlError> {
+    search_with(client, token, text, pages, ISSUE_LIGHT)
+}
+
+fn search_with(client: &Client, token: &str, text: &str, pages: u32, fields: &str) -> Result<Vec<Light>, GqlError> {
     let gql = format!(
-        "query($q: String!, $after: String) {{ search(type: ISSUE, query: $q, first: 100, after: $after) {{ nodes {{ {LIGHT} }} pageInfo {{ hasNextPage endCursor }} }} }}"
+        "query($q: String!, $after: String) {{ search(type: ISSUE, query: $q, first: 100, after: $after) {{ nodes {{ {fields} }} pageInfo {{ hasNextPage endCursor }} }} }}"
     );
     let mut all = Vec::new();
     let mut after: Option<String> = None;
@@ -213,19 +241,34 @@ const PR_ONLY: &str = "... on PullRequestReview { submittedAt createdAt url auth
 
 /// The last events of each item (node ids), `TIMELINE_BATCH` at a time.
 /// `None` for an item GitHub could not give: the others are kept.
-pub fn timelines(client: &Client, token: &str, ids: &[String]) -> Result<Vec<Option<Vec<Event>>>, GqlError> {
+pub fn timelines(client: &Client, token: &str, ids: &[String]) -> Result<Vec<Option<Timeline>>, GqlError> {
+    timelines_with(client, token, ids, false)
+}
+
+/// The timelines of GitHub issues, with the issue's text and its comments'
+/// (spec GHI, design D6).
+pub fn issue_timelines(client: &Client, token: &str, ids: &[String]) -> Result<Vec<Option<Timeline>>, GqlError> {
+    timelines_with(client, token, ids, true)
+}
+
+fn timelines_with(client: &Client, token: &str, ids: &[String], texts: bool) -> Result<Vec<Option<Timeline>>, GqlError> {
     let mut result = Vec::with_capacity(ids.len());
     for batch in ids.chunks(TIMELINE_BATCH) {
-        let (text, variables) = timelines_query(batch);
+        let (text, variables) = timelines_query(batch, texts);
         let data = query(client, token, &text, &variables, true)?;
         result.extend(batch_events(&data, batch.len()));
     }
     Ok(result)
 }
 
-pub(crate) fn timelines_query(ids: &[String]) -> (String, String) {
+/// `texts`: an issue's text and its comments' are read too, for its mentions
+/// (spec GHI, design D5).
+pub(crate) fn timelines_query(ids: &[String], texts: bool) -> (String, String) {
     // GitHub refuses the pull request event types on an issue (T1).
-    let issue = format!("timelineItems(last: {EVENTS}, itemTypes: [ISSUE_COMMENT, ASSIGNED_EVENT]) {{ nodes {{ __typename {COMMON} }} }}");
+    let (body, comment_body) = if texts { ("body ", "... on IssueComment { body } ") } else { ("", "") };
+    let issue = format!(
+        "{body}timelineItems(last: {EVENTS}, itemTypes: [ISSUE_COMMENT, ASSIGNED_EVENT]) {{ nodes {{ __typename {comment_body}{COMMON} }} }}"
+    );
     let pull = format!(
         "timelineItems(last: {EVENTS}, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_REQUESTED_EVENT, ASSIGNED_EVENT]) {{ nodes {{ __typename {COMMON} {PR_ONLY} }} }}"
     );
@@ -236,13 +279,13 @@ pub(crate) fn timelines_query(ids: &[String]) -> (String, String) {
     (text, format!("{{\"ids\":[{}]}}", list.join(",")))
 }
 
-pub(crate) fn batch_events(data: &JsonObject, count: usize) -> Vec<Option<Vec<Event>>> {
+pub(crate) fn batch_events(data: &JsonObject, count: usize) -> Vec<Option<Timeline>> {
     let array = data.GetNamedArray(&HSTRING::from("nodes")).ok();
     (0..count)
         .map(|index| {
             let node = array.as_ref()?.GetObjectAt(index as u32).ok()?;
             let connection = object(&node, "timelineItems")?;
-            Some(nodes(&connection).filter_map(|event| event_of(&event)).collect())
+            Some(Timeline { body: string(&node, "body"), events: nodes(&connection).filter_map(|event| event_of(&event)).collect() })
         })
         .collect()
 }
@@ -268,6 +311,7 @@ fn light(node: &JsonObject) -> Option<Light> {
         author: login_of(node, "author"),
         created_at: string(node, "createdAt"),
         updated_at: string(node, "updatedAt"),
+        assignees: object(node, "assignees").map(|connection| nodes(&connection).map(|user| string(&user, "login")).collect()).unwrap_or_default(),
     })
 }
 
@@ -276,7 +320,7 @@ fn login_of(node: &JsonObject, name: &str) -> String {
 }
 
 fn event_of(node: &JsonObject) -> Option<Event> {
-    let event = |kind, at: String, by: Vec<String>, url: String, target: Option<String>| Event { kind, at, by, url, target };
+    let event = |kind, at: String, by: Vec<String>, url: String, target: Option<String>| Event { kind, at, by, url, target, body: string(node, "body") };
     let created = string(node, "createdAt");
     Some(match string(node, "__typename").as_str() {
         "IssueComment" => event(EventKind::Comment, created, vec![login_of(node, "author")], string(node, "url"), None),
@@ -418,7 +462,7 @@ mod tests {
         let data = data(&parse(TIMELINE).unwrap(), 200, true).unwrap();
         let events = batch_events(&data, 2);
         assert_eq!(events[1], None);
-        let events = events[0].as_ref().unwrap();
+        let events = &events[0].as_ref().unwrap().events;
         let kinds: Vec<EventKind> = events.iter().map(|e| e.kind).collect();
         use EventKind::*;
         assert_eq!(kinds, [ReviewRequested, ReviewRequested, Comment, Review, Commit, ForcePush, Assigned]);
@@ -452,8 +496,34 @@ mod tests {
         // Step 2: a batch of repositories in one search.
         assert_eq!(watched_search(&["a/b".into(), "c/d".into()]), "is:issue is:open sort:updated-desc repo:a/b repo:c/d");
         // Step 4: the issue list holds only the types GitHub accepts on an issue.
-        let (text, variables) = timelines_query(&["I_1".into(), "PR_2".into()]);
+        let (text, variables) = timelines_query(&["I_1".into(), "PR_2".into()], false);
         assert!(text.contains("... on Issue { timelineItems(last: 50, itemTypes: [ISSUE_COMMENT, ASSIGNED_EVENT])"));
+        assert!(!text.contains("body"));
         assert_eq!(variables, r#"{"ids":["I_1","PR_2"]}"#);
+        // Spec GHI, design D6: the texts only in GitHub issues' timelines.
+        let (text, _) = timelines_query(&["I_1".into()], true);
+        assert!(text.contains("... on Issue { body timelineItems(last: 50, itemTypes: [ISSUE_COMMENT, ASSIGNED_EVENT]) { nodes { __typename ... on IssueComment { body } "));
+    }
+
+    /// An issue search answer and an issue timeline, cut from the answers of
+    /// spec GHI T1 (a comment mentioning the user, an assignment).
+    const ISSUE_SEARCH: &str = r#"{"data":{"search":{"nodes":[
+        {"__typename":"Issue","id":"I_4","number":4,"title":"Assigned","url":"https://github.com/acme/probe/issues/4","createdAt":"2026-12-12T15:44:07Z","updatedAt":"2026-12-12T15:44:26Z","author":{"login":"someone-else"},"repository":{"nameWithOwner":"acme/probe"},"assignees":{"nodes":[{"login":"octo"}]}}],
+        "pageInfo":{"hasNextPage":false}}}}"#;
+    const ISSUE_TIMELINE: &str = r#"{"data":{"nodes":[
+        {"__typename":"Issue","body":"No mention here.","timelineItems":{"nodes":[
+            {"__typename":"IssueComment","createdAt":"2026-12-12T15:44:04Z","url":"https://github.com/acme/probe/issues/3#issuecomment-1","body":"Pinging @octo in a comment.","author":{"login":"someone-else"}}]}}]}}"#;
+
+    #[test]
+    fn parses_an_issue_with_its_assignees_and_texts() {
+        // GHI AC5: the comment's text, where the mention is read.
+        let data = data(&parse(ISSUE_SEARCH).unwrap(), 200, false).unwrap();
+        let issues = search_nodes(&object(&data, "search").unwrap());
+        assert_eq!((issues[0].kind, issues[0].assignees.as_slice()), (Kind::Issue, ["octo".to_string()].as_slice()));
+        let data = super::data(&parse(ISSUE_TIMELINE).unwrap(), 200, true).unwrap();
+        let timeline = batch_events(&data, 1).remove(0).unwrap();
+        assert_eq!(timeline.body, "No mention here.");
+        assert_eq!(timeline.events[0].body, "Pinging @octo in a comment.");
+        assert_eq!(timeline.events[0].by, ["someone-else"]);
     }
 }

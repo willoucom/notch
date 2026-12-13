@@ -1,10 +1,11 @@
 //! GitHub access for the GitHub component (spec GHB): adding an account
 //! (device flow), kept sign-ins, GraphQL queries, the rules of "new", worker
-//! thread.
+//! thread; the accounts it shares with GitHub issues (spec GHI, design D1).
 //!
 //! Self-contained apart from the shared `crate::http`, `crate::credentials`,
 //! `crate::fixed_data` and `crate::log` (design D6).
 
+pub mod accounts;
 pub mod auth;
 pub mod graphql;
 pub mod news;

@@ -61,7 +61,7 @@ Added by issue #44: the separate window did not match the look of the island.
 - **AC6** — Given an enabled component, when its box is unchecked, then it disappears from the island immediately.
 - **AC7** — Given a disabled component, when its box is checked, then it appears in the island immediately.
 - **AC8** — Given components have been toggled, when the application is restarted, then each component is in the state it was left in.
-- **AC9** — Given a first launch (no saved settings), then every component is enabled, except Outlook 365, Outlook 365 calendar, Gmail, Google Calendar, GitLab and GitHub, which are disabled.
+- **AC9** — Given a first launch (no saved settings), then every component is enabled, except Outlook 365, Outlook 365 calendar, Gmail, Google Calendar, GitLab, GitHub and GitHub issues, which are disabled.
 - **AC10** — Given every component is disabled and the settings panel is closed, then the application uses the same CPU and memory as the same application built with no component at all, within measurement noise.
 - **AC11** — Given the settings panel has been opened then closed once, when it is opened and closed again any number of times, then the memory at rest does not grow, within measurement noise.
 - **AC12** — Given the settings panel is open, then it shows a "Start at sign-in" checkbox.

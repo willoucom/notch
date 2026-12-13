@@ -6,6 +6,8 @@
 //!     cargo run --example github_probe -- searches [repo ...]   # the searches of design "Queries"
 //!     cargo run --example github_probe -- item <owner/name> <number>   # updatedAt and timeline
 //!     cargo run --example github_probe -- repos <n>             # a watched-repository search with n repo: qualifiers
+//!     cargo run --example github_probe -- issues                # the issue searches of spec ISS (design D7)
+//!     cargo run --example github_probe -- issue <owner/name> <number>  # assignees, bodies, mentions, updatedAt
 //!
 //! The client ID comes from `secrets/github.enc.env` through `build.rs`
 //! (`NOTCH_GITHUB_CLIENT_ID`). The sign-in keeps its token in the Credential
@@ -64,6 +66,11 @@ fn run() -> Result<(), String> {
         "repos" => {
             let n: usize = args.get(1).and_then(|n| n.parse().ok()).ok_or("repos <n>")?;
             repos(&client, &kept()?, n)
+        }
+        "issues" => issues(&client, &kept()?),
+        "issue" => {
+            let (Some(repo), Some(num)) = (args.get(1), args.get(2)) else { return Err("issue <owner/name> <number>".into()) };
+            issue(&client, &kept()?, repo, num)
         }
         other => Err(format!("unknown mode {other}")),
     }
@@ -292,6 +299,69 @@ fn repos(client: &Client, token: &str, n: usize) -> Result<(), String> {
     println!("{} repositories", names.len());
     let repos: Vec<String> = names.iter().map(|r| format!("repo:{r}")).collect();
     search(client, token, &format!("is:issue is:open {} created:>=2020-01-01", repos.join(" ")), false)?;
+    Ok(())
+}
+
+/// Spec ISS, risk "`commenter:` and `mentions:`": what the issue searches find.
+fn issues(client: &Client, token: &str) -> Result<(), String> {
+    let login = viewer(client, token)?;
+    println!("viewer: {login}");
+    for query in [format!("is:issue is:open commenter:{login}"), format!("is:issue is:open mentions:{login}")] {
+        search(client, token, &query, true)?;
+    }
+    Ok(())
+}
+
+/// Spec ISS, risks "`assignees` and `body`", "`updatedAt`" and "`MentionedEvent`":
+/// an issue's assignees, the mentions of the viewer in its body and comments,
+/// its `MentionedEvent`s, and the cost of the query with the bodies.
+fn issue(client: &Client, token: &str, repo: &str, num: &str) -> Result<(), String> {
+    let login = viewer(client, token)?;
+    let (owner, name) = repo.split_once('/').ok_or("owner/name")?;
+    let gql = "query($o: String!, $n: String!, $i: Int!) { repository(owner: $o, name: $n) { issue(number: $i) { \
+        id updatedAt createdAt body author { login } assignees(first: 10) { nodes { login } } \
+        timelineItems(last: 50, itemTypes: [ISSUE_COMMENT, ASSIGNED_EVENT, MENTIONED_EVENT]) { nodes { __typename \
+        ... on IssueComment { createdAt body author { login } } \
+        ... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } } \
+        ... on MentionedEvent { createdAt actor { login } } } } } } rateLimit { cost remaining } }";
+    let variables = format!("{{\"o\":{},\"n\":{},\"i\":{num}}}", quote(owner), quote(name));
+    let data = graphql(client, token, gql, &variables)?;
+    print_rate(&data);
+    let node = data
+        .GetNamedObject(&HSTRING::from("repository"))
+        .and_then(|r| r.GetNamedObject(&HSTRING::from("issue")))
+        .map_err(|_| "no such issue")?;
+    let author = |object: &JsonObject, field: &str| object.GetNamedObject(&HSTRING::from(field)).map(|a| string(&a, "login")).unwrap_or_default();
+    let mention = format!("@{login}");
+    println!(
+        "Issue {} createdAt={} updatedAt={} author={} body mentions viewer={}",
+        string(&node, "id"),
+        string(&node, "createdAt"),
+        string(&node, "updatedAt"),
+        author(&node, "author"),
+        string(&node, "body").contains(&mention)
+    );
+    let assignees = node.GetNamedObject(&HSTRING::from("assignees")).map_err(|_| "no assignees")?;
+    let logins: Vec<String> = array(&assignees, "nodes").iter().map(|a| string(a, "login")).collect();
+    println!("assignees: {logins:?}");
+    let timeline = node.GetNamedObject(&HSTRING::from("timelineItems")).map_err(|_| "no timeline")?;
+    for event in array(&timeline, "nodes") {
+        match string(&event, "__typename").as_str() {
+            "IssueComment" => println!(
+                "    IssueComment {} by {} mentions viewer={} body {} chars",
+                string(&event, "createdAt"),
+                author(&event, "author"),
+                string(&event, "body").contains(&mention),
+                string(&event, "body").chars().count()
+            ),
+            "MentionedEvent" => println!("    MentionedEvent {} actor {}", string(&event, "createdAt"), author(&event, "actor")),
+            _ => {
+                let mut copy = stringify(&event);
+                copy.truncate(200);
+                println!("    {copy}");
+            }
+        }
+    }
     Ok(())
 }
 

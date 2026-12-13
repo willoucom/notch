@@ -210,11 +210,12 @@ pub(crate) mod tests {
             author: author.into(),
             created_at: created.into(),
             updated_at: created.into(),
+            assignees: Vec::new(),
         }
     }
 
     pub fn event(kind: EventKind, at: &str, by: &str) -> Event {
-        Event { kind, at: at.into(), by: vec![by.into()], url: String::new(), target: None }
+        Event { kind, at: at.into(), by: vec![by.into()], url: String::new(), target: None, body: String::new() }
     }
 
     fn comment(at: &str, by: &str) -> Event {
