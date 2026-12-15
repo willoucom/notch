@@ -12,3 +12,4 @@
 | Use case | A need of the user that the application answers. |
 | Test bench | The tool that runs the application without human intervention, on fixed data. |
 | Reference | A work consulted to find a specific piece of information. A reference is not a spec. |
+| Island | The surface displayed at the top of the main screen, which contains what the domains display. |
