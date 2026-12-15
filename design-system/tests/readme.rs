@@ -1,7 +1,7 @@
 //! The library holds the elements of `README.md`, with the same names and the
 //! same values.
 
-use design_system::{COLOR_GROUPS, ICON_SIZES, Theme, layout, typography};
+use design_system::{COLOR_GROUPS, ICON_SIZES, Theme, island, layout, typography};
 use gpui_kit::{FontWeight, Pixels};
 
 const README: &str = include_str!("../README.md");
@@ -98,6 +98,22 @@ fn window_classes() {
         .map(|class| vec![class.name().to_string(), class.range().to_string()])
         .collect();
     assert_eq!(classes, table("Window sizes"));
+}
+
+#[test]
+fn island_shape() {
+    let shape = [
+        ("Width", epx(island::WIDTH)),
+        ("Height", epx(island::HEIGHT)),
+        ("Radius of the top corners", epx(island::TOP_RADIUS.size)),
+        (
+            "Radius of the bottom corners",
+            epx(island::BOTTOM_RADIUS.size),
+        ),
+        ("Background", island::BACKGROUND.name().to_string()),
+    ]
+    .map(|(property, value)| vec![property.to_string(), value]);
+    assert_eq!(shape.to_vec(), table("Island shape"));
 }
 
 #[test]

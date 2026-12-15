@@ -4,6 +4,7 @@ use design_system::{
     Accent, COLOR_GROUPS, Color, ICON_SIZES, Theme,
     controls::{Button, Checkbox, Disableable, Input, InputState},
     icon,
+    island::{self, island},
     layout::{self, RADII, SPACINGS, WindowClass},
     typography::{self, RAMP, TextStyle},
 };
@@ -263,6 +264,24 @@ impl Showcase {
                 ),
             )
     }
+
+    fn island(&self) -> Div {
+        let on_screen = div()
+            .px(layout::SURFACE_EDGE_AND_TEXT.size)
+            .pb(layout::SURFACE_EDGE_AND_TEXT.size)
+            .bg(self.color(Color::SolidBackgroundFillColorBaseAlt))
+            .child(island(self.theme, &self.accent));
+        let value = format!(
+            "{} × {}, top corners {}, bottom corners {}, background {}",
+            epx(island::WIDTH),
+            epx(island::HEIGHT),
+            epx(island::TOP_RADIUS.size),
+            epx(island::BOTTOM_RADIUS.size),
+            island::BACKGROUND.name(),
+        );
+        section("Island")
+            .child(subsection("Island shape").child(self.entry(on_screen, "Island", value)))
+    }
 }
 
 impl Render for Showcase {
@@ -288,6 +307,7 @@ impl Render for Showcase {
                         .child(self.layout())
                         .child(self.icons())
                         .child(self.controls())
+                        .child(self.island())
                         .overflow_y_scrollbar(),
                 ),
             )

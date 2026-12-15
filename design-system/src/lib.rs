@@ -4,6 +4,7 @@ mod accent;
 mod color;
 pub mod controls;
 mod icon;
+pub mod island;
 pub mod layout;
 mod theme;
 pub mod typography;

@@ -4,7 +4,7 @@ The design system is a reference: it gives the name, the appearance and the use 
 
 It is aligned with the [Windows app design guidelines](https://learn.microsoft.com/en-us/windows/apps/design/), written on gpui-base (gpui-kit) and shown in its showcase.
 
-This document covers the foundations (color, typography, layout and icons) and the controls.
+This document covers the foundations (color, typography, layout and icons), the controls and the island.
 
 ## Principles
 
@@ -168,7 +168,7 @@ The font is Segoe UI Variable, in its optical sizes Small, Text and Display. A s
 - Regular for running text, Semibold for titles.
 - Neither bold nor italic: emphasis uses Semibold.
 - Minimum size: 12 epx in Regular, 14 epx in Semibold.
-- Left alignment. Centering is reserved for the text placed under an icon.
+- Left alignment. Centering is reserved for the text placed under an icon and for the text alone in the island.
 - Sentence case, titles included.
 - A text that is too long is truncated with an ellipsis.
 - A line of text has at most 50 to 60 characters.
@@ -241,6 +241,22 @@ The controls are the components of gpui-kit. Their appearance is the one gpui-ki
 - A checkbox is used for a binary choice.
 - A text field has a single line.
 
+## Island
+
+The island is the surface displayed at the top of the main screen. Its shape is fixed.
+
+### Island shape
+
+| Property | Value |
+| --- | --- |
+| Width | 200 epx |
+| Height | 32 epx |
+| Radius of the top corners | 0 |
+| Radius of the bottom corners | 8 epx |
+| Background | `SolidBackgroundFillColorBase` |
+
+The top corners follow the rule of the straight edge that touches another straight edge. The bottom corners have the `OverlayCornerRadius` radius.
+
 ## Showcase
 
 The showcase shows each element of this document, with its name and its value:
@@ -249,16 +265,23 @@ The showcase shows each element of this document, with its name and its value:
 - each style of the type ramp;
 - each spacing, each radius and each window size class;
 - each icon size;
-- each control, in each of its states.
+- each control, in each of its states;
+- the island.
 
 A toggle switches the showcase from the light theme to the dark theme. The displayed accent is the one of Windows.
+
+To open it, from the root of the repository:
+
+```powershell
+cargo run --manifest-path design-system/Cargo.toml
+```
 
 ## Code
 
 The design system is the `design-system` crate, in this folder, built on gpui-base through gpui-kit:
 
 - the library contains each element of this document; the application uses it for its appearance;
-- the showcase is the `showcase` binary of the crate, started by `cargo run --manifest-path design-system/Cargo.toml` from the root of the repository.
+- the showcase is the `showcase` binary of the crate.
 
 The tests of the crate check that the library has the same names and the same values as the tables of this document.
 
