@@ -12,7 +12,7 @@
 
 ## Risks checked first (task T1)
 
-Not settled by any official source; checked with `examples/gmail_probe.rs` and the author's test accounts before any other task. If one fails, implementation stops and the design comes back for a decision.
+Not settled by any official source; checked with `app/examples/gmail_probe.rs` and the author's test accounts before any other task. If one fails, implementation stops and the design comes back for a decision.
 
 - **Client secret**: Google marks it "Optional" in the token requests of a desktop app (<https://developers.google.com/identity/protocols/oauth2/native-app>). The probe exchanges a code without it. Google requires it: decision D6.
 - **Firewall**: the probe listens on `127.0.0.1` on a port chosen by Windows; no Windows Defender Firewall prompt may appear (P6).
@@ -25,16 +25,16 @@ Not settled by any official source; checked with `examples/gmail_probe.rs` and t
 
 | File | Role |
 | --- | --- |
-| `src/google/mod.rs` | Google access for the Gmail component; self-contained (no `crate::` import), so that `examples/gmail_probe.rs` compiles it. `open_link`: opens a `https://mail.google.com/` link only. |
-| `src/google/auth.rs` | Loopback sign-in, code exchange, token refresh. |
-| `src/google/store.rs` | Kept sign-ins, one per account: `CryptProtectData` / `CryptUnprotectData`, `CredWriteW` / `CredEnumerateW` / `CredDeleteW`. |
-| `src/google/http.rs` | WinHTTP client for `oauth2.googleapis.com` and `gmail.googleapis.com`, one session kept by the worker. |
-| `src/google/worker.rs` | `google` worker thread: every account's tokens and checks. |
-| `src/components/gmail/mod.rs` | `Gmail` component: a `Mailbox` (spec MBX) with its labels (`Labels::open` is `google::open_link`), fed by the worker; its accounts for the settings panel (CMP AC17 to AC19). Its new mail notifications go through spec NTF, as those of every mailbox. |
-| `src/components/gmail/inbox.rs` | Gmail requests and their parsing. |
-| `src/components/mod.rs` | `REGISTRY` entry after `outlook365`; `Component::on_disable`; the account methods of spec CMP. |
-| `src/main.rs` | `mod google`. |
-| `examples/gmail_probe.rs` | T1 checks. |
+| `app/src/google/mod.rs` | Google access for the Gmail component; self-contained (no `crate::` import), so that `app/examples/gmail_probe.rs` compiles it. `open_link`: opens a `https://mail.google.com/` link only. |
+| `app/src/google/auth.rs` | Loopback sign-in, code exchange, token refresh. |
+| `app/src/google/store.rs` | Kept sign-ins, one per account: `CryptProtectData` / `CryptUnprotectData`, `CredWriteW` / `CredEnumerateW` / `CredDeleteW`. |
+| `app/src/google/http.rs` | WinHTTP client for `oauth2.googleapis.com` and `gmail.googleapis.com`, one session kept by the worker. |
+| `app/src/google/worker.rs` | `google` worker thread: every account's tokens and checks. |
+| `app/src/components/gmail/mod.rs` | `Gmail` component: a `Mailbox` (spec MBX) with its labels (`Labels::open` is `google::open_link`), fed by the worker; its accounts for the settings panel (CMP AC17 to AC19). Its new mail notifications go through spec NTF, as those of every mailbox. |
+| `app/src/components/gmail/inbox.rs` | Gmail requests and their parsing. |
+| `app/src/components/mod.rs` | `REGISTRY` entry after `outlook365`; `Component::on_disable`; the account methods of spec CMP. |
+| `app/src/main.rs` | `mod google`. |
+| `app/examples/gmail_probe.rs` | T1 checks. |
 | `docs/maintainer/gmail-registration.md` | Registration with Google, done once by the author. |
 
 ## Client ID and secret (D6)
@@ -42,9 +42,9 @@ Not settled by any official source; checked with `examples/gmail_probe.rs` and t
 - `secrets/google.enc.env`: `NOTCH_GOOGLE_CLIENT_ID` and `NOTCH_GOOGLE_CLIENT_SECRET`, encrypted by SOPS for one age recipient, a post-quantum key made for Notch only, so that the GitHub secret can decrypt nothing else of the author's. `.sops.yaml` at the root holds the creation rule (`path_regex` on `secrets/`, the `age` public key), so that `sops encrypt` and `sops edit` need no option (<https://getsops.io/docs/usage/identities/config-file/>).
 - The age private key is held by the author only: in `%AppData%\sops\age\keys.txt`, where SOPS looks by default on Windows, and in the GitHub secret `SOPS_AGE_KEY`, an environment variable SOPS reads (<https://getsops.io/docs/usage/identities/age/>).
 - `.gitattributes` marks `secrets/*.enc.env` as `-text`: SOPS fails to decrypt the file with CRLF line endings (task T7), and Git on a Windows checkout may convert them.
-- `build.rs` runs `sops decrypt --input-type dotenv --output-type dotenv secrets/google.enc.env` and passes both values to rustc with `cargo:rustc-env`; `auth.rs` reads them with `option_env!`. Without `sops` on the `PATH`, without the key, or when decryption fails, the build goes on with empty values and `build.rs` prints a `cargo:warning`: clippy and the tests pass, only the Gmail sign-in fails (Google refuses an unknown client). `cargo:rerun-if-changed=secrets/google.enc.env` and `cargo:rerun-if-env-changed` on `SOPS_AGE_KEY` and `SOPS_AGE_KEY_FILE`.
+- `build.rs` runs `sops decrypt --input-type dotenv --output-type dotenv ../secrets/google.enc.env` and passes both values to rustc with `cargo:rustc-env`; `auth.rs` reads them with `option_env!`. Without `sops` on the `PATH`, without the key, or when decryption fails, the build goes on with empty values and `build.rs` prints a `cargo:warning`: clippy and the tests pass, only the Gmail sign-in fails (Google refuses an unknown client). `cargo:rerun-if-changed=../secrets/google.enc.env` and `cargo:rerun-if-env-changed` on `SOPS_AGE_KEY` and `SOPS_AGE_KEY_FILE`.
 - The values never appear in the build output: `cargo:rustc-env` lines are not printed without `-vv`, and `build.rs` prints neither value in its warning.
-- The probe (`examples/gmail_probe.rs`) compiles `src/google` with the same values.
+- The probe (`app/examples/gmail_probe.rs`) compiles `app/src/google` with the same values.
 - New build tool, optional: SOPS (v3.13.3, <https://github.com/getsops/sops/releases>). age (v1.4.0, <https://github.com/FiloSottile/age/releases>) only generates the author's key, once. No crate.
 - Checked first (task T7): SOPS v3.13.3 accepts a post-quantum key made by `age-keygen` v1.4.0, although SOPS documents "age X25519 identities"; the decrypt command above prints the dotenv file to standard output.
 

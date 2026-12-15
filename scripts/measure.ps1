@@ -5,7 +5,7 @@
 .DESCRIPTION
     By default, measures the measurement build with the fixed data set (spec
     SKL, "Measurement with a fixed data set"): builds it and the local server
-    (examples/fixed_data), starts the server, then runs notch.exe with
+    (app/examples/fixed_data), starts the server, then runs notch.exe with
     --fixed-data, so that every run shows the same content, whatever the
     user's accounts.
 
@@ -40,7 +40,7 @@
     ./scripts/measure.ps1 -MemoryOnly -Components clock,gitlab -Scale 2   # memory only, twice the merge requests
 
 .EXAMPLE
-    cargo build --release; ./scripts/measure.ps1 -Live # the user's own accounts, for information
+    cargo build --release --manifest-path app/Cargo.toml; ./scripts/measure.ps1 -Live # the user's own accounts, for information
 #>
 param(
     # Components enabled with the fixed data set, by id; every component when empty. The clock is always enabled.
@@ -64,6 +64,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $PSScriptRoot '..'
+$App = Join-Path $Root 'app'
 . (Join-Path $PSScriptRoot 'budgets.ps1')
 . (Join-Path $PSScriptRoot 'local-server.ps1')
 
@@ -139,8 +140,8 @@ function New-Result([string]$Name, [double]$Value, [double]$Budget, [string]$Uni
 }
 
 if ($Live) {
-    if (-not $Exe) { $Exe = Join-Path $Root 'target\release\notch.exe' }
-    if (-not (Test-Path $Exe)) { throw "Binary not found: $Exe (run 'cargo build --release')" }
+    if (-not $Exe) { $Exe = Join-Path $App 'target\release\notch.exe' }
+    if (-not (Test-Path $Exe)) { throw "Binary not found: $Exe (run 'cargo build --release' in app)" }
     $arguments = @()
     # The user's settings are unknown here: measured as with a periodic check, the base of P2 shown.
     if ($IdleSeconds -eq 0) { $IdleSeconds = $PeriodicIdleSeconds }
@@ -150,12 +151,12 @@ if ($Live) {
     $enabled = if ($Components.Count) { $Components } else { $Periodic }
     # Before building: an unknown component stops the script at once (AC64).
     $budget = Get-MemoryBudget $Root $enabled
-    if (-not $Exe) { $Exe = Join-Path $Root 'target\measure\release\notch.exe' }
-    $serverExe = Join-Path $Root 'target\release\examples\fixed_data.exe'
+    if (-not $Exe) { $Exe = Join-Path $App 'target\measure\release\notch.exe' }
+    $serverExe = Join-Path $App 'target\release\examples\fixed_data.exe'
     if (-not $NoBuild) {
-        Push-Location $Root
+        Push-Location $App
         try {
-            # Its own target folder: the delivered target\release\notch.exe is never replaced (design D4).
+            # Its own target folder: the delivered app\target\release\notch.exe is never replaced (design D4).
             Invoke-Cargo @('build', '--release', '--features', 'fixed-data', '--target-dir', 'target/measure')
             Invoke-Cargo @('build', '--release', '--example', 'fixed_data')
         } finally {

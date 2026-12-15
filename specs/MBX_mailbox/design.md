@@ -4,9 +4,9 @@
 
 | File | Role |
 | --- | --- |
-| `src/components/mailbox.rs` | New. `Mailbox`: the display state of one mail component, its drawing, its clicks, new message detection and its notification (spec NTF). Moved out of `src/components/outlook365/mod.rs`, with its unit tests. |
-| `src/components/outlook365/mod.rs` | `Outlook365` keeps its worker and its `Inbox` request; it hands updates to its `Mailbox` and delegates drawing and input to it. |
-| `src/components/outlook365/inbox.rs` | Unchanged: `examples/outlook365_probe.rs` compiles it on its own, so it cannot import `mailbox`. `Outlook365` turns its `Message` values into `mailbox::Mail`. |
+| `app/src/components/mailbox.rs` | New. `Mailbox`: the display state of one mail component, its drawing, its clicks, new message detection and its notification (spec NTF). Moved out of `app/src/components/outlook365/mod.rs`, with its unit tests. |
+| `app/src/components/outlook365/mod.rs` | `Outlook365` keeps its worker and its `Inbox` request; it hands updates to its `Mailbox` and delegates drawing and input to it. |
+| `app/src/components/outlook365/inbox.rs` | Unchanged: `app/examples/outlook365_probe.rs` compiles it on its own, so it cannot import `mailbox`. `Outlook365` turns its `Message` values into `mailbox::Mail`. |
 
 ## `Mailbox` (`mailbox.rs`)
 

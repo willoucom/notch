@@ -11,7 +11,7 @@
 - **D3 — GraphQL API v4, search per role, timelines only for what changed**. Every round, per account, the search queries of "Queries" list the open items of each role with their light fields and `updatedAt`. The timeline of an item (its comments, reviews, commits, review requests and assignments) is read only when the item is new to the worker or its `updatedAt` changed since the previous round; an item no longer listed was closed or merged and leaves the list. Search answers are indexed by GitHub a few seconds after a change: the 60-second round absorbs it (checked in T1).
 - **D4 — "New" is computed, not stored** (spec "New items"). For each item: `trigger` = the latest of the events of someone other than the user that make it new (spec), `action` = the latest action of the user (comment, review, commit pushed, and the creation of an item the user opened), `baseline` = when the account was added (kept with its sign-in, D7). An item of "Mine" or "Review requested" is new when `trigger > max(action, baseline)`. An issue only in watched repositories is new when it was created after `max(baseline, the time the repository was added)`, not by the user, the user has not acted on it and it was not opened from Notch. Pure functions of the facts (D5), in `news.rs`, with the unit tests of spec AC5 to AC12 and AC29.
 - **D5 — Facts kept per item**: node id, kind (issue or pull request), repository `owner/name`, number, title, URL, author, created and updated times, roles (author, assignee, review requested, watched repository); from its last 50 timeline events: `trigger` and its kind ("opened", "N comments", "review requested", "reviewed"), the URL of its latest new comment, `action`. Events whose actor is the user (a self-assignment, a review the user requested from themselves) are actions, not triggers. A commit is the user's when its `author.user` or `committer.user` is the user. A review request made to a team counts for the user when the item is in the `review-requested:` search, whatever the team (T1 checks that this search includes team requests). On an item with more than 50 events since the user's last action, the oldest are not seen. The timeline itself is not kept.
-- **D6 — Shared HTTP client**: `src/gitlab/http.rs` already talks to any `https://` host with one WinHTTP session and one connection per host. It moves to `src/http.rs`, used by `gitlab` and `github`, with no change for GitLab; its fixed-data hooks stay (SKL design D6). The session's user agent `Notch/0.1` meets GitHub's required `User-Agent` header. Same structure as `gitlab` otherwise: own module `github`, self-contained apart from the shared `http`, `credentials` and `storage`.
+- **D6 — Shared HTTP client**: `src/gitlab/http.rs` already talks to any `https://` host with one WinHTTP session and one connection per host. It moves to `app/src/http.rs`, used by `gitlab` and `github`, with no change for GitLab; its fixed-data hooks stay (SKL design D6). The session's user agent `Notch/0.1` meets GitHub's required `User-Agent` header. Same structure as `gitlab` otherwise: own module `github`, self-contained apart from the shared `http`, `credentials` and `storage`.
 - **D7 — Kept sign-ins**: one generic credential per account through `credentials.rs`, target `Notch/GitHub/<login>` (`NotchDev/GitHub/…` in a debug build); blob: the `CryptProtectData` output of two lines: the refresh token and the baseline (Unix seconds, D4). The access token and its expiry are kept in memory only. Adding the same login again overwrites it and keeps no older baseline: the new sign-in starts afresh (spec AC3, AC12).
 - **D8 — Client ID encrypted with SOPS** as the other services' (GLB design D7): `secrets/github.enc.env` holds `NOTCH_GITHUB_CLIENT_ID`, decrypted by `build.rs`, read with `option_env!`; without it, the build warns and only the GitHub sign-in fails, or fails when `NOTCH_REQUIRE_SIGN_INS` is `true` (spec REL).
 - **D9 — A tab of its own, as GitLab's** (spec "GitHub tab"; SKL "Tabs", GLB design D9): the island owns the tab state and the header row; the component gives its title, its size and draws its content. The columns' rules are pure functions of the facts (`columns.rs`, D4). The surface grows to the tab's size only while the tab is shown. At most 3 columns of 10 rows of 3 texts, plus headers: about 100 texts in one frame, fewer than GitLab's board; the private memory software Direct2D keeps for them is given back when the tab is gone (SKL design, "Memory after the tab switches").
@@ -20,7 +20,7 @@
 
 ## Risks checked first (task T1)
 
-Not settled by any official source; checked with `examples/github_probe.rs` on github.com with the author's account and a test repository, before any other task. If one fails, implementation stops and the design comes back for a decision.
+Not settled by any official source; checked with `app/examples/github_probe.rs` on github.com with the author's account and a test repository, before any other task. If one fails, implementation stops and the design comes back for a decision.
 
 - **Device flow**: the device code request, the verification page, the `authorization_pending` and `slow_down` answers while polling, `access_denied`, `expired_token`; the scopes of the token returned (its `scope` field); its expiry and refresh (D2).
 - **Searches**: `is:open author:<login>`, `assignee:<login>`, `review-requested:<login>` (includes the requests made to a team of the user?), and `is:issue is:open repo:a/b repo:c/d created:>=<time>`: how many `repo:` qualifiers one query accepts (GitHub caps a search at 256 characters and a few operators), which sets the batch size.
@@ -33,27 +33,27 @@ Not settled by any official source; checked with `examples/github_probe.rs` on g
 
 | File | Role |
 | --- | --- |
-| `src/http.rs` | Moved from `src/gitlab/http.rs` (D6), unchanged. |
-| `src/gitlab/mod.rs`, `src/gitlab/auth.rs`, `src/gitlab/graphql.rs`, `src/gitlab/worker.rs`, `examples/gitlab_probe.rs` | Use `crate::http`; no behavior change. |
-| `src/github/mod.rs` | `CLIENT_ID` (`option_env!`), `parse_repository` (`owner/name` or its github.com address), `open_link`: opens an `https://github.com/` link only. |
-| `src/github/auth.rs` | Device flow: device code, opening the verification page, polling, `viewer { login }`; token refresh (D2). |
-| `src/github/store.rs` | Kept sign-ins: the two-line blob of D7, rewritten at every refresh. |
-| `src/github/accounts.rs` | The accounts and their tokens, once per process, shared with GitHub issues (spec GHI, design D1, D2). |
-| `src/github/graphql.rs` | The queries of "Queries", their variables, the parsing of their answers into facts. |
-| `src/github/news.rs` | The rules of D4: trigger, action, new or not, counter, the notification diff. |
-| `src/github/worker.rs` | `github` worker thread: every account's rounds, the watched repositories, the opened issues. |
-| `src/components/github/mod.rs` | `Github` component: counter, tab, notifications, accounts, options. |
-| `src/components/github/columns.rs` | The rules of spec "GitHub tab": the column of each item, the order, the cap of 10 rows (D9). |
-| `src/components/github/board.rs` | Tab layout and drawing; click targets (items, sign-in rows). |
-| `src/components/mod.rs` | `REGISTRY` entry (D11); an editable list option in `Extras` (see "Settings"). |
-| `src/settings/panel.rs` | GitHub's "Add account" prompt (code and Copy), the watched repositories field and list (in `src/settings/window.rs` until issue #44). |
-| `src/settings/store.rs` | `github.repos`, `github.opened`. |
-| `src/main.rs` | `mod github; mod http;`. |
-| `build.rs` | Also decrypts `secrets/github.enc.env` (D8). |
+| `app/src/http.rs` | Moved from `src/gitlab/http.rs` (D6), unchanged. |
+| `app/src/gitlab/mod.rs`, `app/src/gitlab/auth.rs`, `app/src/gitlab/graphql.rs`, `app/src/gitlab/worker.rs`, `app/examples/gitlab_probe.rs` | Use `crate::http`; no behavior change. |
+| `app/src/github/mod.rs` | `CLIENT_ID` (`option_env!`), `parse_repository` (`owner/name` or its github.com address), `open_link`: opens an `https://github.com/` link only. |
+| `app/src/github/auth.rs` | Device flow: device code, opening the verification page, polling, `viewer { login }`; token refresh (D2). |
+| `app/src/github/store.rs` | Kept sign-ins: the two-line blob of D7, rewritten at every refresh. |
+| `app/src/github/accounts.rs` | The accounts and their tokens, once per process, shared with GitHub issues (spec GHI, design D1, D2). |
+| `app/src/github/graphql.rs` | The queries of "Queries", their variables, the parsing of their answers into facts. |
+| `app/src/github/news.rs` | The rules of D4: trigger, action, new or not, counter, the notification diff. |
+| `app/src/github/worker.rs` | `github` worker thread: every account's rounds, the watched repositories, the opened issues. |
+| `app/src/components/github/mod.rs` | `Github` component: counter, tab, notifications, accounts, options. |
+| `app/src/components/github/columns.rs` | The rules of spec "GitHub tab": the column of each item, the order, the cap of 10 rows (D9). |
+| `app/src/components/github/board.rs` | Tab layout and drawing; click targets (items, sign-in rows). |
+| `app/src/components/mod.rs` | `REGISTRY` entry (D11); an editable list option in `Extras` (see "Settings"). |
+| `app/src/settings/panel.rs` | GitHub's "Add account" prompt (code and Copy), the watched repositories field and list (in `src/settings/window.rs` until issue #44). |
+| `app/src/settings/store.rs` | `github.repos`, `github.opened`. |
+| `app/src/main.rs` | `mod github; mod http;`. |
+| `app/build.rs` | Also decrypts `secrets/github.enc.env` (D8). |
 | `secrets/github.enc.env` | `NOTCH_GITHUB_CLIENT_ID`, encrypted (D8). |
-| `src/fixed_data/answers.rs` | GitHub's answers in the measurement's fixed data set (see "Measurement"). |
+| `app/src/fixed_data/answers.rs` | GitHub's answers in the measurement's fixed data set (see "Measurement"). |
 | `scripts/measure.ps1` | Enables GitHub with the other components measured. |
-| `examples/github_probe.rs` | T1 checks. |
+| `app/examples/github_probe.rs` | T1 checks. |
 | `docs/maintainer/github-registration.md` | Registration of the OAuth App, done once by the author. |
 
 ## Adding an account (`auth.rs`)
@@ -70,7 +70,7 @@ Failures go to the prompt's error line: "Notch was not allowed on GitHub's page"
 ## Worker thread (`worker.rs`)
 
 - Same structure as `gitlab::worker`: started with the component, stopped when it is dropped, `recv_timeout(60 s)` between rounds; `CheckNow` on creation, on `SystemEvent::Resumed`, when an account is added and when the internet connection comes back.
-- Per account: login, baseline, the facts and `updatedAt` of every tracked item, whether its first round is over. Its refresh token, access token and expiry (refreshed 5 minutes before it ends, or after an HTTP 401) are in `src/github/accounts.rs`, shared with GitHub issues (spec GHI, design D1): the worker adds, removes and forgets the accounts there, which tells GitHub issues' worker of each change (spec GHI, design D2).
+- Per account: login, baseline, the facts and `updatedAt` of every tracked item, whether its first round is over. Its refresh token, access token and expiry (refreshed 5 minutes before it ends, or after an HTTP 401) are in `app/src/github/accounts.rs`, shared with GitHub issues (spec GHI, design D1): the worker adds, removes and forgets the accounts there, which tells GitHub issues' worker of each change (spec GHI, design D2).
 - The watched repositories (`owner/name` and the time each was added) and the opened issues (D4) come from the component; each repository is queried with the first account, in the list order, that could read it at the last check.
 - Commands: `CheckNow`, `AddAccount`, `Remove(login)`, `Forget`, `SignedIn(result)`, `Repositories(Vec<(repo, added)>)`, `AddRepository(text)`, `Opened(account, node id)`.
 - `AddRepository`: `parse_repository`, then `GET https://api.github.com/repos/{owner}/{name}` with each account's token until one answers 200; none → refused (spec AC21).

@@ -94,6 +94,7 @@ Pass the key with `--body`: the same line piped to `gh secret set` from Windows 
 With a test user's account:
 
 ```powershell
+cd app
 cargo run --example gmail_probe
 ```
 

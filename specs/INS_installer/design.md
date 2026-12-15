@@ -9,9 +9,9 @@
 
 No change to the Rust code of the application. The logo (AC11 to AC13) adds:
 
-- `scripts/logo.ps1` (new): draws the logo and writes `assets/notch.svg` and `assets/notch.ico`.
-- `assets/notch.svg`, `assets/notch.ico` (new, committed): the logo, for the README and the icons.
-- `build.rs`: embeds `assets/notch.ico` in `notch.exe`.
+- `scripts/logo.ps1` (new): draws the logo and writes `app/assets/notch.svg` and `app/assets/notch.ico`.
+- `app/assets/notch.svg`, `app/assets/notch.ico` (new, committed): the logo, for the README and the icons.
+- `build.rs`: embeds `app/assets/notch.ico` in `notch.exe`.
 - `installer/notch.iss`: `SetupIconFile`.
 
 ## Tool: Inno Setup 6
@@ -25,14 +25,14 @@ A build-time tool only (not shipped, not linked): it produces a single self-extr
   - `PrivilegesRequired=lowest`, no override: per-user, no UAC prompt (AC1). `DefaultDirName={autopf}\Notch`, which is `%LOCALAPPDATA%\Programs\Notch` in a per-user install.
   - `OutputDir=..\dist`, `OutputBaseFilename=notch-setup-{#AppVersion}` (AC8).
   - `UninstallDisplayIcon={app}\notch.exe`, `DisableProgramGroupPage=yes`, `UsePreviousTasks=no` (see "Start at sign-in").
-- `[Files]`: `target\release\notch.exe` → `{app}`.
+- `[Files]`: `app\target\release\notch.exe` → `{app}`.
 - `[Icons]`: `{autoprograms}\Notch` → `{app}\notch.exe` (AC2).
 - `[Tasks]`: `startatsignin`, "Start Notch at sign-in", unchecked.
 - `[Run]`: launch Notch, `postinstall nowait skipifsilent`.
 
 ### Start at sign-in (AC3, AC4, specs SKL and CMP)
 
-The installer writes exactly what `src/autostart.rs` writes, so the panel shows the same state:
+The installer writes exactly what `app/src/autostart.rs` writes, so the panel shows the same state:
 
 - The task is pre-checked when Notch is set to start at sign-in by the same rule as `autostart::is_enabled` (spec SKL): `HKCU\...\Run\Notch` exists and `StartupApproved\Run\Notch` is absent or has an even first byte (`WizardSelectTasks` in `CurPageChanged(wpSelectTasks)`). An upgrade therefore shows and keeps the current choice, including one made in the panel or in Windows Settings after the previous install.
 - `CurStepChanged(ssPostInstall)`: task checked → write `Run\Notch` = `"{app}\notch.exe"` and delete `StartupApproved\Run\Notch`; unchecked → delete both, only when the tasks page was shown. A silent install without `/TASKS` (the update of spec UPD) leaves both values as they are, so that the start at sign-in choice is kept (UPD design D5).
@@ -49,8 +49,8 @@ The installer writes exactly what `src/autostart.rs` writes, so the panel shows 
 
 ## `installer/build.ps1` (AC9)
 
-1. Version: `-Version` parameter if given (used by CI, spec REL), otherwise the `version` line of the `[package]` section of `Cargo.toml`.
-2. `cargo build --release`.
+1. Version: `-Version` parameter if given (used by CI, spec REL), otherwise the `version` line of the `[package]` section of `app/Cargo.toml`.
+2. `cargo build --release`, in `app/`.
 3. Finds `ISCC.exe`: on the `PATH`, then `${env:ProgramFiles(x86)}\Inno Setup 6`, then `$env:LOCALAPPDATA\Programs\Inno Setup 6` (winget per-user install). Clear error naming the winget command if missing.
 4. `ISCC /DAppVersion=<version> installer\notch.iss` → `dist\notch-setup-<version>.exe`.
 5. Stops on the first failing step (`$ErrorActionPreference = 'Stop'`, exit codes checked).
@@ -62,8 +62,8 @@ The installer writes exactly what `src/autostart.rs` writes, so the panel shows 
 The logo is pure geometry: a rounded square and a pill. The script holds its dimensions once, on a 256-unit grid, and writes both files from them, so the SVG and the icon cannot drift apart.
 
 - Rounded square filled with solid blue `#2563EB`, so that both the black pill and its light outline stand out; inside it, the island's black pill with a light outline, centered.
-- `assets/notch.svg`: the same shapes as SVG text, for the README.
-- `assets/notch.ico`: one image per size Windows asks for (16, 20, 24, 32, 40, 48, 64, 256 px), each drawn at its own size with antialiasing by GDI+ (`System.Drawing`, present in Windows PowerShell 5.1), so the outline stays sharp at 16 px instead of being a downscaled 256 px image. Each image is stored as PNG inside the ICO, which Windows supports for every size since Windows Vista.
+- `app/assets/notch.svg`: the same shapes as SVG text, for the README.
+- `app/assets/notch.ico`: one image per size Windows asks for (16, 20, 24, 32, 40, 48, 64, 256 px), each drawn at its own size with antialiasing by GDI+ (`System.Drawing`, present in Windows PowerShell 5.1), so the outline stays sharp at 16 px instead of being a downscaled 256 px image. Each image is stored as PNG inside the ICO, which Windows supports for every size since Windows Vista.
 - Both files are committed. The script only runs when the logo changes, so building Notch needs no image tool and `docs/installation.md` gets no new prerequisite.
 
 ### Embedding in `notch.exe`: `build.rs` (AC11, AC12)
@@ -78,7 +78,7 @@ The logo is pure geometry: a rounded square and a pill. The script holds its dim
 
 ### Installer icon: `installer/notch.iss` (AC13)
 
-`SetupIconFile=..\assets\notch.ico` in `[Setup]`. The uninstall entry already uses `UninstallDisplayIcon={app}\notch.exe`, so it shows the logo too.
+`SetupIconFile=..\app\assets\notch.ico` in `[Setup]`. The uninstall entry already uses `UninstallDisplayIcon={app}\notch.exe`, so it shows the logo too.
 
 ### Tray icon
 

@@ -1,6 +1,6 @@
 # OTK — Outlook 365 component: tasks
 
-- [x] T1 — `auth.rs` (WAM silent + interactive, `organizations` authority, `CLIENT_ID` constant) and `graph.rs` (WinHTTP `$batch`, JSON parsing), checked end to end with `examples/outlook365_probe.rs` on the author's machine (design risk; AC1)
+- [x] T1 — `auth.rs` (WAM silent + interactive, `organizations` authority, `CLIENT_ID` constant) and `graph.rs` (WinHTTP `$batch`, JSON parsing), checked end to end with `app/examples/outlook365_probe.rs` on the author's machine (design risk; AC1)
 - [x] T2 — One-time registration procedure for the author in `docs/maintainer/outlook365-registration.md`; Application ID set in `CLIENT_ID` (AC1, AC1b)
 - [x] T3 — Framework: layout regions, body height, row slots, click / hover routing, component messages, `Response` with peek, options (AC5, AC6, AC8)
 - [x] T4 — Store and settings panel: component options (AC11)
@@ -11,11 +11,11 @@
 - [x] T9 — Update specs SKL and CMP (variable expanded height, component options)
 - [x] T10 — Check AC1 to AC13 (with AC1b, AC1c) by hand
 - [x] T11 — Measure AC14 (`measure.ps1 -IdleSeconds 120`) and AC15, record the results below
-- [x] T12 — `secrets/microsoft.enc.env`, decrypted by `build.rs` with its own warning; `auth.rs` reads `CLIENT_ID` with `option_env!`; registration and installation docs, `examples/outlook365_probe.rs`. Check a build with and without the key; record the results below (D2; AC1, AC1b)
+- [x] T12 — `secrets/microsoft.enc.env`, decrypted by `build.rs` with its own warning; `auth.rs` reads `CLIENT_ID` with `option_env!`; registration and installation docs, `app/examples/outlook365_probe.rs`. Check a build with and without the key; record the results below (D2; AC1, AC1b)
 
 ## Verification results
 
-`examples/outlook365_probe.rs`, Notch registered in the author's personal directory (multitenant), work account of another organization (the author's employer):
+`app/examples/outlook365_probe.rs`, Notch registered in the author's personal directory (multitenant), work account of another organization (the author's employer):
 
 | Step | Result |
 | --- | --- |

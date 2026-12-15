@@ -3,14 +3,14 @@ BeforeAll {
 
     # A spec folder and the code it describes, as on the base branch.
     $base = @{
-        'Cargo.toml'              = @'
+        'app/Cargo.toml'          = @'
 [dependencies.windows]
 version = "0.62"
 features = [
     "Win32_Foundation",
 ]
 '@
-        'src/main.rs'             = @'
+        'app/src/main.rs'         = @'
 fn main() {}
 
 mod tests {
@@ -31,7 +31,7 @@ mod tests {
 
 | File | Role |
 | --- | --- |
-| `src/main.rs` | Entry point. |
+| `app/src/main.rs` | Entry point. |
 '@
         'specs/ABC_one/tasks.md'  = @'
 # ABC - One: tasks
@@ -93,15 +93,15 @@ mod tests {
 Describe 'check-spec.ps1' {
     It 'fails on a module table file the branch does not change' {
         # REL AC19: the failure names the file, its spec folder and the design line.
-        $result = Invoke-Check (Add-Design '| `src/new.rs` | New module. |')
+        $result = Invoke-Check (Add-Design '| `app/src/new.rs` | New module. |')
         $result.ExitCode | Should -Be 1
-        $result.Output | Should -Be 'specs/ABC_one/design.md:8: src/new.rs is not changed'
+        $result.Output | Should -Be 'specs/ABC_one/design.md:8: app/src/new.rs is not changed'
     }
 
     It 'passes on a module table file the branch adds' {
         # REL AC19.
-        $branch = Add-Design '| `src/new.rs` | New module. |'
-        $branch['src/new.rs'] = '// New.'
+        $branch = Add-Design '| `app/src/new.rs` | New module. |'
+        $branch['app/src/new.rs'] = '// New.'
         $result = Invoke-Check $branch
         $result.ExitCode | Should -Be 0
         $result.Output | Should -BeNullOrEmpty
@@ -109,18 +109,18 @@ Describe 'check-spec.ps1' {
 
     It 'passes on a module table file the branch renames' {
         # REL AC19: the old path of a renamed file counts as deleted.
-        $branch = Add-Design '| `src/main.rs` | Moved to `src/entry.rs`. |'
-        $branch['src/entry.rs'] = $base['src/main.rs']
-        $result = Invoke-Check $branch -Remove 'src/main.rs'
+        $branch = Add-Design '| `app/src/main.rs` | Moved to `app/src/entry.rs`. |'
+        $branch['app/src/entry.rs'] = $base['app/src/main.rs']
+        $result = Invoke-Check $branch -Remove 'app/src/main.rs'
         $result.ExitCode | Should -Be 0
         $result.Output | Should -BeNullOrEmpty
     }
 
     It 'does not take a comment in a code block for a heading' {
         # REL AC19: the row after the block is still under "Modules".
-        $result = Invoke-Check (Add-Design "``````powershell`n# A comment`n```````n| ``src/new.rs`` | New module. |")
+        $result = Invoke-Check (Add-Design "``````powershell`n# A comment`n```````n| ``app/src/new.rs`` | New module. |")
         $result.ExitCode | Should -Be 1
-        $result.Output | Should -Be 'specs/ABC_one/design.md:11: src/new.rs is not changed'
+        $result.Output | Should -Be 'specs/ABC_one/design.md:11: app/src/new.rs is not changed'
     }
 
     It 'fails on an impacted spec whose folder is not changed' {
@@ -142,7 +142,7 @@ Describe 'check-spec.ps1' {
     It 'checks the texts the user sees against the code' {
         # REL AC21: placeholders split a text into fragments, each in the code.
         $branch = Add-Design "## Texts`n`n- `"Hello <name>, welcome`"`n- `"Missing text`""
-        $branch['src/main.rs'] = $base['src/main.rs'] + "`nconst HELLO: &str = `"Hello {name}, welcome`";"
+        $branch['app/src/main.rs'] = $base['app/src/main.rs'] + "`nconst HELLO: &str = `"Hello {name}, welcome`";"
         $result = Invoke-Check $branch
         $result.ExitCode | Should -Be 1
         $result.Output | Should -Be 'specs/ABC_one/design.md:11: text "Missing text" is not in the code'
@@ -157,7 +157,7 @@ Describe 'check-spec.ps1' {
 
     It 'checks the tests named in the verification results' {
         # REL AC23: bare names after a full path are tests of the same module.
-        $result = Invoke-Check (Add-Tasks '| AC1 | `main::tests::exists`, `missing_one`, `src/main.rs` |')
+        $result = Invoke-Check (Add-Tasks '| AC1 | `main::tests::exists`, `missing_one`, `app/src/main.rs` |')
         $result.ExitCode | Should -Be 1
         $result.Output | Should -Be 'specs/ABC_one/tasks.md:6: test missing_one does not exist'
     }
@@ -182,10 +182,10 @@ Describe 'check-spec.ps1' {
     }
 
     It 'leaves earlier deliveries and branches without spec alone' {
-        # REL AC26: src/main.rs, named by a line of the base design, is not
+        # REL AC26: app/src/main.rs, named by a line of the base design, is not
         # changed by the branch, which only adds a line to that design.
         (Invoke-Check (Add-Design 'A note on the design.')).ExitCode | Should -Be 0
-        $result = Invoke-Check @{ 'src/other.rs' = '// No spec.' }
+        $result = Invoke-Check @{ 'app/src/other.rs' = '// No spec.' }
         $result.ExitCode | Should -Be 0
         $result.Output | Should -BeNullOrEmpty
     }

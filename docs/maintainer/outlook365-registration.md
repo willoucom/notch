@@ -58,6 +58,7 @@ Commit `secrets/microsoft.enc.env`; `.gitattributes` already keeps `secrets/*.en
 With a Microsoft 365 work account known to Windows:
 
 ```powershell
+cd app
 cargo run --example outlook365_probe
 ```
 

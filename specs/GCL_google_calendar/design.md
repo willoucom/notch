@@ -11,7 +11,7 @@
 
 ## Risks checked first (task T2)
 
-Not settled by any official source; checked with `examples/google_calendar_probe.rs` and the author's test accounts before any other task. If one fails, implementation stops and the design comes back for a decision.
+Not settled by any official source; checked with `app/examples/google_calendar_probe.rs` and the author's test accounts before any other task. If one fails, implementation stops and the design comes back for a decision.
 
 - **Scope**: `calendar.events.owned.readonly` is enough for `events.list` on the `primary` calendar. Checked: HTTP 200 for both accounts.
 - **Address**: the code exchange returns an `id_token` with an `email` claim when `openid email` is requested. Checked for both accounts, with `email` in its short form although the console lists it as `userinfo.email`.
@@ -22,17 +22,17 @@ Not settled by any official source; checked with `examples/google_calendar_probe
 
 | File | Role |
 | --- | --- |
-| `src/google/mod.rs` | `Service`: what differs between the Google components; the constants `GMAIL` and `GOOGLE_CALENDAR`, here rather than in the components so that each probe uses its component's own `Service`. `event_link(address, html_link)` builds the link of T2 from the `eid` of `htmlLink`; `open_link` also accepts `https://calendar.google.com/` links. Still self-contained, for both probes. |
-| `src/google/auth.rs` | `sign_in(client, service, login_hint)`: the scopes and the page texts ("Notch is signed in to Google Calendar…") come from the `Service`; the address from `Service::address`. `Tokens` keeps the `id_token`; `id_token_email(id_token)` decodes its `email` claim (D2). Gmail's `/profile` request becomes `gmail_address`, its `Service::address`. |
-| `src/google/store.rs` | Every function takes the credential prefix: `Notch/Gmail/` and `Notch/GoogleCalendar/`. Gmail's kept sign-ins are unchanged. `delete_all` deletes one prefix only. |
-| `src/google/http.rs` | `Host::Calendar`: `www.googleapis.com`. |
-| `src/google/worker.rs` | `Worker::start(post, sign_in, service, fetch)`; the period comes from the `Service` (60 s for Gmail, 5 minutes for Google Calendar). Nothing else changes. |
-| `src/components/gmail/mod.rs` | Starts its worker with `google::GMAIL`: "Gmail", `gmail.metadata`, `Notch/Gmail/`, 60 s, `gmail_address`. No behavior change. |
-| `src/components/google_calendar/mod.rs` | `GoogleCalendar` component: a `Calendar` (spec CAL) with its labels, fed by its worker; its accounts for the settings panel (CMP AC17 to AC19), dropped from the island as soon as the worker no longer lists them (CMP AC19); `on_disable` deletes its kept sign-ins at once, as Gmail does (spec GML, design "Kept sign-ins"), then stops its worker. |
-| `src/components/google_calendar/events.rs` | The calendar request, its parsing and filter (D4). |
-| `src/components/mod.rs` | `REGISTRY` entry after `outlook365_calendar` (D6). |
-| `examples/gmail_probe.rs` | Follows the new signatures. |
-| `examples/google_calendar_probe.rs` | T2 checks. |
+| `app/src/google/mod.rs` | `Service`: what differs between the Google components; the constants `GMAIL` and `GOOGLE_CALENDAR`, here rather than in the components so that each probe uses its component's own `Service`. `event_link(address, html_link)` builds the link of T2 from the `eid` of `htmlLink`; `open_link` also accepts `https://calendar.google.com/` links. Still self-contained, for both probes. |
+| `app/src/google/auth.rs` | `sign_in(client, service, login_hint)`: the scopes and the page texts ("Notch is signed in to Google Calendar…") come from the `Service`; the address from `Service::address`. `Tokens` keeps the `id_token`; `id_token_email(id_token)` decodes its `email` claim (D2). Gmail's `/profile` request becomes `gmail_address`, its `Service::address`. |
+| `app/src/google/store.rs` | Every function takes the credential prefix: `Notch/Gmail/` and `Notch/GoogleCalendar/`. Gmail's kept sign-ins are unchanged. `delete_all` deletes one prefix only. |
+| `app/src/google/http.rs` | `Host::Calendar`: `www.googleapis.com`. |
+| `app/src/google/worker.rs` | `Worker::start(post, sign_in, service, fetch)`; the period comes from the `Service` (60 s for Gmail, 5 minutes for Google Calendar). Nothing else changes. |
+| `app/src/components/gmail/mod.rs` | Starts its worker with `google::GMAIL`: "Gmail", `gmail.metadata`, `Notch/Gmail/`, 60 s, `gmail_address`. No behavior change. |
+| `app/src/components/google_calendar/mod.rs` | `GoogleCalendar` component: a `Calendar` (spec CAL) with its labels, fed by its worker; its accounts for the settings panel (CMP AC17 to AC19), dropped from the island as soon as the worker no longer lists them (CMP AC19); `on_disable` deletes its kept sign-ins at once, as Gmail does (spec GML, design "Kept sign-ins"), then stops its worker. |
+| `app/src/components/google_calendar/events.rs` | The calendar request, its parsing and filter (D4). |
+| `app/src/components/mod.rs` | `REGISTRY` entry after `outlook365_calendar` (D6). |
+| `app/examples/gmail_probe.rs` | Follows the new signatures. |
+| `app/examples/google_calendar_probe.rs` | T2 checks. |
 | `docs/maintainer/gmail-registration.md` | The Google registration also enables the Google Calendar API and adds the scopes of D1. Title and introduction cover both Google components; the file keeps its name, which spec GML and the code cite. |
 
 ## `Service` (`google/mod.rs`)

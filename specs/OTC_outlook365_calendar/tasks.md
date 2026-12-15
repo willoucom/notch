@@ -1,7 +1,7 @@
 # OTC — Outlook 365 calendar component: tasks
 
-- [x] T1 — Shared `src/microsoft365/` (auth with a scope, Graph client, time helpers, generic worker, `open_link`); Outlook 365 mail moved onto it, `list.rs` shared drawing; no mail behavior change (OTK AC2–AC12, OTC AC2)
-- [x] T2 — Calendar request and parsing with filtering (`events.rs`), checked with `examples/outlook365_probe.rs` on the author's machine (AC1, AC3, AC5)
+- [x] T1 — Shared `app/src/microsoft365/` (auth with a scope, Graph client, time helpers, generic worker, `open_link`); Outlook 365 mail moved onto it, `list.rs` shared drawing; no mail behavior change (OTK AC2–AC12, OTC AC2)
+- [x] T2 — Calendar request and parsing with filtering (`events.rs`), checked with `app/examples/outlook365_probe.rs` on the author's machine (AC1, AC3, AC5)
 - [x] T3 — Framework: left indicators, spacing between bodies (AC6, AC13)
 - [x] T4 — `Outlook365Calendar` component: state from the clock, list, indicator, one-shot timer, link opening (AC3, AC4, AC6–AC9, AC11)
 - [x] T5 — Error states and network return (AC12)
@@ -13,7 +13,7 @@
 
 ### Probe (T2)
 
-`examples/outlook365_probe.rs`, same work account as OTK:
+`app/examples/outlook365_probe.rs`, same work account as OTK:
 
 | Step | Result |
 | --- | --- |

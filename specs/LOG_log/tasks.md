@@ -1,6 +1,6 @@
 # LOG — Log: tasks
 
-- [x] T1 — `src/log.rs`: `event`, the file path under `storage::ROOT`, line format with `GetLocalTime`, append and close per line, rotation at 1 MiB to `notch.old.log`, `eprintln!` in debug builds, the `Mutex`; unit tests on a temporary folder citing AC3, AC11 and AC12. (D2; AC3, AC11, AC12)
+- [x] T1 — `app/src/log.rs`: `event`, the file path under `storage::ROOT`, line format with `GetLocalTime`, append and close per line, rotation at 1 MiB to `notch.old.log`, `eprintln!` in debug builds, the `Mutex`; unit tests on a temporary folder citing AC3, AC11 and AC12. (D2; AC3, AC11, AC12)
 - [x] T2 — `log::check` and the map of failures in progress, the rules taking the time as a parameter; unit tests playing 150 minutes of failures, a change of cause and a recovery, citing AC5, AC13 and AC16. (D3; AC5, AC13, AC16)
 - [x] T3 — `main.rs`: `mod log`, panic hook; `island.rs`: start and quit lines, `WM_ENDSESSION`; unit test of the panic line's text citing AC9. (D4, D6; AC3, AC9)
 - [x] T4 — `tray.rs` and `island.rs`: "Open log" between "Settings…" and "Quit", `log::open` with `ShellExecuteW` and the Notepad fallback; specs CMP (AC2) and SKL updated for the menu and the log kept apart. (D7; AC1, AC2, AC15)

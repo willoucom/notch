@@ -1,5 +1,5 @@
 # Shared by scripts/measure.ps1 and scripts/scenario.ps1 (spec SKL): the island on a desktop of its
-# own, and the local server of the fixed data set (examples/fixed_data).
+# own, and the local server of the fixed data set (app/examples/fixed_data).
 
 # The island runs on a desktop of its own, never switched to: nothing shows on the user's screen.
 Add-Type @'
@@ -88,7 +88,7 @@ function Invoke-Cargo([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "cargo $($Arguments -join ' ') failed" }
 }
 
-# The local server (examples/fixed_data), started with $Arguments: its process and port.
+# The local server (app/examples/fixed_data), started with $Arguments: its process and port.
 function Start-Server([string]$Path, [string[]]$Arguments) {
     $info = New-Object System.Diagnostics.ProcessStartInfo $Path, ($Arguments -join ' ')
     $info.UseShellExecute = $false

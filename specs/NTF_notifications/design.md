@@ -4,12 +4,12 @@
 
 | File | Change |
 | --- | --- |
-| `src/components/notifications.rs` | New. `Notification`, the waiting line and the card shown; draws the card, handles its click and hover. |
-| `src/components/mod.rs` | `Response` carries notifications instead of `peek`; `Components` owns the notifications, tags each one with its sender and draws the card instead of the bodies while one is shown. |
-| `src/island.rs` | The single "peek" becomes a sequence: shows the next waiting notification when the island is free (AC1, AC3 to AC5, AC8, AC9). |
-| `src/components/mailbox.rs` | Builds a `Notification` instead of drawing its own card (spec MBX). |
-| `src/components/outlook365/mod.rs`, `src/components/simulated_mailbox.rs` | Give their mailbox how to open a link (`Labels::open`); `on_peek_end` removed. |
-| `src/components/outlook365_calendar/mod.rs` | `body_height` loses its `peeking` parameter. |
+| `app/src/components/notifications.rs` | New. `Notification`, the waiting line and the card shown; draws the card, handles its click and hover. |
+| `app/src/components/mod.rs` | `Response` carries notifications instead of `peek`; `Components` owns the notifications, tags each one with its sender and draws the card instead of the bodies while one is shown. |
+| `app/src/island.rs` | The single "peek" becomes a sequence: shows the next waiting notification when the island is free (AC1, AC3 to AC5, AC8, AC9). |
+| `app/src/components/mailbox.rs` | Builds a `Notification` instead of drawing its own card (spec MBX). |
+| `app/src/components/outlook365/mod.rs`, `app/src/components/simulated_mailbox.rs` | Give their mailbox how to open a link (`Labels::open`); `on_peek_end` removed. |
+| `app/src/components/outlook365_calendar/mod.rs` | `body_height` loses its `peeking` parameter. |
 | `src/components/simulation.rs` | Removed: the simulated notification is an ordinary `Notification`. |
 
 ## Notification

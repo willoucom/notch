@@ -23,7 +23,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
 OutputBaseFilename=notch-setup-{#AppVersion}
-SetupIconFile=..\assets\notch.ico
+SetupIconFile=..\app\assets\notch.ico
 UninstallDisplayIcon={app}\notch.exe
 UninstallDisplayName=Notch
 ; The task is pre-checked from the registry instead (see CurPageChanged).
@@ -39,7 +39,7 @@ WizardStyle=modern
 Name: startatsignin; Description: "Start Notch at sign-in"; Flags: unchecked
 
 [Files]
-Source: "..\target\release\notch.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\app\target\release\notch.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Notch"; Filename: "{app}\notch.exe"
@@ -51,11 +51,11 @@ Filename: "{app}\notch.exe"; Flags: nowait; Check: Relaunch
 
 [Code]
 const
-  // Same keys and value name as src/autostart.rs (spec SKL).
+  // Same keys and value name as app/src/autostart.rs (spec SKL).
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
   ValueName = 'Notch';
-  // Window class of the island (src/island.rs).
+  // Window class of the island (app/src/island.rs).
   IslandClass = 'NotchIsland';
   WM_CLOSE = $0010;
 
