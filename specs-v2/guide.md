@@ -18,6 +18,8 @@
 | Building block | `specs-v2/building-block/` | The behavior that at least two domains share. A building block only exists if two domains share the same behavior. |
 | Domain | `specs-v2/domain/` | A part of the application that answers a use case. One domain per use case, not per data source. |
 
+The island belongs to the structural family; what is displayed in the island belongs to a domain.
+
 ## Parts specific to a family
 
 ### Interface contract (building block)
@@ -73,7 +75,7 @@ The function describes what the described part does: the data it receives, the r
 The display describes what the user sees and what they can do: the displayed elements, their content, their states, the possible actions and their effect.
 
 - Each displayed element and each possible action is a rule of the display.
-- The spec names the elements of the design system, stored in `design-system/`; it does not describe their appearance.
+- The spec names the elements of the design system, stored in `design-system/`; it does not describe their appearance. An element missing from the design system is added to it before the spec names it.
 - No animation, no translation.
 
 ## Tests
