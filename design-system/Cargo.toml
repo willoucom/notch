@@ -1,0 +1,16 @@
+[package]
+name = "design-system"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "showcase"
+path = "src/bin/showcase.rs"
+
+[dependencies]
+gpui-kit = "1.0.0"
+windows = { version = "0.62.2", features = ["UI_ViewManagement"] }
+
+[dev-dependencies]
+gpui-kit = { version = "1.0.0", features = ["test-support"] }
