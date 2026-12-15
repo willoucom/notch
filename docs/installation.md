@@ -67,6 +67,17 @@ scoop install sops --independent
 
 or download `sops-<version>.amd64.exe` from <https://github.com/getsops/sops/releases> to a folder of the `PATH`, renamed `sops.exe`. Then put the key in `%AppData%\sops\age\keys.txt`, or its path in the environment variable `SOPS_AGE_KEY_FILE`.
 
+### Application of `specs-v2`
+
+The application that `specs-v2` describes is the `V2` crate, with its own `Cargo.toml`:
+
+```powershell
+cargo run --release --manifest-path V2/Cargo.toml
+cargo test --manifest-path V2/Cargo.toml
+```
+
+It has no command to quit: end the `notch.exe` process. The tests run on a separate Windows desktop: they show nothing on the screen and take neither the focus nor the mouse.
+
 ## 4. Build the installer
 
 The installer (spec INS) is built with Inno Setup 6:
