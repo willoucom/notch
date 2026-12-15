@@ -17,7 +17,7 @@ cargo --version
 rustup default
 ```
 
-`rustup default` must show a `...-x86_64-pc-windows-msvc` toolchain, and `cargo --version` at least the `rust-version` of `Cargo.toml`.
+`rustup default` must show a `...-x86_64-pc-windows-msvc` toolchain, and `cargo --version` at least the `rust-version` of `app/Cargo.toml`.
 
 ## 2. Visual Studio Build Tools (MSVC compiler and linker)
 
@@ -50,6 +50,7 @@ The command must print `1`. No output means the C++ compiler is missing; `0` mea
 ## 3. Build and run
 
 ```powershell
+cd app
 cargo build --release
 cargo run --release
 ```
@@ -80,13 +81,13 @@ Then, from the repository root:
 ./installer/build.ps1
 ```
 
-The script builds the release executable, then writes `dist\notch-setup-<version>.exe`, where `<version>` is the `version` of `Cargo.toml`. `-Version X.Y.Z` overrides it.
+The script builds the release executable, then writes `dist\notch-setup-<version>.exe`, where `<version>` is the `version` of `app/Cargo.toml`. `-Version X.Y.Z` overrides it.
 
 ## 5. Publishing a release
 
 Continuous integration (`.github/workflows/ci.yml`, spec REL) checks every pull request and every push to `main`.
 
-Releases are published without anyone pushing a tag: once a day, `.github/workflows/daily-release.yml` tags the latest commit of `main` with the next version `vYYYY.M.N` (year and month in UTC, `N` counting the releases of the month from 0), unless that commit is already tagged, and starts `ci.yml` on the tag. The run builds with that version (taken from the tag, not from `Cargo.toml`) and publishes a GitHub Release with the installer, the executable and their SHA-256 checksums.
+Releases are published without anyone pushing a tag: once a day, `.github/workflows/daily-release.yml` tags the latest commit of `main` with the next version `vYYYY.M.N` (year and month in UTC, `N` counting the releases of the month from 0), unless that commit is already tagged, and starts `ci.yml` on the tag. The run builds with that version (taken from the tag, not from `app/Cargo.toml`) and publishes a GitHub Release with the installer, the executable and their SHA-256 checksums.
 
 When a release run fails, its tag stays and the next days do nothing for that commit. Start the run again on the tag:
 
@@ -106,7 +107,7 @@ GitHub disables the scheduled workflow after 60 days without activity in the rep
 
 ### Script tests
 
-`scripts/next-version.ps1` computes the next version and `scripts/check-spec.ps1` checks spec conformance; their tests use Pester 5 or later, while Windows ships Pester 3.4. Install it once (from Pester's installation guide): Windows PowerShell first needs the NuGet provider to install modules. Then run the tests:
+`scripts/next-version.ps1` computes the next version and `scripts/check-spec.ps1` checks spec conformance; their tests use Pester 5 or later, while Windows ships Pester 3.4. Install it once (from Pester's installation guide): Windows PowerShell first needs the NuGet provider to install modules. Then, from the repository root, run the tests:
 
 ```powershell
 Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force

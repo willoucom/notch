@@ -66,6 +66,8 @@ Repository: <https://github.com/willoucom/notch>. `main` is protected on GitHub 
 
 Build prerequisites (Rust, MSVC Build Tools): `docs/installation.md`. Every build prerequisite added to the project is documented there.
 
+The application's code is in `app/`: run `cargo` there, and the scripts from the repository root.
+
 ```powershell
 cargo build              # debug, with console
 cargo build --release    # delivery binary, no console
@@ -76,6 +78,6 @@ cargo run
 
 ## Architecture
 
-- `src/island.rs`: Win32 window, message loop, hover, single-frame shape switch.
-- `src/render.rs`: software Direct2D rendering into a DIB, `UpdateLayeredWindow`.
+- `app/src/island.rs`: Win32 window, message loop, hover, single-frame shape switch.
+- `app/src/render.rs`: software Direct2D rendering into a DIB, `UpdateLayeredWindow`.
 - Details and the reasons for each choice live in the specs' `design.md` files.

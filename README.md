@@ -1,6 +1,6 @@
 # Notch
 
-![Notch logo](assets/notch.svg)
+![Notch logo](app/assets/notch.svg)
 
 A dynamic island for Windows, native and frugal: Rust + Win32 + Direct2D, no web engine, 0 % CPU at rest.
 
@@ -14,6 +14,7 @@ Install commands, checks and troubleshooting: [docs/installation.md](docs/instal
 ## Run
 
 ```powershell
+cd app
 cargo run --release
 ```
 

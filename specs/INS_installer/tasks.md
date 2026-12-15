@@ -1,14 +1,14 @@
 # INS — Windows installer: tasks
 
 - [x] T1 — `installer/notch.iss`: setup, files, Start menu shortcut, post-install launch (AC1, AC2, AC8)
-- [x] T2 — Start at sign-in task, pre-checked from the registry, written and removed like `src/autostart.rs` (spec SKL) (AC3, AC4)
+- [x] T2 — Start at sign-in task, pre-checked from the registry, written and removed like `app/src/autostart.rs` (spec SKL) (AC3, AC4)
 - [x] T3 — Close a running Notch before install and uninstall (AC5, AC6)
 - [x] T4 — Uninstall prompt to delete `%APPDATA%\Notch` (AC7)
 - [x] T5 — `installer/build.ps1`, `.gitignore`, `docs/installation.md` (AC8, AC9)
 - [x] T6 — Manual check on Windows with a standard user: install, upgrade over a running Notch, uninstall both ways; `scripts/measure.ps1` on the installed exe (AC1–AC10)
 - [x] T7 — Pre-check the start at sign-in task with the same rule as `autostart::is_enabled`, so that an upgrade keeps a "turned off" from Windows Settings; check it by hand (AC3, AC4, "Upgrade")
-- [x] T8 — `scripts/logo.ps1`, generated `assets/notch.svg` and `assets/notch.ico` (AC11, AC12, AC13)
-- [x] T9 — `build.rs`: write the icon `.res` from `assets/notch.ico` and link it into `notch.exe` (AC11, AC12)
+- [x] T8 — `scripts/logo.ps1`, generated `app/assets/notch.svg` and `app/assets/notch.ico` (AC11, AC12, AC13)
+- [x] T9 — `build.rs`: write the icon `.res` from `app/assets/notch.ico` and link it into `notch.exe` (AC11, AC12)
 - [x] T10 — `installer/notch.iss`: `SetupIconFile` (AC13)
 - [x] T11 — Logo at the top of `README.md`
 - [x] T12 — Manual check in File Explorer and the Start menu; `scripts/measure.ps1` on the release build (AC10–AC13)
@@ -52,7 +52,7 @@ Installer built locally by `installer/build.ps1` (Inno Setup 6.7.3), interactive
 Logo (T8 to T12):
 
 - `scripts/logo.ps1` output inspected at 16, 32 and 256 px: blue rounded square, black pill, light outline visible at every size.
-- `[System.Drawing.Icon]::ExtractAssociatedIcon` on `target\release\notch.exe` (AC11) and on `dist\notch-setup-0.1.0.exe` built by `installer/build.ps1` (AC13) returns the logo.
+- `[System.Drawing.Icon]::ExtractAssociatedIcon` on `app\target\release\notch.exe` (AC11) and on `dist\notch-setup-0.1.0.exe` built by `installer/build.ps1` (AC13) returns the logo.
 
 Checked by hand on Windows by the user:
 

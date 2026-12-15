@@ -8,7 +8,7 @@
 - [x] T6 — Build in debug and release, fix errors
 - [x] T7 — Check AC1 to AC8 and AC11 by hand
 - [x] T8 — Check AC9 and AC10 with `scripts/measure.ps1`, record the results below
-- [x] T9 — `src/autostart.rs`: `is_enabled`, `set_enabled`, `Win32_System_Registry` feature; unit test of the `StartupApproved` first-byte rule (AC12, AC13, CMP AC15, CMP AC16)
+- [x] T9 — `app/src/autostart.rs`: `is_enabled`, `set_enabled`, `Win32_System_Registry` feature; unit test of the `StartupApproved` first-byte rule (AC12, AC13, CMP AC15, CMP AC16)
 - [x] T10 — Check AC12 and AC13 by hand: sign out and back in with the option on, then off
 - [x] T11 — Check AC14 with `scripts/measure.ps1` on a release build, option on, record the results below
 - [x] T12 — "Simulate new mail" menu entry and `MenuCommand::SimulateMail`, debug builds only (AC15)
@@ -17,51 +17,51 @@
 - [x] T15 — Build in debug and release, `cargo clippy`, fix findings
 - [x] T16 — Check AC15 to AC17 by hand on Windows, record the results below
 - [x] T17 — Check AC18, record the results below
-- [x] T18 — `src/fullscreen.rs` and `examples/fullscreen_probe.rs`; check with the probe that `ABN_FULLSCREENAPP` comes for borderless and exclusive full screen, on Alt+Tab, and on which monitor; check a topmost window over exclusive full screen (design risk; AC24 to AC28)
+- [x] T18 — `app/src/fullscreen.rs` and `app/examples/fullscreen_probe.rs`; check with the probe that `ABN_FULLSCREENAPP` comes for borderless and exclusive full screen, on Alt+Tab, and on which monitor; check a topmost window over exclusive full screen (design risk; AC24 to AC28)
 - [x] T19 — `LINE` shape, minimized state, double click and held single click (AC19 to AC22)
-- [x] T20 — Full-screen minimizing in the island from `src/fullscreen.rs` (AC23 to AC28)
+- [x] T20 — Full-screen minimizing in the island from `app/src/fullscreen.rs` (AC23 to AC28)
 - [x] T21 — Build in debug and release, `cargo clippy`, fix findings
 - [x] T22 — Check AC19 to AC28 by hand
 - [x] T23 — Check AC29 with `scripts/measure.ps1`, record the results below
-- [x] T24 — `src/components/simulated_mailbox.rs`: `SimulatedMailbox`; `Components::extra`, walked after the registered components (AC32, AC34)
+- [x] T24 — `app/src/components/simulated_mailbox.rs`: `SimulatedMailbox`; `Components::extra`, walked after the registered components (AC32, AC34)
 - [x] T25 — `--simulate-mail` argument, `SIMULATE_MAIL_TIMER_ID`, the five-step scenario, debug builds only (AC30, AC31, AC33)
 - [x] T26 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, fix findings
 - [x] T27 — Play the scenario with screen captures, check AC30 to AC34, record the results below
 - [x] T28 — Tabs (design "Tabs"): tab methods of `Component`, `App::tab`, header row (always shown, hidden during a notification), clicks on headers, canvas size per tab and back to the Home size on collapse; bodies below the header row (AC35 to AC41)
 - [x] T29 — Check AC35 to AC42 by hand with the GitLab tab (spec GLB T8), `scripts/measure.ps1` on a release build (AC9, AC10, AC42); record the results below
-- [x] T30 — `src/storage.rs` (`ROOT`), settings folder and kept sign-in names after it, `Service::prefix` without `Notch/`, probes including `src/storage.rs`; unit tests of the debug names (design "Debug builds kept apart"; AC43, AC44). T28 and T29 are the tabs of spec GLB.
+- [x] T30 — `app/src/storage.rs` (`ROOT`), settings folder and kept sign-in names after it, `Service::prefix` without `Notch/`, probes including `app/src/storage.rs`; unit tests of the debug names (design "Debug builds kept apart"; AC43, AC44). T28 and T29 are the tabs of spec GLB.
 - [x] T31 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, `cargo test`; check AC43 and AC44 by hand next to an installed Notch, check that the installed Notch keeps its accounts, record the results below
 - [x] T32 — Check on Windows 11 that the PinnedFill (U+E842) and Pin (U+E718) glyphs of `icon_family` render and differ (design D3); stop and come back to the design if not
-- [x] T33 — `src/components/pin.rs`: `Pin` (`draw`, `hit`, `hide`); `icon_family` shared; `Frame::pin`, `Components::pin` with the headers' life, `pin_hit`; unit test of a click on the drawn pin (AC45, AC51)
+- [x] T33 — `app/src/components/pin.rs`: `Pin` (`draw`, `hit`, `hide`); `icon_family` shared; `Frame::pin`, `Components::pin` with the headers' life, `pin_hit`; unit test of a click on the drawn pin (AC45, AC51)
 - [x] T34 — Island: `toggle` and its unit test, pin click on `WM_LBUTTONUP`, `Frame::pin` from `shows_headers` and `minimized`; remove `CS_DBLCLKS`, `WM_LBUTTONDBLCLK`, `CLICK_TIMER_ID`, the held click and the skipped button release (AC46 to AC50)
 - [x] T35 — Build in debug and release, `cargo clippy --all-targets -- -D warnings`, `cargo test`, fix findings
 - [x] T36 — Check AC45 to AC51 by hand, `scripts/measure.ps1` on a release build (AC9, AC10, AC29); record the results below
-- [x] T37 — Risk first (design D6, D8): `examples/fixed_data/` answering one request over HTTPS through Schannel, with its self-signed certificate and CNG key; a WinHTTP request with the D8 security flags reaches it twice on one connection, one without them is refused, and no key or certificate is left after the server stops or is killed then restarted. Stop and come back to the design if not (AC52, AC57)
-- [x] T38 — Feature `fixed-data` in `Cargo.toml`; `src/fixed_data/mod.rs`: `parse`, `active`, the `OnceLock` filled by `main.rs`; unit test of the parsing (AC54, AC59)
+- [x] T37 — Risk first (design D6, D8): `app/examples/fixed_data/` answering one request over HTTPS through Schannel, with its self-signed certificate and CNG key; a WinHTTP request with the D8 security flags reaches it twice on one connection, one without them is refused, and no key or certificate is left after the server stops or is killed then restarted. Stop and come back to the design if not (AC52, AC57)
+- [x] T38 — Feature `fixed-data` in `Cargo.toml`; `app/src/fixed_data/mod.rs`: `parse`, `active`, the `OnceLock` filled by `main.rs`; unit test of the parsing (AC54, AC59)
 - [x] T39 — `storage::ROOT` `NotchMeasure` in the measurement build; settings from the mode in `settings::store::load`; unit tests of both (AC54, AC56)
 - [x] T40 — `connect_target` and `accept_local_certificate` in the four WinHTTP clients; accounts from the mode in `credentials::load_all` and `gitlab::store::load_all`; fixed Microsoft token without WAM; `is_installed` in fixed-data mode (AC52, AC59, AC60)
-- [x] T41 — `src/fixed_data/answers.rs`: the data set relative to the launch time; unit tests running the components' parsers and the GitLab board's columns on it (AC52, AC53)
+- [x] T41 — `app/src/fixed_data/answers.rs`: the data set relative to the launch time; unit tests running the components' parsers and the GitLab board's columns on it (AC52, AC53)
 - [x] T42 — The server complete: answers of `answers.rs`, keep-alive connections, matching by method, path, GraphQL query and token, 404 reported, stop on closed standard input (AC52, AC55)
 - [x] T43 — `scripts/measure.ps1`: measurement build, answers and server, `-Components`, 120 s at rest with a periodic check, memory checked after the tab switches and `info` never expanded, `-Live`; `AGENTS.md` command (AC57, AC58)
 - [x] T44 — Build in debug, release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, fix findings
 - [x] T45 — Check AC52 to AC56, AC59 and AC60 by hand (island with the fixed data set, two launches, `--fixed-data=clock,gitlab`, a periodic check, installed Notch unchanged, delivered build, no server); record the results below
 - [x] T46 — Measure with `scripts/measure.ps1`, medians of 3 runs, for: the clock alone; the clock and Outlook 365; the clock and GitLab; every component; and once with `-Live`. The clock and GitLab at `-Scale` 1, 2 and 4, for what one kept merge request costs. Record the results below (AC57, AC58)
 - [x] T47 — `Renderer::reset`; `Component::release_device_resources` and `Components::release_device_resources` (headers, pin, notification card), implemented by the components that hold brushes; the island's pill brush as an `Option`; on the collapse that ends a tab or a notification, brushes released then `Renderer::reset` (design D10, AC42, AC57)
-- [x] T48 — `examples/d2d_text_memory.rs`, the test bench of text rendering memory; run it and record its figures below (design D10)
+- [x] T48 — `app/examples/d2d_text_memory.rs`, the test bench of text rendering memory; run it and record its figures below (design D10)
 - [x] T49 — Build in release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, fix findings. With the clock and GitLab on the hidden desktop: the memory sampled during `--measure-tabs` falls back after each collapse that ends the tab; the log shows no drawing error. On screen, with the user's go-ahead: the island, the tab headers, the pin, the GitLab tab and "Home" draw as before after a reset (AC42)
 - [x] T50 — Measure the memory with `scripts/measure.ps1 -NoToggle`, full runs as the check makes them (120 s at rest with a periodic check), medians of 3 runs, never expanded and after the tab switches, for: the clock alone; the clock and each of Outlook 365, Gmail, Outlook 365 calendar, Google Calendar and GitLab; every component. Record the results below (AC61, AC62)
 - [x] T51 — From T50, propose the base and the share of each component; once approved, write the base in P2 (`specs/principles.md`) and the "Memory share (P2)" line in specs OTK, GML, OTC, GCL and GLB (design D11)
 - [x] T52 — `scripts/budgets.ps1`: `Get-MemoryBudget`, the base of P2 plus the shares of the enabled components; `scripts/budgets.Tests.ps1` on sample specs (design D11, AC61, AC62, AC64)
 - [x] T53 — `scripts/measure.ps1`: budgets from `budgets.ps1`, shown next to each figure; `-NoTabs` checks the never-expanded memory; `HiddenDesktop.Start` returns the island's `Process`, its exit checked before each measurement; the key of a killed server deleted (design D11 to D14, AC61 to AC65)
-- [x] T54 — `examples/fixed_data/tls.rs`: the key named `NotchFixedData-<server PID>` (design D8, D14)
+- [x] T54 — `app/examples/fixed_data/tls.rs`: the key named `NotchFixedData-<server PID>` (design D8, D14)
 - [x] T55 — `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test`, `Invoke-Pester scripts`, fix findings
 - [x] T56 — Check AC61 to AC65 with `scripts/measure.ps1`: `-Components clock,gitlab`, every component, `-NoTabs`, `-Components clock,unknown`, the island quitting during a measurement; record the results below
-- [x] T57 — `src/memory.rs`: `give_back`, `HeapSetInformation` with `HeapOptimizeResources` on the process heap; called by `reset_renderer` after `Renderer::reset` (design D15, AC42, AC57)
+- [x] T57 — `app/src/memory.rs`: `give_back`, `HeapSetInformation` with `HeapOptimizeResources` on the process heap; called by `reset_renderer` after `Renderer::reset` (design D15, AC42, AC57)
 - [x] T58 — `memory::give_back` after a round, before the worker sleeps, in the GitLab, Google, Microsoft 365, GitHub and update workers (design D15, AC42, AC57)
 - [x] T59 — Build in release and measurement build, `cargo clippy --all-targets -- -D warnings` with and without the feature, `cargo test` with and without it, fix findings
 - [x] T60 — With the clock and GitLab, the private memory sampled every 0.5 s on the hidden desktop during `--measure-tabs` and 150 s at rest, 5 runs: compare the spread between runs after the tab switches and after each round with `main`'s, measured the same way (issue #64); record the results below (design D15)
 - [x] T61 — Measure with `scripts/measure.ps1 -NoToggle -NoBuild`, full runs, 3 runs each: the clock and GitLab, every component; and once `--measure-toggle` with every component, so that AC10 is checked again. Record the results below (AC10, AC42, AC57, AC61, AC62)
-- [x] T62 — `src/fixed_data/answers.rs`: `DataSet::scenario`, the round count, the scenario's issues and timelines; `--scenario` in `examples/fixed_data/main.rs`; a unit test playing each round through GitHub issues' worker and the issues display, citing AC67 (design D16, D17)
+- [x] T62 — `app/src/fixed_data/answers.rs`: `DataSet::scenario`, the round count, the scenario's issues and timelines; `--scenario` in `app/examples/fixed_data/main.rs`; a unit test playing each round through GitHub issues' worker and the issues display, citing AC67 (design D16, D17)
 - [x] T63 — `scripts/local-server.ps1` from `scripts/measure.ps1`; `scripts/scenario.ps1`: the check build, the server with `--scenario`, the island on its own desktop, the log read and checked (design D18, "`scripts/scenario.ps1`"; AC67, AC68)
 - [x] T64 — Verification: `scripts/scenario.ps1`; `scripts/measure.ps1 -Components clock,github,github_issues -IdleSeconds 120 -NoBuild` still passes with the server as before. Record the results below (AC67 to AC69)
 
@@ -126,7 +126,7 @@ Simulated notifications, debug build checked by hand on Windows by the user (T16
 
 Simulated notifications, AC18 checked in the code (T17): timers and the card are not observable from outside the process.
 
-- Delay timer: killed when it fires, in `App::simulate` (`src/island.rs`).
+- Delay timer: killed when it fires, in `App::simulate` (`app/src/island.rs`).
 - Peek timer: armed only by `App::peek`, killed when it first fires, in `App::end_peek_timer`, whether the mouse is over the island or not.
 - Card: dropped by `Components::end_peek` (`self.simulation.take()`), called from `App::set_expanded(false)` on every collapse after a peek: end of the peek, mouse leaving the island after it, or a double click that minimizes.
 
@@ -205,7 +205,7 @@ Debug build started with `--simulate-mail` by a script: screenshots of the top o
 | AC44 | Gmail enabled in the debug build's panel, signed in, then disabled; `cmdkey /list` after each step | Sign-in asked; kept as `NotchDev/Gmail/<address>`; deleted when Gmail is disabled; `Notch/Gmail/<address>` and `Notch/GoogleCalendar/<address>` unchanged throughout | OK |
 | AC43, AC44 | Debug build quit, installed Notch quit and restarted | Its own settings shown; its Gmail account shown without a sign-in | OK |
 
-Since spec GLB, the kept sign-ins live in `src/credentials.rs`: the AC44 unit test is now `credentials::tests::debug_builds_keep_their_own_sign_ins`, which also checks `NotchDev/GitLab/`.
+Since spec GLB, the kept sign-ins live in `app/src/credentials.rs`: the AC44 unit test is now `credentials::tests::debug_builds_keep_their_own_sign_ins`, which also checks `NotchDev/GitLab/`.
 
 Start at sign-in in a debug build: the `Run` value is now `NotchDev`, so that ticking or unticking "Start at sign-in" in a debug build leaves the installed Notch's `Notch` value alone (spec "Debug builds kept apart"), unit test `autostart::tests::debug_builds_keep_their_own_start_at_sign_in`.
 
@@ -303,7 +303,7 @@ AC29 is not measured again: the minimized state and the line are unchanged in th
 
 ### Local server (T37)
 
-`examples/fixed_data/` built with `cargo build --release --example fixed_data`, driven by a PowerShell 7.6 script calling WinHTTP through P/Invoke, as the components' clients do (`WINHTTP_FLAG_SECURE`, port of the server's first line of output):
+`app/examples/fixed_data/` built with `cargo build --release --example fixed_data`, driven by a PowerShell 7.6 script calling WinHTTP through P/Invoke, as the components' clients do (`WINHTTP_FLAG_SECURE`, port of the server's first line of output):
 
 | Check | Result |
 | --- | --- |
@@ -326,7 +326,7 @@ The refused request shows in the server's output as `connection: … (os error 1
 | AC54 | Unit tests `fixed_data::tests::a_list_enables_only_its_components_and_the_clock`, `settings::store::tests::fixed_data_settings_enable_the_listed_components`. By hand: `--fixed-data=clock,gitlab` for 75 s | The clock and `99+` for GitLab only; the server only got GitLab queries and the update check |
 | AC55 | By hand, same run: captures every 0.6 s from 60 s to 69 s | The periodic check ran (36 GitLab queries: 30 at the first round, 6 at the second); the island stayed collapsed, no notification |
 | AC56 | Unit tests `storage::tests::the_measurement_build_keeps_its_own_folder` and `autostart::tests::the_measurement_build_keeps_its_own_start_at_sign_in` (with `--features fixed-data`). By hand, same run: hash of `%APPDATA%\Notch\settings.ini` and `cmdkey /list` before and after | Settings file unchanged; 3 Notch credentials before and after, none under `NotchMeasure`; `%APPDATA%\NotchMeasure` holds only `notch.log` |
-| AC59 | Unit test `fixed_data::tests::without_the_argument_the_mode_is_off`. The delivered `target/release/notch.exe` searched for the mode's strings (`NotchMeasure`, `fixed-data-port`, `gitlab-a.example.test`); not run with `--fixed-data`, as it would use the user's own accounts and log | None of the strings in the delivered build (851,456 bytes); all three in the measurement build (863,744 bytes) |
+| AC59 | Unit test `fixed_data::tests::without_the_argument_the_mode_is_off`. The delivered `app/target/release/notch.exe` searched for the mode's strings (`NotchMeasure`, `fixed-data-port`, `gitlab-a.example.test`); not run with `--fixed-data`, as it would use the user's own accounts and log | None of the strings in the delivered build (851,456 bytes); all three in the measurement build (863,744 bytes) |
 | AC60 | Unit test `fixed_data::tests::without_a_port_connections_are_refused`. By hand: `--fixed-data` without a server, 14 s | Every component logs `network: 0x80072efd` (cannot connect), as with the network cut; the island shows the clock only |
 
 `cargo build`, `cargo build --release`, the measurement build, `cargo clippy --all-targets -- -D warnings` with and without `--features fixed-data`, and `cargo test` with and without it (191 and 189 tests) pass (T44).
@@ -351,7 +351,7 @@ One kept merge request, from 192 to 768: never expanded, 6.8 KB of private memor
 
 ### Text rendering memory (T47, T48)
 
-`examples/d2d_text_memory.rs`, release build. Private memory in MB after each step; the large surface is 964 × 1392 px unless said otherwise.
+`app/examples/d2d_text_memory.rs`, release build. Private memory in MB after each step; the large surface is 964 × 1392 px unless said otherwise.
 
 | Run | Surface cleared | After the frames | Back to the small surface | Render target released | Direct2D factory released |
 | --- | --- | --- | --- | --- | --- |
@@ -459,7 +459,7 @@ Private working set at 25 s: 11.04 to 12.37 MB on `main`, 9.88 to 10.21 MB on th
 
 On the branch, one run rose by 1.2 MB of private memory at 134 s, between two rounds, while its private working set went down: memory committed and not touched, outside what the heap gives back (D15); the other four stayed within 0.4 MB of their figure at 125 s. On `main`, steps of the same kind showed between rounds too (runs 1 and 3 between 125 and 145 s).
 
-T61: the measurement build, `scripts/measure.ps1 -NoBuild -NoToggle`, full runs on the hidden desktop (120 s at rest), 3 runs per configuration, then one run of every component with `--measure-toggle`. The clock and GitLab were measured on the branch before its rebase on the GitHub component (spec GHB), which moved GitLab's HTTP client to `src/http.rs`; every component, GitHub included, on the rebased branch and on `origin/main` with GHB, the same way. Memory in MB, private memory / private working set; median of the 3 runs. The clock and GitLab before D15 are the medians of the full runs of T50.
+T61: the measurement build, `scripts/measure.ps1 -NoBuild -NoToggle`, full runs on the hidden desktop (120 s at rest), 3 runs per configuration, then one run of every component with `--measure-toggle`. The clock and GitLab were measured on the branch before its rebase on the GitHub component (spec GHB), which moved GitLab's HTTP client to `app/src/http.rs`; every component, GitHub included, on the rebased branch and on `origin/main` with GHB, the same way. Memory in MB, private memory / private working set; median of the 3 runs. The clock and GitLab before D15 are the medians of the full runs of T50.
 
 | Configuration | Never expanded | After the tab switches | Runs after the tab switches, private memory | Before D15, after the tab switches | Budget |
 | --- | --- | --- | --- | --- | --- |

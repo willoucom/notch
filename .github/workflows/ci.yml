@@ -56,14 +56,14 @@ jobs:
             # this checkout only (REL AC5).
             $version = $env:GITHUB_REF_NAME.Substring(1)
             $inPackage = $false
-            $lines = foreach ($line in Get-Content Cargo.toml) {
+            $lines = foreach ($line in Get-Content app/Cargo.toml) {
               if ($line -match '^\s*\[(.+)\]\s*$') { $inPackage = $Matches[1] -eq 'package' }
               elseif ($inPackage -and $line -match '^\s*version\s*=') { $line = "version = `"$version`""; $inPackage = $false }
               $line
             }
-            Set-Content Cargo.toml $lines
+            Set-Content app/Cargo.toml $lines
           } else {
-            $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+            $version = (cargo metadata --manifest-path app/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "Notch $version"
@@ -74,6 +74,8 @@ jobs:
           rustup default stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
 
       - name: SOPS
         run: |
@@ -91,15 +93,19 @@ jobs:
           $dir >> $env:GITHUB_PATH
 
       - name: Clippy
+        working-directory: app
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Unit tests
+        working-directory: app
         run: cargo test
 
       - name: Clippy, measurement build
+        working-directory: app
         run: cargo clippy --all-targets --features fixed-data -- -D warnings
 
       - name: Unit tests, measurement build
+        working-directory: app
         run: cargo test --features fixed-data
 
       - name: Script tests
@@ -114,7 +120,7 @@ jobs:
         run: ./installer/build.ps1 -Version ${{ steps.version.outputs.version }}
 
       - name: Collect
-        run: Copy-Item target\release\notch.exe "dist\notch-${{ steps.version.outputs.version }}.exe"
+        run: Copy-Item app\target\release\notch.exe "dist\notch-${{ steps.version.outputs.version }}.exe"
 
       - uses: actions/upload-artifact@v6
         with:

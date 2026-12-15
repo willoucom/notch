@@ -1,7 +1,7 @@
 # ISS — Issues display: tasks
 
 - [x] T1 — `ago` and `seconds` move from `gitlab/board.rs` to `kanban_board.rs`, unchanged; their test moves with them. (design "Display")
-- [x] T2 — `src/components/issues.rs`: `Issue`, `last_action`, `reply`, `place`, `ordered`, `count`, `counter`, `entered`, the notice, the board's `content`, `draw_indicator` and its ring, the three set options; unit tests citing AC2 to AC6, AC9 to AC13, AC15, AC16, AC18 to AC21. (D1 to D4)
+- [x] T2 — `app/src/components/issues.rs`: `Issue`, `last_action`, `reply`, `place`, `ordered`, `count`, `counter`, `entered`, the notice, the board's `content`, `draw_indicator` and its ring, the three set options; unit tests citing AC2 to AC6, AC9 to AC13, AC15, AC16, AC18 to AC21. (D1 to D4)
 - [x] T3 — Verification: `cargo clippy --all-targets -- -D warnings`, `cargo test`; the changes over time (AC3 to AC8, AC14 to AC16) by `scripts/scenario.ps1` (spec SKL AC67, AC68), the others by their unit tests and by hand through GitHub issues, its first source (spec GHI, task T9). Record the results below. (AC1 to AC23)
 
 ## Verification results

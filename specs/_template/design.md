@@ -6,7 +6,7 @@ Files created or modified and their role. Every file named here is changed by th
 
 | File | Role |
 | --- | --- |
-| `src/…` | … |
+| `app/src/…` | … |
 
 ## System APIs
 

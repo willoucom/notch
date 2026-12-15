@@ -17,10 +17,10 @@ use std::process::Command;
 /// Each encrypted file, the variables it holds, and the sign-in that fails
 /// without them.
 const SECRETS: [(&str, &[&str], &str); 4] = [
-    ("secrets/google.enc.env", &["NOTCH_GOOGLE_CLIENT_ID", "NOTCH_GOOGLE_CLIENT_SECRET"], "Gmail sign-in"),
-    ("secrets/gitlab.enc.env", &["NOTCH_GITLAB_CLIENT_ID"], "GitLab.com sign-in"),
-    ("secrets/github.enc.env", &["NOTCH_GITHUB_CLIENT_ID"], "GitHub sign-in"),
-    ("secrets/microsoft.enc.env", &["NOTCH_MICROSOFT_CLIENT_ID"], "Outlook 365 sign-in"),
+    ("../secrets/google.enc.env", &["NOTCH_GOOGLE_CLIENT_ID", "NOTCH_GOOGLE_CLIENT_SECRET"], "Gmail sign-in"),
+    ("../secrets/gitlab.enc.env", &["NOTCH_GITLAB_CLIENT_ID"], "GitLab.com sign-in"),
+    ("../secrets/github.enc.env", &["NOTCH_GITHUB_CLIENT_ID"], "GitHub sign-in"),
+    ("../secrets/microsoft.enc.env", &["NOTCH_MICROSOFT_CLIENT_ID"], "Outlook 365 sign-in"),
 ];
 const ICON: &str = "assets/notch.ico";
 

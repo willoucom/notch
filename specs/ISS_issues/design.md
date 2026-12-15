@@ -2,7 +2,7 @@
 
 ## Decisions
 
-- **D1 — One shared module, plain data from the source**, as the mailbox display (spec MBX) and the kanban board (spec KBN). `src/components/issues.rs` holds what spec ISS says once for every source: the service-neutral `Issue`, the rules of "Columns", the order within a project, the counter, the notification diff, the board's content, the indicator and the three set options. A source builds `Issue` values from its own answers and calls these functions; the display keeps no state of its own. The rules are pure functions, with the unit tests of the spec's criteria that need no window or network.
+- **D1 — One shared module, plain data from the source**, as the mailbox display (spec MBX) and the kanban board (spec KBN). `app/src/components/issues.rs` holds what spec ISS says once for every source: the service-neutral `Issue`, the rules of "Columns", the order within a project, the counter, the notification diff, the board's content, the indicator and the three set options. A source builds `Issue` values from its own answers and calls these functions; the display keeps no state of its own. The rules are pure functions, with the unit tests of the spec's criteria that need no window or network.
 - **D2 — The source finds the comments and mentions**. Per issue, the source gives its comments (author, time) and its mentions of the account's user (who, when), however its service writes them; the rules of spec "Columns" are computed from these facts only, so that no text is kept.
 - **D3 — The indicator is the source's**. A source has one slot in the row (`row_width`, `draw`), as any component; it draws its icon, a ring of 4 DIP across at the glyph's bottom right (the issue mark), then the counter, with `draw_indicator`. The ring is drawn with `DrawEllipse` on the glyph's brush; no new font glyph. Dimmed when an account has a problem or stale data (spec "Errors").
 - **D4 — The three sets are options of the source's descriptor** (spec "Settings"). ISS defines their `OptionDescriptor`s, ids `issues_mine`, `issues_commented`, `issues_mentioned`, all checked by default; the source lists them after its own "Notify". They are kept as `<component id>.<id>` like any option (spec CMP), so they persist while the source is disabled. Unchecking a set filters the issues already known at once (spec AC18); the source reads only the checked sets.
@@ -11,11 +11,11 @@
 
 | File | Role |
 | --- | --- |
-| `src/components/issues.rs` | The display (D1): `Issue`, `Sets`, `Source`, `last_action`, `reply`, `place`, `ordered`, `count`, `counter`, `entered`, the notice, the board's `Content` for KBN, `draw_indicator` (D3), the three set options (D4), the texts. |
-| `src/components/mod.rs` | `pub mod issues;`. |
-| `src/components/list.rs` | `GLYPH_WIDTH` public, for the issue mark's place (D3). |
-| `src/components/kanban_board.rs` | `ago` and `seconds`, moved from `gitlab/board.rs`, unchanged. |
-| `src/components/gitlab/board.rs` | Uses `kanban_board::ago`. |
+| `app/src/components/issues.rs` | The display (D1): `Issue`, `Sets`, `Source`, `last_action`, `reply`, `place`, `ordered`, `count`, `counter`, `entered`, the notice, the board's `Content` for KBN, `draw_indicator` (D3), the three set options (D4), the texts. |
+| `app/src/components/mod.rs` | `pub mod issues;`. |
+| `app/src/components/list.rs` | `GLYPH_WIDTH` public, for the issue mark's place (D3). |
+| `app/src/components/kanban_board.rs` | `ago` and `seconds`, moved from `gitlab/board.rs`, unchanged. |
+| `app/src/components/gitlab/board.rs` | Uses `kanban_board::ago`. |
 
 ## Display (`components/issues.rs`)
 

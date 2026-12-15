@@ -15,12 +15,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Root = Join-Path $PSScriptRoot '..'
+$App = Join-Path $PSScriptRoot '..\app'
 . (Join-Path $PSScriptRoot 'local-server.ps1')
 
 $TimeoutSeconds = 360
-$Exe = Join-Path $Root 'target\check\debug\notch.exe'
-$ServerExe = Join-Path $Root 'target\release\examples\fixed_data.exe'
+$Exe = Join-Path $App 'target\check\debug\notch.exe'
+$ServerExe = Join-Path $App 'target\release\examples\fixed_data.exe'
 # The check build's log: the fixed data set keeps its own (spec SKL, design D18).
 $Log = Join-Path $env:APPDATA 'NotchMeasure\notch.log'
 $Prefix = 'GitHub issues, someone: '
@@ -39,9 +39,9 @@ $Expected = @(
 $Last = $Prefix + $Expected[-1].Line
 
 if (-not $NoBuild) {
-    Push-Location $Root
+    Push-Location $App
     try {
-        # Its own target folder: target\debug\notch.exe is never replaced (design D18).
+        # Its own target folder: app\target\debug\notch.exe is never replaced (design D18).
         Invoke-Cargo @('build', '--features', 'fixed-data', '--target-dir', 'target/check')
         Invoke-Cargo @('build', '--release', '--example', 'fixed_data')
     } finally {

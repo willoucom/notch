@@ -11,7 +11,7 @@
 - **D12 — Too old an instance is told by GitLab's own answer**. The GraphQL reference gives no "Introduced in" version for any field Notch uses (T1): no oldest version can be computed from it. When GitLab refuses Notch's query because a field does not exist, the instance is too old (spec AC4); the message names `MIN_VERSION`, the oldest GitLab version on which Notch was checked (19.7 on GitLab.com in T1; lowered when an older self-managed instance is checked and works). An older instance that has every field is not refused.
 - **D4 — The board's rules are pure functions** of the merge request facts (D5) and the account's username: `columns.rs`, without window, network or measurement, with the unit tests of spec AC7 to AC13, AC20 and AC21; the test of AC15 is the kanban board's since spec KBN.
 - **D5 — Facts kept per merge request**: id, project path and name, iid, title, web URL, author (username, name), created and updated times, draft, approved, approvers, reviewers; from its last 100 notes: the user's last comment, the last commit push (system note "added N commit"), the user's last action (the later of the two), the feedback since that action (count, authors, latest time). On a merge request with more than 100 notes, older ones are not seen. The notes themselves are not kept.
-- **D6 — Own module `gitlab`**, self-contained like `google` (no `crate::` import besides the shared `oauth`, `credentials` and `storage`). `examples/gitlab_probe.rs` includes its HTTP client (`src/gitlab/http.rs`) with those shared modules, and makes its own requests for the checks of T1. Its HTTP client is its own: hosts are any instance's. The loopback sign-in, PKCE and base64url helpers of `google/auth.rs` move to `src/oauth.rs`, shared by both modules, with their tests; Gmail and Google Calendar behave as before.
+- **D6 — Own module `gitlab`**, self-contained like `google` (no `crate::` import besides the shared `oauth`, `credentials` and `storage`). `app/examples/gitlab_probe.rs` includes its HTTP client (`src/gitlab/http.rs`) with those shared modules, and makes its own requests for the checks of T1. Its HTTP client is its own: hosts are any instance's. The loopback sign-in, PKCE and base64url helpers of `google/auth.rs` move to `app/src/oauth.rs`, shared by both modules, with their tests; Gmail and Google Calendar behave as before.
 - **D7 — GitLab.com application ID, encrypted with SOPS** as Google's (GML design D6): `secrets/gitlab.enc.env` holds `NOTCH_GITLAB_CLIENT_ID`, decrypted by `build.rs` into `cargo:rustc-env` and read with `option_env!`; without it, the build warns and only the GitLab.com sign-in fails. Continuous integration decrypts it with the same `SOPS_AGE_KEY` (spec "Impact on existing specs", REL).
 - **D8 — Fixed redirect port**: `http://127.0.0.1:7180/callback`, the redirect URI of the GitLab.com application and the one the panel shows for an administrator's application. GitLab compares redirect URIs exactly, and its own CLI registers a fixed port too (<https://docs.gitlab.com/cli/authentication/>: `http://localhost:7171/auth/redirect`). If T1 shows that GitLab accepts any loopback port, the port is chosen by Windows instead, as for Google, and the panel shows the URI without port. A port already in use: the panel says so.
 - **D9 — Tabs in the island** (SKL "Tabs"): the island owns the tab state (shown tab, reset to Home at every collapse) and draws the header row; a component with a tab gives its title, its size and draws its content. The surface grows to the tab's size only while the tab is shown and goes back to its normal size when the island collapses (P2).
@@ -20,7 +20,7 @@
 
 ## Risks checked first (task T1)
 
-Not settled by any official source; checked with `examples/gitlab_probe.rs` on GitLab.com and on a self-managed instance, before any other task. If one fails, implementation stops and the design comes back for a decision.
+Not settled by any official source; checked with `app/examples/gitlab_probe.rs` on GitLab.com and on a self-managed instance, before any other task. If one fails, implementation stops and the design comes back for a decision.
 
 - **GraphQL fields**: the exact names and shapes of the fields of "Queries", and the oldest GitLab version that has them all, from their "Introduced in" notes in the GraphQL reference (<https://docs.gitlab.com/api/graphql/reference/>). The reference has none for them: D12.
 - **Groups**: what `currentUser.groups` returns (subgroups included or not, every membership level), and whether `Group.mergeRequests(includeSubgroups: true)` makes the queries of subgroups redundant (then only the top-most groups are queried).
@@ -35,28 +35,28 @@ Not settled by any official source; checked with `examples/gitlab_probe.rs` on G
 
 | File | Role |
 | --- | --- |
-| `src/oauth.rs` | Moved from `google/auth.rs`: PKCE verifier and challenge (`BCryptGenRandom`, `BCryptHash`), base64url, the loopback listener that receives the code and answers the "you can close this page" page, query parameters. Self-contained; included by `google`, `gitlab` and their probes. |
-| `src/credentials.rs` | Moved from `google/store.rs`: kept sign-ins encrypted with `CryptProtectData` in the Credential Manager (`CredWriteW` / `CredEnumerateW` / `CredDeleteW`), under a prefix given by the caller. Shared by `google` and `gitlab`. |
-| `src/google/auth.rs`, `src/google/store.rs` | Use `oauth` and `credentials`; no behavior change. |
-| `src/gitlab/mod.rs` | `MIN_VERSION`, `REDIRECT_URI`, `CLIENT_ID` (`option_env!`); `normalize_address`; `token_page(base)`; `open_link`: opens an `https://` link only when its host is the host of a signed-in account. |
-| `src/http.rs` | WinHTTP client for any `https://` host, one connection per host; `get`, `post_json`, `post_form`. First `src/gitlab/http.rs`, shared with GitHub since spec GHB (design D6). |
-| `src/gitlab/auth.rs` | Instance checks, application ID check, browser sign-in, code exchange, token refresh, personal access token check. |
-| `src/gitlab/store.rs` | Kept sign-ins, one per account, through `credentials`: the four-line blob (way, base, application ID, secret). |
-| `src/gitlab/graphql.rs` | The queries, their variables, the parsing of their answers. |
-| `src/gitlab/facts.rs` | The facts of D5 drawn from a merge request's notes: last comment and last action of the user, last push, the others' comments; the feedback rule. |
-| `src/gitlab/worker.rs` | `gitlab` worker thread: every account's tokens and rounds. |
-| `src/components/gitlab/mod.rs` | `Gitlab` component: counter, tab, notifications, accounts, options. |
-| `src/components/gitlab/columns.rs` | The rules of spec "Columns", the counter, the notification diff (D4), the order within a project. |
-| `src/components/gitlab/board.rs` | GitLab's input for the kanban board (spec KBN): lane titles, column names, empty text, merge request rows, Copy text, error rows. Since spec KBN, the layout and drawing are the board's. |
-| `src/components/mod.rs` | `REGISTRY` entry (D11); the tab methods of `Component`; text and list options of `Descriptor` (see "Settings"). |
-| `src/island.rs` | Tab state, header row, surface size per tab (D9, SKL design "Tabs"). |
-| `src/settings/panel.rs` | "Add account" prompt of GitLab, its error line, text option, project list (in `src/settings/window.rs` until issue #44). |
-| `src/settings/store.rs` | Text values (`gitlab.review_command`, `gitlab.ignored`). |
-| `src/main.rs` | `mod credentials; mod gitlab; mod oauth;`. |
-| `build.rs` | Also decrypts `secrets/gitlab.enc.env` (D7). |
+| `app/src/oauth.rs` | Moved from `google/auth.rs`: PKCE verifier and challenge (`BCryptGenRandom`, `BCryptHash`), base64url, the loopback listener that receives the code and answers the "you can close this page" page, query parameters. Self-contained; included by `google`, `gitlab` and their probes. |
+| `app/src/credentials.rs` | Moved from `google/store.rs`: kept sign-ins encrypted with `CryptProtectData` in the Credential Manager (`CredWriteW` / `CredEnumerateW` / `CredDeleteW`), under a prefix given by the caller. Shared by `google` and `gitlab`. |
+| `app/src/google/auth.rs`, `app/src/google/store.rs` | Use `oauth` and `credentials`; no behavior change. |
+| `app/src/gitlab/mod.rs` | `MIN_VERSION`, `REDIRECT_URI`, `CLIENT_ID` (`option_env!`); `normalize_address`; `token_page(base)`; `open_link`: opens an `https://` link only when its host is the host of a signed-in account. |
+| `app/src/http.rs` | WinHTTP client for any `https://` host, one connection per host; `get`, `post_json`, `post_form`. First `src/gitlab/http.rs`, shared with GitHub since spec GHB (design D6). |
+| `app/src/gitlab/auth.rs` | Instance checks, application ID check, browser sign-in, code exchange, token refresh, personal access token check. |
+| `app/src/gitlab/store.rs` | Kept sign-ins, one per account, through `credentials`: the four-line blob (way, base, application ID, secret). |
+| `app/src/gitlab/graphql.rs` | The queries, their variables, the parsing of their answers. |
+| `app/src/gitlab/facts.rs` | The facts of D5 drawn from a merge request's notes: last comment and last action of the user, last push, the others' comments; the feedback rule. |
+| `app/src/gitlab/worker.rs` | `gitlab` worker thread: every account's tokens and rounds. |
+| `app/src/components/gitlab/mod.rs` | `Gitlab` component: counter, tab, notifications, accounts, options. |
+| `app/src/components/gitlab/columns.rs` | The rules of spec "Columns", the counter, the notification diff (D4), the order within a project. |
+| `app/src/components/gitlab/board.rs` | GitLab's input for the kanban board (spec KBN): lane titles, column names, empty text, merge request rows, Copy text, error rows. Since spec KBN, the layout and drawing are the board's. |
+| `app/src/components/mod.rs` | `REGISTRY` entry (D11); the tab methods of `Component`; text and list options of `Descriptor` (see "Settings"). |
+| `app/src/island.rs` | Tab state, header row, surface size per tab (D9, SKL design "Tabs"). |
+| `app/src/settings/panel.rs` | "Add account" prompt of GitLab, its error line, text option, project list (in `src/settings/window.rs` until issue #44). |
+| `app/src/settings/store.rs` | Text values (`gitlab.review_command`, `gitlab.ignored`). |
+| `app/src/main.rs` | `mod credentials; mod gitlab; mod oauth;`. |
+| `app/build.rs` | Also decrypts `secrets/gitlab.enc.env` (D7). |
 | `secrets/gitlab.enc.env` | `NOTCH_GITLAB_CLIENT_ID`, encrypted (D7). |
-| `examples/gitlab_probe.rs` | T1 checks. |
-| `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs` | Also include `src/oauth.rs`. |
+| `app/examples/gitlab_probe.rs` | T1 checks. |
+| `app/examples/gmail_probe.rs`, `app/examples/google_calendar_probe.rs` | Also include `app/src/oauth.rs`. |
 | `docs/maintainer/gitlab-registration.md` | Registration of the GitLab.com application, done once by the author. |
 
 ## Adding an account (`auth.rs`)

@@ -12,8 +12,8 @@ Follows AGENTS.md, sections "Spec-driven workflow" (step 9) and "Branches and pu
 1. **Branch**: the current branch is not `main`, and the working tree is clean (otherwise ask what to do with the changes). Every `tasks.md` the branch touches has no unchecked task: AGENTS.md forbids opening the pull request otherwise.
 2. **Base**: `git fetch origin`, then `git rebase origin/main`. A conflict: stop and ask.
 3. **Checks**, as the CI runs them (spec REL):
-   - `cargo clippy --all-targets -- -D warnings`;
-   - `cargo test`;
+   - `cargo clippy --all-targets -- -D warnings`, in `app/`;
+   - `cargo test`, in `app/`;
    - `Invoke-Pester scripts` (Pester 5, `docs/installation.md`, "Script tests").
 4. **Spec conformance**: `./scripts/check-spec.ps1`. Each failure is fixed in the documents or the code; a fix that changes the expected behavior needs the user's approval of `spec.md` first (AGENTS.md).
 5. **Conformance review**: run the skill `spec-conformance-review`. Each gap waits for the user's decision; once settled, go back to step 3.

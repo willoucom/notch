@@ -1,14 +1,14 @@
 # NTF — Notifications: tasks
 
-- [x] T1 — `src/components/notifications.rs`: `Notification`, waiting line, card shown with its text formats, brushes, click target and hover; `CARD_HEIGHT` moved from `mailbox`; unit tests of the waiting line: order of arrival, `drop_sender` on waiting and shown notifications (AC2, AC5, AC6, AC7, AC10, AC11)
-- [x] T2 — `src/components/mod.rs`: `Response::notifications` replaces `peek`; routes tag each notification with its sender; card instead of the bodies while shown; click, hover and rescale to the card; `drop_sender` on disable; `Frame::peeking` and the `peeking` parameter of `body_height` removed (AC1, AC6, AC7)
-- [x] T3 — `src/island.rs`: `App::next()` called after `apply`, `App::end_notification()` at the end of the notification timer and after a disable; `peeking` removed (AC1, AC3, AC4, AC5, AC7, AC8, AC9)
+- [x] T1 — `app/src/components/notifications.rs`: `Notification`, waiting line, card shown with its text formats, brushes, click target and hover; `CARD_HEIGHT` moved from `mailbox`; unit tests of the waiting line: order of arrival, `drop_sender` on waiting and shown notifications (AC2, AC5, AC6, AC7, AC10, AC11)
+- [x] T2 — `app/src/components/mod.rs`: `Response::notifications` replaces `peek`; routes tag each notification with its sender; card instead of the bodies while shown; click, hover and rescale to the card; `drop_sender` on disable; `Frame::peeking` and the `peeking` parameter of `body_height` removed (AC1, AC6, AC7)
+- [x] T3 — `app/src/island.rs`: `App::next()` called after `apply`, `App::end_notification()` at the end of the notification timer and after a disable; `peeking` removed (AC1, AC3, AC4, AC5, AC7, AC8, AC9)
 - [x] T4 — Mailbox: builds a `Notification` whose click opens the message through `Labels::open`; its own card code removed; Outlook 365 and the simulated mailboxes give `open`; Outlook 365 calendar: `body_height` without `peeking`; unit test of the notification sent on new mail (AC1, AC6, AC10)
 - [x] T5 — Simulation: `Components::simulate` pushes a `Notification`; `simulation.rs` removed; the simulation delay no longer checks the mouse; the simulated mailboxes' notifications go to the waiting line (AC4, AC5, AC10)
 - [x] T6 — Update specs MBX, OTK and SKL (`spec.md` and `design.md`) as listed in `design.md`, "Specs updated with the code"
 - [x] T7 — Check AC1 to AC6 and AC8 to AC10 by hand on a debug build, with the simulated notification and the simulated mail scenario (`--simulate-mail`); AC7 through the T1 unit tests
 - [x] T8 — Measure AC11 (`scripts/measure.ps1`, release build), record the results below
-- [x] T9 — `src/components/notifications.rs`: `Sender` becomes `enum Sender { Component(usize), Simulation, Updates }` (spec UPD, design D4); `drop_sender` takes a `Sender`; unit test of update notifications dropped, waiting and shown (AC12)
+- [x] T9 — `app/src/components/notifications.rs`: `Sender` becomes `enum Sender { Component(usize), Simulation, Updates }` (spec UPD, design D4); `drop_sender` takes a `Sender`; unit test of update notifications dropped, waiting and shown (AC12)
 - [x] T10 — Check AC12, record the result below
 
 ## Verification results

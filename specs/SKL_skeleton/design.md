@@ -4,16 +4,16 @@
 
 | File | Role |
 | --- | --- |
-| `src/main.rs` | Entry point; `windows` subsystem in release (no console). |
-| `build.rs` + `app.manifest` | Per-Monitor V2 DPI awareness through the embedded manifest (spec CMP). |
-| `src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |
-| `src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
-| `src/autostart.rs` | Start at sign-in: the only place that knows how it is stored (AC12 to AC14). |
-| `src/components/pin.rs` | The pin of the expanded island: drawing, click target (AC45 to AC51); also the gear of the settings panel (spec CMP, design "Settings in the island", D10). |
-| `src/components/simulated_mailbox.rs` | Debug builds only: the two simulated mailboxes and their scenario (AC30 to AC34). |
-| `src/fixed_data/` | Measurement builds only: the `--fixed-data` mode and the fixed data set (AC52 to AC60). |
-| `examples/fixed_data/` | The local HTTPS server that `scripts/measure.ps1` starts for the measurement, with the fixed data set (AC57). |
-| `examples/d2d_text_memory.rs` | Test bench, without a window: the private memory that software Direct2D keeps after drawing text (section "Text rendering memory"). |
+| `app/src/main.rs` | Entry point; `windows` subsystem in release (no console). |
+| `app/build.rs` + `app/app.manifest` | Per-Monitor V2 DPI awareness through the embedded manifest (spec CMP). |
+| `app/src/island.rs` | Win32 class and window, message loop, hover, shape switch, DPI placement. |
+| `app/src/render.rs` | Direct2D rendering into a DIB, presented with `UpdateLayeredWindow`. |
+| `app/src/autostart.rs` | Start at sign-in: the only place that knows how it is stored (AC12 to AC14). |
+| `app/src/components/pin.rs` | The pin of the expanded island: drawing, click target (AC45 to AC51); also the gear of the settings panel (spec CMP, design "Settings in the island", D10). |
+| `app/src/components/simulated_mailbox.rs` | Debug builds only: the two simulated mailboxes and their scenario (AC30 to AC34). |
+| `app/src/fixed_data/` | Measurement builds only: the `--fixed-data` mode and the fixed data set (AC52 to AC60). |
+| `app/examples/fixed_data/` | The local HTTPS server that `scripts/measure.ps1` starts for the measurement, with the fixed data set (AC57). |
+| `app/examples/d2d_text_memory.rs` | Test bench, without a window: the private memory that software Direct2D keeps after drawing text (section "Text rendering memory"). |
 
 ## Window
 
@@ -33,19 +33,19 @@
 
 Found while measuring the memory after the tab switches (AC57, T46): with the GitLab tab shown once, about 14 MB more stay at rest than after expanding on "Home" only (26 MB against 12.7 MB, the clock and GitLab, fixed data set).
 
-- **Cause**: software Direct2D keeps private memory for the text drawn in one frame, about 65 KB per `DrawTextLayout`, and gives it back only when its factory (`ID2D1Factory`) is released. While the factory lives, releasing the render target, the text layouts, the DirectWrite factory, `Flush` between draws, the heap's free memory (`HeapSetInformation` with `HeapOptimizeResources`) or the segment heap gives nothing back. Once the factory is released, `HeapOptimizeResources` does give back what the heap kept (D15, issue #64). The amount follows the number of texts of the largest frame, not the surface size or the text, and does not grow from frame to frame: the GitLab board, about 150 texts in one frame, leaves about 10 MB. `examples/d2d_text_memory.rs` shows it without a window.
+- **Cause**: software Direct2D keeps private memory for the text drawn in one frame, about 65 KB per `DrawTextLayout`, and gives it back only when its factory (`ID2D1Factory`) is released. While the factory lives, releasing the render target, the text layouts, the DirectWrite factory, `Flush` between draws, the heap's free memory (`HeapSetInformation` with `HeapOptimizeResources`) or the segment heap gives nothing back. Once the factory is released, `HeapOptimizeResources` does give back what the heap kept (D15, issue #64). The amount follows the number of texts of the largest frame, not the surface size or the text, and does not grow from frame to frame: the GitLab board, about 150 texts in one frame, leaves about 10 MB. `app/examples/d2d_text_memory.rs` shows it without a window.
 - **Decision D10 — A new Direct2D factory once a tab or a notification is gone**: when the island collapses and a component tab or a notification has just ended (the collapse that already shrinks the surface, section "Tabs"), `Renderer::reset` creates a new factory and DC render target, then replaces the previous ones, which are released, and binds the new target to the current DIB: if the creation fails, the previous ones are kept. The DIB and its DC are kept.
 - **Brushes**: every brush is bound to the factory that made it, and holds it. Before the reset, the island releases its pill brush and asks every holder to release its own: `Components::release_device_resources` calls `Component::release_device_resources` (new method, empty by default) on every enabled component, and releases those of the tab headers, the pin and the notification card. Each holder already makes its brushes at its first frame when it has none (`brush: Option<…>`, `brushes: Option<…>`): it makes them again at the next one. The island's pill brush becomes an `Option` made the same way.
 - **Not on a plain switch between collapsed and "Home"**: that switch keeps today's single frame (AC10). "Home" draws a few dozen texts at most, which keep under 2 MB.
 - **Given back to Windows**: the memory the factory frees goes back to the process heap, not to Windows; D15 gives it back.
-- **Test bench**: `examples/d2d_text_memory.rs [texts] [width] [height] [frames] [same] [flush]` builds a software DC render target and its DIB as `Renderer` does, draws the given number of text layouts on a surface of the given size, binds it back to a small surface, then releases the target, the Direct2D factory and the DirectWrite factory, printing the private memory and the working set after each step (`K32GetProcessMemoryInfo`). It uses only `windows` features already enabled.
+- **Test bench**: `app/examples/d2d_text_memory.rs [texts] [width] [height] [frames] [same] [flush]` builds a software DC render target and its DIB as `Renderer` does, draws the given number of text layouts on a surface of the given size, binds it back to a small surface, then releases the target, the Direct2D factory and the DirectWrite factory, printing the private memory and the working set after each step (`K32GetProcessMemoryInfo`). It uses only `windows` features already enabled.
 
 ### Heap memory given back (issue #64)
 
 Found while setting the memory shares (T50): with the clock and GitLab, the private memory at rest after the tab switches differed by 3.7 MB from one run to the next, against 0.7 MB at most for the other components, so that GitLab's share had to cover its worst run.
 
 - **Cause**: measured with a probe that walked every heap of the measurement build (`HeapWalk`, `VirtualQuery`), never committed. At rest after the tab switches, the blocks in use in the process heap are the same in every run (3.9 to 4.15 MB, about 19,400 blocks), as is the private memory outside the heaps (1.4 to 1.9 MB). What differs is the free memory the process heap keeps committed: 5 to 9 MB. The memory software Direct2D frees with its factory (D10) goes back to the heap, which gives a page back to Windows only when it is wholly free; blocks still in use, allocated meanwhile by the island and by the workers, are spread through that memory and hold different pages from one run to the next, as the threads' allocations interleave differently. Each later round of a worker frees its own buffers the same way: about 1 MB moves at each round.
-- **Decision D15 — The process heap gives back its free memory after a reset and after every round**: `memory::give_back()` (new module `src/memory.rs`) calls `HeapSetInformation(GetProcessHeap(), HeapOptimizeResources, …)` with a `HEAP_OPTIMIZE_RESOURCES_INFORMATION` of version 1, declared in the module as the `windows` crate does not have it. Windows then decommits the heap's free pages it can (<https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsetinformation>). It is called:
+- **Decision D15 — The process heap gives back its free memory after a reset and after every round**: `memory::give_back()` (new module `app/src/memory.rs`) calls `HeapSetInformation(GetProcessHeap(), HeapOptimizeResources, …)` with a `HEAP_OPTIMIZE_RESOURCES_INFORMATION` of version 1, declared in the module as the `windows` crate does not have it. Windows then decommits the heap's free pages it can (<https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsetinformation>). It is called:
   - by the island in `reset_renderer`, after `Renderer::reset`, once the previous factory is released;
   - by each worker after a round of checks, before it sleeps: GitLab (`gitlab::worker`), Gmail and Google Calendar (`google::worker`), Outlook 365 and Outlook 365 calendar (`microsoft365::worker`), GitHub (`github::worker`), and the update checks (`github_updates`).
 - **The process heap only**: the free memory that differs from run to run is in it; the other heaps of the process hold less than 1.5 MB together. Called on every heap, `HeapOptimizeResources` gave back no more.
@@ -60,11 +60,11 @@ Measured with the probe, the clock and GitLab, 3 runs, 30 s after launch: `HeapO
 
 | File | Change |
 | --- | --- |
-| `src/memory.rs` | New: `give_back`. |
-| `src/main.rs` | `mod memory`. |
-| `src/island.rs` | `reset_renderer` calls `memory::give_back` after `Renderer::reset`. |
-| `src/gitlab/worker.rs`, `src/google/worker.rs`, `src/microsoft365/worker.rs`, `src/github/worker.rs`, `src/github_updates/mod.rs` | `memory::give_back` after a round, before the worker sleeps. |
-| `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs`, `examples/outlook365_probe.rs` | Include `src/memory.rs`, as they include the workers. |
+| `app/src/memory.rs` | New: `give_back`. |
+| `app/src/main.rs` | `mod memory`. |
+| `app/src/island.rs` | `reset_renderer` calls `memory::give_back` after `Renderer::reset`. |
+| `app/src/gitlab/worker.rs`, `app/src/google/worker.rs`, `app/src/microsoft365/worker.rs`, `app/src/github/worker.rs`, `app/src/github_updates/mod.rs` | `memory::give_back` after a round, before the worker sleeps. |
+| `app/examples/gmail_probe.rs`, `app/examples/google_calendar_probe.rs`, `app/examples/outlook365_probe.rs` | Include `app/src/memory.rs`, as they include the workers. |
 
 #### Budget impact of the heap memory given back
 
@@ -85,7 +85,7 @@ Measured with the probe, the clock and GitLab, 3 runs, 30 s after launch: `HeapO
 
 Together with the settings panel checkbox (spec CMP) and the installer task (spec INS).
 
-- `src/autostart.rs`:
+- `app/src/autostart.rs`:
   - `is_enabled() -> bool`: true when the `Run` value exists and Windows does not mark it as disabled (see below).
   - `set_enabled(bool) -> windows::core::Result<()>`: writes or deletes the values.
   - `VALUE_NAME = "Notch"`, shared with the installer script (spec INS), which writes the same value; `NotchDev` in a debug build, like `storage::ROOT`, so that a debug build leaves the installed Notch's value alone (spec "Debug builds kept apart").
@@ -115,7 +115,7 @@ So that the notification scenarios can be tested without a Microsoft 365 account
 So that the mailbox display (spec MBX) can be checked without an account and without anyone at the keyboard.
 
 - Everything below is behind `#[cfg(debug_assertions)]`, except reading the argument: `main.rs` passes `--simulate-mail` to `island::run`, and release builds ignore it (AC33).
-- `src/components/simulated_mailbox.rs`: `SimulatedMailbox`, a `Component` holding a `Mailbox` (spec MBX) with the labels of "Simulated A" or "Simulated B" and notifications on. A click prints the clicked message's link (`simulated:A/2`) or `sign in` to the console and opens nothing (AC32).
+- `app/src/components/simulated_mailbox.rs`: `SimulatedMailbox`, a `Component` holding a `Mailbox` (spec MBX) with the labels of "Simulated A" or "Simulated B" and notifications on. A click prints the clicked message's link (`simulated:A/2`) or `sign in` to the console and opens nothing (AC32).
 - Not registered: `Components` gets `extra: Vec<SimulatedMailbox>`, filled with the two simulated mailboxes at launch with `--simulate-mail`. `draw`, `body_height`, `each` (events, clicks, hover) go through the registered components then `extra`, so the simulated indicators and lists come after the real ones. The settings store only knows `REGISTRY`: nothing is saved (AC34).
 - Scenario: `SetTimer(SIMULATE_MAIL_TIMER_ID = 6, 10 000 ms)` on the island window, below the component timer ids (100 and up). Each tick plays the next step on the two mailboxes through `Mailbox::update` and `Mailbox::problem`, prints `Simulation step N: …`, and returns their merged `Response` to `App::apply`, as a component update would; their notifications go to the waiting line with no sending component (spec NTF). A click on a notification prints its link, as a click on a row does. The timer is killed after step 5 (AC31).
 - Messages: fixed senders and subjects; received time: the UTC time of the step, so that a new message is newer than the ones already seen.
@@ -130,26 +130,26 @@ So that the mailbox display (spec MBX) can be checked without an account and wit
 
 ## Debug builds kept apart (AC43, AC44)
 
-- **One name for what Notch keeps**: `src/storage.rs` holds `ROOT`, `"Notch"` in release builds and `"NotchDev"` in debug builds (`cfg!(debug_assertions)`, the same switch as the simulations above). Everything Notch keeps on the computer is named after it, so that a debug build and a release build never share anything:
+- **One name for what Notch keeps**: `app/src/storage.rs` holds `ROOT`, `"Notch"` in release builds and `"NotchDev"` in debug builds (`cfg!(debug_assertions)`, the same switch as the simulations above). Everything Notch keeps on the computer is named after it, so that a debug build and a release build never share anything:
   - the settings file: `%APPDATA%\<ROOT>\settings.ini` (`settings/store.rs`);
   - the log: `%APPDATA%\<ROOT>\notch.log` and `notch.old.log` (`log.rs`, spec LOG);
   - the kept sign-ins: the generic credential `<ROOT>/<service>/<address>` of the Credential Manager (`credentials.rs`, shared by the Google components and GitLab since spec GLB). `Service::prefix` loses its leading `Notch/` (`Gmail/`, `GoogleCalendar/`), as GitLab's prefix (`GitLab/`); the store puts `ROOT` before it. In a release build the names stay `Notch/Gmail/<address>`, `Notch/GoogleCalendar/<address>` and `Notch/GitLab/<account>`: an installed Notch keeps its accounts after the update.
 - A kept sign-in added later by another service goes through the same store, so it follows `ROOT` too.
 - Microsoft 365 accounts are Windows accounts, chosen through Web Account Manager: Notch keeps nothing of them, so there is nothing to keep apart.
-- The probes (`examples/gmail_probe.rs`, `examples/google_calendar_probe.rs`) include `src/storage.rs` with the store; built in debug, they use the debug build's kept sign-ins.
+- The probes (`app/examples/gmail_probe.rs`, `app/examples/google_calendar_probe.rs`) include `app/src/storage.rs` with the store; built in debug, they use the debug build's kept sign-ins.
 - Unit tests (run in debug): the settings path ends with `NotchDev\settings.ini` and a kept sign-in's target name starts with `NotchDev/Gmail/`.
 
 ### Files changed for debug builds kept apart
 
 | File | Change |
 | --- | --- |
-| `src/storage.rs` | New: `ROOT`. |
-| `src/main.rs` | `mod storage;`. |
-| `src/settings/store.rs` | Settings folder named `ROOT`. |
-| `src/credentials.rs` (was `src/google/store.rs`, spec GLB) | Target names `<ROOT>/<prefix><address>`. |
-| `src/google/mod.rs` | `prefix` without `Notch/`. |
-| `src/log.rs` (spec LOG) | Log folder named `ROOT`. |
-| `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs` | Include `src/storage.rs`. |
+| `app/src/storage.rs` | New: `ROOT`. |
+| `app/src/main.rs` | `mod storage;`. |
+| `app/src/settings/store.rs` | Settings folder named `ROOT`. |
+| `app/src/credentials.rs` (was `app/src/google/store.rs`, spec GLB) | Target names `<ROOT>/<prefix><address>`. |
+| `app/src/google/mod.rs` | `prefix` without `Notch/`. |
+| `app/src/log.rs` (spec LOG) | Log folder named `ROOT`. |
+| `app/examples/gmail_probe.rs`, `app/examples/google_calendar_probe.rs` | Include `app/src/storage.rs`. |
 
 ### Budget impact of debug builds kept apart
 
@@ -161,24 +161,24 @@ The memory at rest depended on the user's mail, events and merge requests, and w
 
 ### Decisions for the fixed data set
 
-- **D4 — A cargo feature, not a runtime switch of the delivered build**: everything that serves the fixed data set is behind `#[cfg(feature = "fixed-data")]`. The delivered build (`cargo build --release`) contains none of it and ignores `--fixed-data` (AC59). The measurement build is `cargo build --release --features fixed-data --target-dir target/measure`: its own target folder, so that it never replaces the delivered `target/release/notch.exe`.
+- **D4 — A cargo feature, not a runtime switch of the delivered build**: everything that serves the fixed data set is behind `#[cfg(feature = "fixed-data")]`. The delivered build (`cargo build --release`) contains none of it and ignores `--fixed-data` (AC59). The measurement build is `cargo build --release --features fixed-data --target-dir target/measure`, run in `app/`: its own target folder, so that it never replaces the delivered `app/target/release/notch.exe`.
 - **D5 — A local server rather than data injected in the components**: the components send their usual requests, over WinHTTP and TLS, to a server on `127.0.0.1`. The WinHTTP sessions and connections, the TLS contexts, the response buffers, the JSON parsing and the workers are the delivered code, measured as they run with an account. The only difference in the measurement build is where requests go and where tokens come from (D7).
-- **D6 — The server in Rust, TLS through Schannel**: the project stays in one language. No crate can be a TLS server without a new dependency (P1), and the HTTP Server API (`http.sys`) needs an administrator to bind a certificate to a port. The server is the example `examples/fixed_data/`: HTTP over `std::net::TcpListener`, TLS through Schannel, the TLS of Windows, with the SSPI functions of the `windows` crate (`AcquireCredentialsHandleW`, `AcceptSecurityContext`, `DecryptMessage`, `EncryptMessage`). An example is not part of `notch.exe`: the delivered build is unchanged. It needs the `windows` feature `Win32_Security_Authentication_Identity`; `notch.exe` links none of its functions.
+- **D6 — The server in Rust, TLS through Schannel**: the project stays in one language. No crate can be a TLS server without a new dependency (P1), and the HTTP Server API (`http.sys`) needs an administrator to bind a certificate to a port. The server is the example `app/examples/fixed_data/`: HTTP over `std::net::TcpListener`, TLS through Schannel, the TLS of Windows, with the SSPI functions of the `windows` crate (`AcquireCredentialsHandleW`, `AcceptSecurityContext`, `DecryptMessage`, `EncryptMessage`). An example is not part of `notch.exe`: the delivered build is unchanged. It needs the `windows` feature `Win32_Security_Authentication_Identity`; `notch.exe` links none of its functions.
 - **D7 — Tokens**: Microsoft 365 tokens come from Web Account Manager, which no local server can stand in for: in fixed-data mode the Microsoft 365 worker uses the token `fixed-data` without calling WAM. Google and GitLab keep their own flows: the Google refresh token is exchanged for an access token by a `POST /token` that the local server answers, and the GitLab accounts use personal access tokens. WAM is the only part left out; `-Live` measures it (AC58).
 - **D8 — Certificate**: the server makes a self-signed certificate for `127.0.0.1` at each start (`CertCreateSelfSignCertificate`), never added to a certificate store. Schannel uses the private key from the system's security process, so it cannot be a key held in memory: it is a CNG key named `NotchFixedData-<server PID>` (`NCryptCreatePersistedKey`), deleted (`NCryptDeleteKey`) when the server stops, and replaced at start when a run of the same PID left it (`NCRYPT_OVERWRITE_KEY_FLAG`). The PID in the name keeps two measurements at the same time from replacing each other's key; when the server has to be killed, `scripts/measure.ps1` deletes its key (D14). In fixed-data mode only, each request sets `WINHTTP_OPTION_SECURITY_FLAGS` to accept the certificate (`SECURITY_FLAG_IGNORE_UNKNOWN_CA`, `SECURITY_FLAG_IGNORE_CERT_CN_INVALID`, `SECURITY_FLAG_IGNORE_CERT_DATE_INVALID`). Requests only go to `127.0.0.1` in that mode (see "Requests"), and the delivered build has no such code (D4).
-- **D9 — The data set is written by Rust, in one file**: `src/fixed_data/answers.rs` builds every answer (JSON bodies, the update redirect) from a launch time. It uses nothing else of the crate, so that it is used both by the unit tests, which run the components' real parsers on it (AC52, AC53), and by the server, which includes it (`#[path]`) and serves its answers.
+- **D9 — The data set is written by Rust, in one file**: `app/src/fixed_data/answers.rs` builds every answer (JSON bodies, the update redirect) from a launch time. It uses nothing else of the crate, so that it is used both by the unit tests, which run the components' real parsers on it (AC52, AC53), and by the server, which includes it (`#[path]`) and serves its answers.
 
 ### Mode
 
-- `src/fixed_data/mod.rs`: `struct FixedData { components: Vec<&'static str>, port: u16 }`, the enabled component ids in `REGISTRY` order, kept in a `OnceLock` by `main.rs` (`init`) from the arguments `--fixed-data[=id,id…]` and `--fixed-data-port=N`. `fixed_data::active() -> Option<&FixedData>`.
+- `app/src/fixed_data/mod.rs`: `struct FixedData { components: Vec<&'static str>, port: u16 }`, the enabled component ids in `REGISTRY` order, kept in a `OnceLock` by `main.rs` (`init`) from the arguments `--fixed-data[=id,id…]` and `--fixed-data-port=N`. `fixed_data::active() -> Option<&FixedData>`.
 - Argument parsing (`parse(args, known) -> Result<Option<FixedData>, String>`) is a pure function, unit-tested (AC54): no list means every component; the clock is always added; an unknown id is an error and `notch.exe` exits with code 2.
-- The module is always compiled, as the probes of `examples/` include the network clients that call its hooks; `MODE` and `init` exist with the feature only, the parsing and `answers` with the feature or in tests. Without the feature, `active()` is a constant `None`: the plain `cargo test` of the CI checks the parsing and the data set, and only the measurement build links the mode into `notch.exe`.
+- The module is always compiled, as the probes of `app/examples/` include the network clients that call its hooks; `MODE` and `init` exist with the feature only, the parsing and `answers` with the feature or in tests. Without the feature, `active()` is a constant `None`: the plain `cargo test` of the CI checks the parsing and the data set, and only the measurement build links the mode into `notch.exe`.
 - `storage::ROOT` is `"NotchMeasure"` in the measurement build: its settings, log and kept sign-ins are apart from the delivered build's and from a debug build's (AC56). Its start-at-sign-in value (`autostart::VALUE_NAME`, in the `Run` and `StartupApproved` keys) is `NotchMeasure` too, as a debug build's is `NotchDev`: its settings panel never turns the installed Notch's on or off.
 - Settings: in fixed-data mode, `settings::store::load` builds the settings from the mode instead of reading the file: the listed components enabled, in `REGISTRY` order, the others disabled, options at their default, GitLab's review command set to `/review` so that the Copy buttons show. Nothing is read from or written to the delivered build's settings.
 
 ### Requests
 
-Each of the four WinHTTP clients goes through one function at `WinHttpConnect` and one at `WinHttpOpenRequest`, in `src/fixed_data/mod.rs`:
+Each of the four WinHTTP clients goes through one function at `WinHttpConnect` and one at `WinHttpOpenRequest`, in `app/src/fixed_data/mod.rs`:
 
 - `connect_target(host, port) -> (host, port)`: in fixed-data mode, **every** host becomes `127.0.0.1` and the mode's port, so that no request can leave the computer (AC52); otherwise unchanged.
 - `accept_local_certificate(request)`: in fixed-data mode, sets the security flags of D8; otherwise nothing.
@@ -186,10 +186,10 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 
 | Client | File | What the server answers |
 | --- | --- | --- |
-| Microsoft Graph | `src/microsoft365/graph.rs` | `POST /v1.0/$batch` (unread count and 5 messages), `GET /v1.0/me/calendarView` |
-| Google | `src/google/http.rs` | `POST /token`, `GET /gmail/v1/users/me/labels/INBOX`, `/messages`, `/messages/{id}`, `GET /calendar/v3/calendars/primary/events` |
-| GitLab | `src/http.rs` | `POST /api/graphql`, told apart by the query: `currentUser`, `groups`, `group(fullPath …) { mergeRequests`, notes |
-| GitHub | `src/github_updates/http.rs` | `GET /willoucom/notch/releases/latest`: a redirect to the tag of the running version |
+| Microsoft Graph | `app/src/microsoft365/graph.rs` | `POST /v1.0/$batch` (unread count and 5 messages), `GET /v1.0/me/calendarView` |
+| Google | `app/src/google/http.rs` | `POST /token`, `GET /gmail/v1/users/me/labels/INBOX`, `/messages`, `/messages/{id}`, `GET /calendar/v3/calendars/primary/events` |
+| GitLab | `app/src/http.rs` | `POST /api/graphql`, told apart by the query: `currentUser`, `groups`, `group(fullPath …) { mergeRequests`, notes |
+| GitHub | `app/src/github_updates/http.rs` | `GET /willoucom/notch/releases/latest`: a redirect to the tag of the running version |
 
 - Two GitLab accounts on two hosts (`gitlab-a.example.test`, `gitlab-b.example.test`): both lead to the server, which tells them apart by their token.
 - Accounts: in fixed-data mode, `google::store::load_all` returns one Google account per Google service (`someone@example.test` and a refresh token) and `gitlab::store::load_all` the two GitLab accounts; nothing is read from or written to the Credential Manager.
@@ -198,7 +198,7 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 
 ### Data set
 
-`src/fixed_data/answers.rs`: `DataSet::new(launch, version)`, the launch in seconds since 1970, `.scaled(n)` for `--scale=N`, and `DataSet::answer(method, path, body, token) -> Option<Answer>`, `Answer { status, headers, body }`; `None` when the data set has no answer. Every time is relative to `launch` (received times, event times, merge request ages, comment times), so that two launches on different days show the same rows (AC53). Names are generic: example people, `example.test` addresses, projects `group-a/app`…
+`app/src/fixed_data/answers.rs`: `DataSet::new(launch, version)`, the launch in seconds since 1970, `.scaled(n)` for `--scale=N`, and `DataSet::answer(method, path, body, token) -> Option<Answer>`, `Answer { status, headers, body }`; `None` when the data set has no answer. Every time is relative to `launch` (received times, event times, merge request ages, comment times), so that two launches on different days show the same rows (AC53). Names are generic: example people, `example.test` addresses, projects `group-a/app`…
 
 - Mail: `unreadItemCount` / `messagesUnread` 120; 5 messages, senders of 40 characters, subjects of 120.
 - Calendars: one event started 30 minutes before launch, then 20 events over 7 days, titles of 100 characters, locations of 60.
@@ -207,8 +207,8 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 
 ### Server
 
-- `examples/fixed_data/main.rs`: makes the data set from its start time and the package version, the one of `notch.exe` built from the same package, listens on `127.0.0.1` on a free port and prints it on its first line of output. One thread accepts; each connection runs on its own thread, keep-alive, as WinHTTP reuses its connections. A request is matched to an answer by method, path and, for GraphQL, the query's first field and the token; anything else gets 404 and is counted as `NO ANSWER` in the report printed at the stop, so that a missing answer shows in the measurement.
-- `examples/fixed_data/tls.rs`: the certificate and its key (D8), the Schannel handshake, then decrypting requests and encrypting answers, record by record.
+- `app/examples/fixed_data/main.rs`: makes the data set from its start time and the package version, the one of `notch.exe` built from the same package, listens on `127.0.0.1` on a free port and prints it on its first line of output. One thread accepts; each connection runs on its own thread, keep-alive, as WinHTTP reuses its connections. A request is matched to an answer by method, path and, for GraphQL, the query's first field and the token; anything else gets 404 and is counted as `NO ANSWER` in the report printed at the stop, so that a missing answer shows in the measurement.
+- `app/examples/fixed_data/tls.rs`: the certificate and its key (D8), the Schannel handshake, then decrypting requests and encrypting answers, record by record.
 - `--scale=N`: N times the merge requests of each GitLab column. The GitLab component keeps every open merge request of the account's groups, not only the 10 a column shows: measuring at several scales gives what one kept merge request costs.
 - Stop: when its standard input closes, the server prints the requests it answered and the ones it could not, deletes its key and exits.
 - The data set is made once at start and every answer is built from it: every check gets the same bytes (AC55).
@@ -221,34 +221,34 @@ Each of the four WinHTTP clients goes through one function at `WinHttpConnect` a
 - `-MemoryOnly`: the memory only, in about a minute: never expanded after 30 s at rest, then 10 s at rest after the tab switches; no CPU measurement and no `--measure-toggle`. It serves to compare memory across configurations and scales (cost of one kept merge request); the CPU, which needs 120 s at rest with a periodic check, is measured by a full run.
 - Memory: checked against the budgets of the enabled components (D11) on the measurement after the tab switches; the never-expanded measurement is shown with `info` as its result (AC57), except with `-NoTabs`, where it is the one checked (D12). CPU at rest is checked in both, as before.
 - At rest: 120 s when a component with a periodic check is enabled (Outlook 365, Gmail, the calendars, GitLab), 10 s otherwise; `-IdleSeconds` still overrides it.
-- `-Live`: the delivered `target/release/notch.exe` with the user's settings and accounts, no server, the same phases; every result is `info` and the exit code is 0 (AC58).
+- `-Live`: the delivered `app/target/release/notch.exe` with the user's settings and accounts, no server, the same phases; every result is `info` and the exit code is 0 (AC58).
 - The mouse is never moved: the island is driven by `--measure-toggle` and `--measure-tabs`, as today. It runs on a desktop of its own (`CreateDesktopW`, then `CreateProcessW` with that desktop in `STARTUPINFO`), never switched to: nothing shows on the user's screen while it expands and switches tabs.
 
 ### Files changed for the fixed data set
 
 | File | Change |
 | --- | --- |
-| `Cargo.toml` | Feature `fixed-data`; `windows` feature `Win32_Security_Authentication_Identity`. |
-| `src/main.rs` | `mod fixed_data`; reads `--fixed-data` and `--fixed-data-port`. |
-| `src/fixed_data/mod.rs` | New: the mode, `connect_target`, `accept_local_certificate`, the accounts. |
-| `src/fixed_data/answers.rs` | New: the data set. |
-| `examples/fixed_data/main.rs`, `examples/fixed_data/tls.rs` | New: the local server. |
-| `src/storage.rs` | `ROOT` is `NotchMeasure` in the measurement build. |
-| `src/autostart.rs` | The start-at-sign-in value is `NotchMeasure` in the measurement build (AC56). |
+| `app/Cargo.toml` | Feature `fixed-data`; `windows` feature `Win32_Security_Authentication_Identity`. |
+| `app/src/main.rs` | `mod fixed_data`; reads `--fixed-data` and `--fixed-data-port`. |
+| `app/src/fixed_data/mod.rs` | New: the mode, `connect_target`, `accept_local_certificate`, the accounts. |
+| `app/src/fixed_data/answers.rs` | New: the data set. |
+| `app/examples/fixed_data/main.rs`, `app/examples/fixed_data/tls.rs` | New: the local server. |
+| `app/src/storage.rs` | `ROOT` is `NotchMeasure` in the measurement build. |
+| `app/src/autostart.rs` | The start-at-sign-in value is `NotchMeasure` in the measurement build (AC56). |
 | `specs/principles.md` | P2: the budgets are checked on the measurement build, after the tab switches. |
-| `src/settings/store.rs` | Settings from the mode. |
-| `src/google/store.rs`, `src/gitlab/store.rs` | Accounts from the mode. |
-| `src/credentials.rs` | Tests of the debug build's own names left out of the measurement build. |
-| `src/microsoft365/worker.rs` | Fixed token, no WAM, in fixed-data mode. |
-| `src/http.rs` | `connect_target`, `accept_local_certificate`, as in `src/microsoft365/graph.rs`, `src/google/http.rs` and `src/github_updates/http.rs`. |
-| `src/github_updates/mod.rs` | `is_installed` in fixed-data mode. |
+| `app/src/settings/store.rs` | Settings from the mode. |
+| `app/src/google/store.rs`, `app/src/gitlab/store.rs` | Accounts from the mode. |
+| `app/src/credentials.rs` | Tests of the debug build's own names left out of the measurement build. |
+| `app/src/microsoft365/worker.rs` | Fixed token, no WAM, in fixed-data mode. |
+| `app/src/http.rs` | `connect_target`, `accept_local_certificate`, as in `app/src/microsoft365/graph.rs`, `app/src/google/http.rs` and `app/src/github_updates/http.rs`. |
+| `app/src/github_updates/mod.rs` | `is_installed` in fixed-data mode. |
 | `scripts/measure.ps1` | Measurement build, server, `-Components`, `-Live`, memory checked after the tab switches, `-MemoryOnly`, the island on a desktop of its own. |
-| `src/render.rs` | `Renderer::reset` (D10). |
-| `src/island.rs` | The pill brush as an `Option`; on the collapse that ends a tab or a notification, brushes released then `Renderer::reset` (D10). |
-| `src/components/mod.rs` | `Component::release_device_resources`; `Components::release_device_resources`, which also releases those of the headers, the pin and the notification card (D10). |
-| `src/components/clock.rs`, `src/components/pin.rs`, `src/components/tabs.rs`, `src/components/notifications.rs`, `src/components/mailbox.rs`, `src/components/calendar.rs`, `src/components/gitlab/mod.rs` | Their brushes released on request (D10); GitLab releases its board too, made again with its layouts. |
-| `src/components/outlook365/mod.rs`, `src/components/gmail/mod.rs`, `src/components/outlook365_calendar/mod.rs`, `src/components/google_calendar/mod.rs`, `src/components/simulated_mailbox.rs` | `release_device_resources` passed on to their mailbox or calendar (D10). |
-| `examples/d2d_text_memory.rs` | New: the test bench of text rendering memory. |
+| `app/src/render.rs` | `Renderer::reset` (D10). |
+| `app/src/island.rs` | The pill brush as an `Option`; on the collapse that ends a tab or a notification, brushes released then `Renderer::reset` (D10). |
+| `app/src/components/mod.rs` | `Component::release_device_resources`; `Components::release_device_resources`, which also releases those of the headers, the pin and the notification card (D10). |
+| `app/src/components/clock.rs`, `app/src/components/pin.rs`, `app/src/components/tabs.rs`, `app/src/components/notifications.rs`, `app/src/components/mailbox.rs`, `app/src/components/calendar.rs`, `app/src/components/gitlab/mod.rs` | Their brushes released on request (D10); GitLab releases its board too, made again with its layouts. |
+| `app/src/components/outlook365/mod.rs`, `app/src/components/gmail/mod.rs`, `app/src/components/outlook365_calendar/mod.rs`, `app/src/components/google_calendar/mod.rs`, `app/src/components/simulated_mailbox.rs` | `release_device_resources` passed on to their mailbox or calendar (D10). |
+| `app/examples/d2d_text_memory.rs` | New: the test bench of text rendering memory. |
 | `AGENTS.md` | The measurement command. |
 
 ### Budget impact of the fixed data set
@@ -266,11 +266,11 @@ The issues display's changes over time were checked by hand, on github.com, with
 
 - **D16 — The server holds the scenario**: the island runs as in any fixed-data run; only the server, started with `--scenario`, answers GitHub issues' searches and timelines with the scenario. The island needs no new argument, and `scripts/measure.ps1` starts the server without it (AC69).
 - **D17 — Rounds counted by the server**: a round of GitHub issues starts with its search `is:issue is:open author:`. The server counts these searches, and the scenario's state is the count, up to the last round. A change shows in the `updatedAt` of its issue at that round, so that the worker reads its timeline again (spec GHI design D4).
-- **D18 — The check build**: `cargo build --features fixed-data --target-dir target/check`, a debug build with the fixed data set. Its own target folder keeps it from replacing `target/debug/notch.exe`. Its settings, sign-ins and log are under `NotchMeasure`, as the measurement build's (`storage::ROOT`); as a debug build, it writes the lines of LOG D8.
+- **D18 — The check build**: `cargo build --features fixed-data --target-dir target/check`, run in `app/`, a debug build with the fixed data set. Its own target folder keeps it from replacing `app/target/debug/notch.exe`. Its settings, sign-ins and log are under `NotchMeasure`, as the measurement build's (`storage::ROOT`); as a debug build, it writes the lines of LOG D8.
 
 ### Scenario
 
-`src/fixed_data/answers.rs`: `DataSet::scenario(self)` turns the scenario on; `DataSet` then counts the rounds (`AtomicUsize`, as `answer` takes `&self`). In `acme/app`, with times relative to the launch:
+`app/src/fixed_data/answers.rs`: `DataSet::scenario(self)` turns the scenario on; `DataSet` then counts the rounds (`AtomicUsize`, as `answer` takes `&self`). In `acme/app`, with times relative to the launch:
 
 | Issue | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 |
 | --- | --- | --- | --- | --- | --- |
@@ -291,9 +291,9 @@ GitHub issues' searches then find the scenario only, not the 7 items of GitHub n
 
 | File | Change |
 | --- | --- |
-| `src/fixed_data/answers.rs` | `DataSet::scenario`, the round count, the scenario's issues and timelines. |
-| `src/github_issues/worker.rs` | A unit test that plays the scenario's rounds through the worker's searches, the issues display and the lines of LOG D8. |
-| `examples/fixed_data/main.rs` | `--scenario`. |
+| `app/src/fixed_data/answers.rs` | `DataSet::scenario`, the round count, the scenario's issues and timelines. |
+| `app/src/github_issues/worker.rs` | A unit test that plays the scenario's rounds through the worker's searches, the issues display and the lines of LOG D8. |
+| `app/examples/fixed_data/main.rs` | `--scenario`. |
 | `scripts/scenario.ps1` | New. |
 | `scripts/local-server.ps1` | New, from `scripts/measure.ps1`: `HiddenDesktop`, `FixedDataKey`, `Stop-Notch`, `Invoke-Cargo`, `Start-Server`, which now takes the server's arguments, and `Stop-Server`. |
 | `scripts/measure.ps1` | Includes `scripts/local-server.ps1`. |
@@ -326,7 +326,7 @@ One memory budget for the whole island gave each new component the margin the pr
 | `specs/OTK_outlook365/spec.md`, `specs/GML_gmail/spec.md`, `specs/OTC_outlook365_calendar/spec.md`, `specs/GCL_google_calendar/spec.md`, `specs/GLB_gitlab/spec.md` | The "Memory share (P2)" line. |
 | `scripts/budgets.ps1`, `scripts/budgets.Tests.ps1` | New: the budget of the enabled components and its tests. |
 | `scripts/measure.ps1` | Budgets from `budgets.ps1`; `-NoTabs` checks the never-expanded memory; the island's exit caught; the key of a killed server deleted. |
-| `examples/fixed_data/tls.rs` | The key named with the server's PID. |
+| `app/examples/fixed_data/tls.rs` | The key named with the server's PID. |
 
 ### Budget impact of the memory budget per component
 
@@ -379,7 +379,7 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 
 ### Pin
 
-- `src/components/pin.rs`: `Pin`, built like the tab headers (`tabs.rs`): a text format in the icon font at 14 DIP, one white brush, and the click target of the last frame. `draw(target, row, pushed, scale)`, `hit(point) -> bool`, `hide()`.
+- `app/src/components/pin.rs`: `Pin`, built like the tab headers (`tabs.rs`): a text format in the icon font at 14 DIP, one white brush, and the click target of the last frame. `draw(target, row, pushed, scale)`, `hit(point) -> bool`, `hide()`.
 - Owned by `Components` next to `headers`, with the same life: created at the first frame that shows it, hidden when it is not drawn, released in `close_tab` when no component is enabled, so that no DirectWrite factory is left (CMP AC10).
 - `Frame::pin: Option<bool>`: `Some(pushed)` when the headers are shown (`shows_headers`: expanded, no notification), so the pin shows on every tab and never on a notification (AC45, AC51); `pushed` is `!App::minimized()`.
 - Place: a 24 × 24 DIP target in the top row, its left edge 28 DIP right of the island's center, the glyph centered in it. The clock is centered in that row (spec CLK) and the pin does not depend on its text: with the clock disabled the pin stays at the same place. The right indicators cannot reach it: they fit beside the clock in the collapsed island (at most 88 DIP from the center), and in the expanded one they start 190 DIP from the center and go left by the same width, so they stop at least 122 DIP from the center; the target ends at 52.
@@ -398,11 +398,11 @@ The island is a topmost window drawn by the desktop compositor: over an exclusiv
 
 | File | Change |
 | --- | --- |
-| `src/island.rs` | `LINE` geometry, minimized state and `toggle`, pin click, `Frame::pin`, `WM_APPBAR` handling; no more double click nor held click. |
-| `src/fullscreen.rs` | Appbar registration (`ABM_NEW`, `ABM_REMOVE`) and decoding of `ABN_FULLSCREENAPP`. |
-| `src/components/pin.rs` | New: the pin. |
-| `src/components/mod.rs` | `Frame::pin`, `Components::pin` with the headers' life, `pin_hit`. |
-| `src/components/list.rs` | `icon_family` shared with the pin. |
+| `app/src/island.rs` | `LINE` geometry, minimized state and `toggle`, pin click, `Frame::pin`, `WM_APPBAR` handling; no more double click nor held click. |
+| `app/src/fullscreen.rs` | Appbar registration (`ABM_NEW`, `ABM_REMOVE`) and decoding of `ABN_FULLSCREENAPP`. |
+| `app/src/components/pin.rs` | New: the pin. |
+| `app/src/components/mod.rs` | `Frame::pin`, `Components::pin` with the headers' life, `pin_hit`. |
+| `app/src/components/list.rs` | `icon_family` shared with the pin. |
 
 ### Budget impact of minimizing
 
@@ -426,9 +426,9 @@ Added for the GitLab board (spec GLB, issue #42): a component can show content t
 
 | File | Change |
 | --- | --- |
-| `src/island.rs` | Header row height in the layout, canvas size per tab, back to Home on collapse and when a notification shows. |
-| `src/components/mod.rs` | Tab methods of `Component`; `Frame::headers` and `Frame::tab`; `Components::tab`, `tab_size`, `close_tab`; header clicks; on a component tab, clicks and hover go to it alone and the bodies are not drawn. |
-| `src/components/tabs.rs` | The header row: order of the tabs, drawing, click targets. |
+| `app/src/island.rs` | Header row height in the layout, canvas size per tab, back to Home on collapse and when a notification shows. |
+| `app/src/components/mod.rs` | Tab methods of `Component`; `Frame::headers` and `Frame::tab`; `Components::tab`, `tab_size`, `close_tab`; header clicks; on a component tab, clicks and hover go to it alone and the bodies are not drawn. |
+| `app/src/components/tabs.rs` | The header row: order of the tabs, drawing, click targets. |
 
 ### Budget impact of tabs
 

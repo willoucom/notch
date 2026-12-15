@@ -1,7 +1,7 @@
 # KBN — Kanban board: tasks
 
-- [x] T1 — `src/components/kanban_board.rs`: input types, `size`, `Board` (`draw`, `click`, `hover`), grouping by project, cap and "N more", error rows, Copy and "Copied"; unit tests citing AC1 to AC10. (D1 to D4; AC1 to AC10)
-- [x] T2 — `src/components/gitlab`: `board.rs` builds the board's input, `columns::ordered` replaces `show`, `mod.rs` uses `kanban_board` and maps `Click::Error` to the account's sign-in or token prompt; GLB tests kept, the test of GLB AC15 on the board. (GLB AC14 to AC18, AC25, AC32, AC35)
+- [x] T1 — `app/src/components/kanban_board.rs`: input types, `size`, `Board` (`draw`, `click`, `hover`), grouping by project, cap and "N more", error rows, Copy and "Copied"; unit tests citing AC1 to AC10. (D1 to D4; AC1 to AC10)
+- [x] T2 — `app/src/components/gitlab`: `board.rs` builds the board's input, `columns::ordered` replaces `show`, `mod.rs` uses `kanban_board` and maps `Click::Error` to the account's sign-in or token prompt; GLB tests kept, the test of GLB AC15 on the board. (GLB AC14 to AC18, AC25, AC32, AC35)
 - [x] T3 — Verification: `cargo clippy --all-targets -- -D warnings`, `cargo test`; the GitLab tab's pixels compared before and after (D5); `scripts/measure.ps1 -Components clock,gitlab -IdleSeconds 120`. Record the results below. (AC11, AC12)
 
 ## Verification results

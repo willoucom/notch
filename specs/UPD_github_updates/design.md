@@ -2,17 +2,17 @@
 
 ## Modules
 
-- `src/github_updates/mod.rs` (new): the `github_updates` worker thread, its commands and the updates it posts to the island.
-- `src/github_updates/release.rs` (new): latest version from GitHub's redirect, version comparison, the "notify or not" rule, checksum file parsing.
-- `src/github_updates/http.rs` (new): WinHTTP client for `github.com` (see D3).
-- `src/github_updates/install.rs` (new): download, checksum check, installer launch.
-- `src/components/notifications.rs`: `Sender` becomes an enum, so that update notifications can be dropped (NTF AC12).
-- `src/island.rs`: starts and stops the worker, handles its updates (`WM_GITHUB_UPDATES`), sends the notifications; keeps the version the update icon offers and handles a click on it (D6).
-- `src/components/pin.rs`: draws the update icon left of the gear and tells whether a click hits it (D6).
-- `src/components/mod.rs`: `Frame::update`, whether the update icon is drawn, and `update_hit` (D6).
-- `src/settings/store.rs`: `github_updates` and `github_updates.notified` keys.
-- `src/settings/panel.rs`: "Check for updates" checkbox under "Start at sign-in" (CMP AC20, AC21); in `src/settings/window.rs` until issue #44 (spec CMP, design "Settings in the island").
-- `src/main.rs`: `mod github_updates`.
+- `app/src/github_updates/mod.rs` (new): the `github_updates` worker thread, its commands and the updates it posts to the island.
+- `app/src/github_updates/release.rs` (new): latest version from GitHub's redirect, version comparison, the "notify or not" rule, checksum file parsing.
+- `app/src/github_updates/http.rs` (new): WinHTTP client for `github.com` (see D3).
+- `app/src/github_updates/install.rs` (new): download, checksum check, installer launch.
+- `app/src/components/notifications.rs`: `Sender` becomes an enum, so that update notifications can be dropped (NTF AC12).
+- `app/src/island.rs`: starts and stops the worker, handles its updates (`WM_GITHUB_UPDATES`), sends the notifications; keeps the version the update icon offers and handles a click on it (D6).
+- `app/src/components/pin.rs`: draws the update icon left of the gear and tells whether a click hits it (D6).
+- `app/src/components/mod.rs`: `Frame::update`, whether the update icon is drawn, and `update_hit` (D6).
+- `app/src/settings/store.rs`: `github_updates` and `github_updates.notified` keys.
+- `app/src/settings/panel.rs`: "Check for updates" checkbox under "Start at sign-in" (CMP AC20, AC21); in `src/settings/window.rs` until issue #44 (spec CMP, design "Settings in the island").
+- `app/src/main.rs`: `mod github_updates`.
 - `installer/notch.iss`: relaunch after an update (D5).
 
 ## Decisions
@@ -29,7 +29,7 @@ Comparison: `X.Y.Z` parsed as three integers, compared with `env!("CARGO_PKG_VER
 
 ### D3 — Own WinHTTP client
 
-`src/google/http.rs` is tied to Google's hosts and reads text bodies. The updates need another host, redirects turned off for the check (`WINHTTP_OPTION_DISABLE_FEATURE` with `WINHTTP_DISABLE_REDIRECTS`), followed for the download (release files redirect to GitHub's file host), and a binary body written to a file. A small client of its own avoids widening the Google client for a use it does not have. The session is opened for a check or a download and closed right after.
+`app/src/google/http.rs` is tied to Google's hosts and reads text bodies. The updates need another host, redirects turned off for the check (`WINHTTP_OPTION_DISABLE_FEATURE` with `WINHTTP_DISABLE_REDIRECTS`), followed for the download (release files redirect to GitHub's file host), and a binary body written to a file. A small client of its own avoids widening the Google client for a use it does not have. The session is opened for a check or a download and closed right after.
 
 ### D4 — Worker thread
 

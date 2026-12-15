@@ -4,10 +4,10 @@
 
 | File | Role |
 | --- | --- |
-| `src/components/calendar.rs` | New. `Calendar`: the display state of one calendar component, its indicator, its list, its clicks and its one-shot timer (OTC D3). Moved out of `src/components/outlook365_calendar/mod.rs`, with its unit tests. |
-| `src/components/outlook365_calendar/mod.rs` | `Outlook365Calendar` keeps its worker and its calendar request; it hands updates to its `Calendar` and delegates drawing, input and the timer to it. |
-| `src/components/outlook365_calendar/events.rs` | Unchanged: `examples/outlook365_probe.rs` compiles it on its own, so it cannot import `calendar`. `Outlook365Calendar` turns its `Event` values into `calendar::Event`. |
-| `src/components/mod.rs` | `Component::urgency()`; `Components::draw` shows only the most urgent left indicator (AC11). |
+| `app/src/components/calendar.rs` | New. `Calendar`: the display state of one calendar component, its indicator, its list, its clicks and its one-shot timer (OTC D3). Moved out of `app/src/components/outlook365_calendar/mod.rs`, with its unit tests. |
+| `app/src/components/outlook365_calendar/mod.rs` | `Outlook365Calendar` keeps its worker and its calendar request; it hands updates to its `Calendar` and delegates drawing, input and the timer to it. |
+| `app/src/components/outlook365_calendar/events.rs` | Unchanged: `app/examples/outlook365_probe.rs` compiles it on its own, so it cannot import `calendar`. `Outlook365Calendar` turns its `Event` values into `calendar::Event`. |
+| `app/src/components/mod.rs` | `Component::urgency()`; `Components::draw` shows only the most urgent left indicator (AC11). |
 
 ## `Calendar` (`calendar.rs`)
 
@@ -53,7 +53,7 @@ Written now for the next calendar component that signs in to several accounts (G
 ## System APIs
 
 - `GetSystemTimeAsFileTime` and `FileTimeToSystemTime` (already used by `microsoft365::time`), `SystemTimeToTzSpecificLocalTime` (already used by `mailbox.rs`).
-- `microsoft365::time::local` is removed: `calendar.rs` was its last user in Notch. `examples/outlook365_probe.rs` prints event starts in UTC instead.
+- `microsoft365::time::local` is removed: `calendar.rs` was its last user in Notch. `app/examples/outlook365_probe.rs` prints event starts in UTC instead.
 - No other API added.
 
 ## Budget impact

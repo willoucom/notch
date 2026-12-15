@@ -2,10 +2,10 @@
 
 ## Decisions
 
-- **D1 — The GitHub accounts are one shared object, owned by the `github` module**. GitHub rotates its tokens: a refresh returns a new refresh token and refuses the old one at once (GHB design D2). Two workers refreshing the same kept sign-in on their own would refuse each other's tokens. `src/github/accounts.rs` holds, once per process, every account's kept sign-in (`store::Kept`), access token and expiry, behind a `Mutex`, loaded from the kept sign-ins at first use. `token(client, login)` gives a valid access token, refreshing it under the lock and saving the new refresh token before the lock is released, so that one refresh runs at a time. GitHub's worker (spec GHB) adds, removes and forgets accounts through it, and asks it for its tokens; GitHub issues' worker only lists the accounts and asks for their tokens; like GitHub's, after an HTTP 401 it expires the access token, then refuses the account until a new sign-in, through the same `with_token`. The sign-in itself (device flow, `auth.rs`) stays GitHub's. Rejected: GitHub issues sending its queries through GitHub's worker, which ties the two components' threads, their rounds and their measurement together.
+- **D1 — The GitHub accounts are one shared object, owned by the `github` module**. GitHub rotates its tokens: a refresh returns a new refresh token and refuses the old one at once (GHB design D2). Two workers refreshing the same kept sign-in on their own would refuse each other's tokens. `app/src/github/accounts.rs` holds, once per process, every account's kept sign-in (`store::Kept`), access token and expiry, behind a `Mutex`, loaded from the kept sign-ins at first use. `token(client, login)` gives a valid access token, refreshing it under the lock and saving the new refresh token before the lock is released, so that one refresh runs at a time. GitHub's worker (spec GHB) adds, removes and forgets accounts through it, and asks it for its tokens; GitHub issues' worker only lists the accounts and asks for their tokens; like GitHub's, after an HTTP 401 it expires the access token, then refuses the account until a new sign-in, through the same `with_token`. The sign-in itself (device flow, `auth.rs`) stays GitHub's. Rejected: GitHub issues sending its queries through GitHub's worker, which ties the two components' threads, their rounds and their measurement together.
 - **D2 — Account changes reach GitHub issues' worker directly**. `accounts::watch(watcher)` registers the worker's channel; an account added, removed or forgotten sends it a message, and the worker reads the new list: a removed account's issues leave at once (spec AC3), an added one is read in an immediate round; a round's result for an account removed meanwhile is dropped. The worker removes its watcher when it stops (`accounts::unwatch`). No change in `Components`: the components stay unaware of each other.
 - **D3 — Signing in from the "GitHub issues" tab**. A click on a "Sign in to see your issues" row returns `Response::sign_in = Some("github")`. The island opens the settings panel and, while "GitHub" is disabled, enables it as its checkbox does, which starts its "Add account" when no account is signed in (spec GHB); otherwise it calls GitHub's `add_account` (spec AC4, ISS AC21). `Response` gains this field; no component calls another.
-- **D4 — Own worker, own searches**. `src/github_issues/worker.rs`, same structure as GitHub's: started with the component, stopped when it is dropped, `recv_timeout(60 s)` between rounds; `CheckNow` on creation, on `SystemEvent::Resumed`, when an account is added (D2) and when the internet connection comes back. Per account and per round, the searches of the checked sets only, every page: `is:issue is:open author:<login>` and `is:issue is:open assignee:<login>` ("My issues"), `is:issue is:open commenter:<login>`, `is:issue is:open mentions:<login>`. Only `Issue` nodes are kept (ISS AC7). An issue is read again only when its `updatedAt` changed since it was last read (GHB design D3): its `body`, its comments with their `body`, and its assignees. The texts are read in the answer and dropped once the mentions are found (ISS design D2).
+- **D4 — Own worker, own searches**. `app/src/github_issues/worker.rs`, same structure as GitHub's: started with the component, stopped when it is dropped, `recv_timeout(60 s)` between rounds; `CheckNow` on creation, on `SystemEvent::Resumed`, when an account is added (D2) and when the internet connection comes back. Per account and per round, the searches of the checked sets only, every page: `is:issue is:open author:<login>` and `is:issue is:open assignee:<login>` ("My issues"), `is:issue is:open commenter:<login>`, `is:issue is:open mentions:<login>`. Only `Issue` nodes are kept (ISS AC7). An issue is read again only when its `updatedAt` changed since it was last read (GHB design D3): its `body`, its comments with their `body`, and its assignees. The texts are read in the answer and dropped once the mentions are found (ISS design D2).
 - **D5 — Mentions read in the texts**: a mention is `@login` in the issue's body (by its author, at its opening) or in a comment (by the comment's author, at the comment's time), the login preceded by neither a letter, a digit, `-` nor `/`, and followed by neither a letter, a digit nor `-`. GitHub's `MentionedEvent` is not used: its `actor` is the mentioned user, not the one who mentioned (T1). `mentions:` does not find a mention in the body of an issue opened by a bot (T1): such an issue only shows through another set.
 - **D6 — Queries of GitHub's `graphql.rs`, with their issue variants**. GitHub issues reuses `search`, `timelines` and their parsing. The light fields of an issue gain `assignees(first: 10) { nodes { login } }` and its timeline gains `body` and each comment's `body` only in GitHub issues' queries: GitHub's own queries are unchanged.
 - **D7 — `--measure-tabs` visits every tab in turn** (spec SKL design). Each "tab" step of a cycle shows the component tab after the last one shown, in header order, instead of always the first one: with 6 cycles of 2 tab steps, every tab of up to 12 is shown, so that the memory measured after the tab switches includes the "GitHub issues" tab (AC6). With a single component tab, the steps are as today. This changes the `--measure-tabs` cycle for every component.
@@ -13,7 +13,7 @@
 
 ## Risks checked first (task T1)
 
-Checked with `examples/github_probe.rs` on github.com with the author's account and a test repository, before any other task. If one fails, implementation stops and the design comes back for a decision.
+Checked with `app/examples/github_probe.rs` on github.com with the author's account and a test repository, before any other task. If one fails, implementation stops and the design comes back for a decision.
 
 - `commenter:<login>` and `mentions:<login>` in a GraphQL `search(type: ISSUE)`: what each finds (an issue commented on only in a closed thread, a mention in the body, in a comment, of a team the user is in), and how long after the comment or the mention.
 - `assignees` on `Issue`, and `body` on `Issue` and `IssueComment` in `nodes(ids:)`: their names and their cost in rate limit points for a round.
@@ -24,22 +24,22 @@ Checked with `examples/github_probe.rs` on github.com with the author's account 
 
 | File | Role |
 | --- | --- |
-| `src/github/accounts.rs` | The shared accounts and their tokens (D1), the watchers of D2. |
-| `src/github/worker.rs` | Its accounts and tokens through `accounts` (D1); no other change. |
-| `src/github/graphql.rs` | The issue variants of the light fields and timelines (D6). |
-| `src/github/mod.rs` | `pub mod accounts;`. |
-| `src/github_issues/mod.rs` | `pub mod issues; pub mod worker;`. |
-| `src/github_issues/issues.rs` | GitHub's `Issue` for the display: the mentions found in the texts (D5), the sets of each issue, the reference `#123`, the project from `owner/name`. |
-| `src/github_issues/worker.rs` | `github_issues` worker thread: the searches and rounds of D4. |
-| `src/components/github_issues/mod.rs` | `GithubIssues` component: options, counter and indicator, the "GitHub issues" tab, notifications, clicks (D3). |
-| `src/components/mod.rs` | `REGISTRY` entry after GitHub (D8); `Response::sign_in` (D3); `switch_tab` visits the tabs in turn (D7). |
-| `src/components/github/mod.rs` | `GLYPH` public, GitHub issues' icon (D8). |
-| `src/island.rs` | Handles `Response::sign_in` (D3). |
-| `src/settings/store.rs` | Its test of CMP AC9 lists GitHub issues among the components disabled on first launch. |
-| `src/main.rs` | `mod github_issues;`. |
-| `src/fixed_data/answers.rs` | The GitHub issues of the fixed data set (see "Measurement"). |
+| `app/src/github/accounts.rs` | The shared accounts and their tokens (D1), the watchers of D2. |
+| `app/src/github/worker.rs` | Its accounts and tokens through `accounts` (D1); no other change. |
+| `app/src/github/graphql.rs` | The issue variants of the light fields and timelines (D6). |
+| `app/src/github/mod.rs` | `pub mod accounts;`. |
+| `app/src/github_issues/mod.rs` | `pub mod issues; pub mod worker;`. |
+| `app/src/github_issues/issues.rs` | GitHub's `Issue` for the display: the mentions found in the texts (D5), the sets of each issue, the reference `#123`, the project from `owner/name`. |
+| `app/src/github_issues/worker.rs` | `github_issues` worker thread: the searches and rounds of D4. |
+| `app/src/components/github_issues/mod.rs` | `GithubIssues` component: options, counter and indicator, the "GitHub issues" tab, notifications, clicks (D3). |
+| `app/src/components/mod.rs` | `REGISTRY` entry after GitHub (D8); `Response::sign_in` (D3); `switch_tab` visits the tabs in turn (D7). |
+| `app/src/components/github/mod.rs` | `GLYPH` public, GitHub issues' icon (D8). |
+| `app/src/island.rs` | Handles `Response::sign_in` (D3). |
+| `app/src/settings/store.rs` | Its test of CMP AC9 lists GitHub issues among the components disabled on first launch. |
+| `app/src/main.rs` | `mod github_issues;`. |
+| `app/src/fixed_data/answers.rs` | The GitHub issues of the fixed data set (see "Measurement"). |
 | `scripts/measure.ps1` | `github_issues` among the components with a periodic check (120 s at rest). |
-| `examples/github_probe.rs` | T1 checks. |
+| `app/examples/github_probe.rs` | T1 checks. |
 | `specs/SKL_skeleton/design.md` | The `--measure-tabs` cycle (D7). |
 | `specs/GHB_github/design.md` | The shared accounts (D1, D2). |
 

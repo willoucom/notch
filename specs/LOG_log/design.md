@@ -4,7 +4,7 @@
 
 ### D1 — One module, two calls
 
-`src/log.rs` holds the whole log. The other modules only call:
+`app/src/log.rs` holds the whole log. The other modules only call:
 
 - `log::event(text)`: one line, written at once. Used for the start, the quit, a sign-in that fails, an update check or install that fails, and an unexpected stop.
 - `log::check(source, account, result)`: the result of one check of one account, `Ok(())` or `Err(cause)`. The repetition rules of spec "What is logged" apply here (D3).
@@ -98,24 +98,24 @@ Added for the scenario of spec SKL (spec AC17, AC18), so that the issues display
 
 | File | Role |
 | --- | --- |
-| `src/log.rs` | New: `event`, `check`, `open`, the file and its rotation (D2), the repeated failures (D3), unit tests |
-| `src/main.rs` | `mod log`, panic hook (D4) |
-| `src/island.rs` | Start and quit lines, `WM_ENDSESSION`, `MenuCommand::OpenLog` (D6, D7) |
-| `src/tray.rs` | "Open log" menu entry (D7) |
-| `src/microsoft365/worker.rs`, `src/microsoft365/graph.rs` | Cause carried up and logged; Graph error message read from the answer (D5, D6) |
-| `src/components/outlook365/inbox.rs` | Graph error message of a failed part of the batch request (D5) |
-| `src/components/outlook365/mod.rs`, `src/components/outlook365_calendar/mod.rs` | The component's name in the log (D1) |
-| `src/google/worker.rs`, `src/google/http.rs` | Cause carried up and logged; Google error message read from the answer (D5, D6) |
-| `src/components/gmail/inbox.rs`, `src/components/google_calendar/events.rs` | Cause of a failed request (D5) |
-| `src/gitlab/graphql.rs`, `src/gitlab/auth.rs`, `src/gitlab/worker.rs` | Cause carried up and logged, failed "Add account" logged (D5, D6) |
-| `src/github_updates/mod.rs`, `src/github_updates/install.rs`, `src/github_updates/http.rs` | Failed update check or install logged, with the HTTP status (D5, D6) |
-| `examples/gmail_probe.rs`, `examples/google_calendar_probe.rs`, `examples/outlook365_probe.rs` | Include `src/log.rs`, which the modules they borrow now call |
+| `app/src/log.rs` | New: `event`, `check`, `open`, the file and its rotation (D2), the repeated failures (D3), unit tests |
+| `app/src/main.rs` | `mod log`, panic hook (D4) |
+| `app/src/island.rs` | Start and quit lines, `WM_ENDSESSION`, `MenuCommand::OpenLog` (D6, D7) |
+| `app/src/tray.rs` | "Open log" menu entry (D7) |
+| `app/src/microsoft365/worker.rs`, `app/src/microsoft365/graph.rs` | Cause carried up and logged; Graph error message read from the answer (D5, D6) |
+| `app/src/components/outlook365/inbox.rs` | Graph error message of a failed part of the batch request (D5) |
+| `app/src/components/outlook365/mod.rs`, `app/src/components/outlook365_calendar/mod.rs` | The component's name in the log (D1) |
+| `app/src/google/worker.rs`, `app/src/google/http.rs` | Cause carried up and logged; Google error message read from the answer (D5, D6) |
+| `app/src/components/gmail/inbox.rs`, `app/src/components/google_calendar/events.rs` | Cause of a failed request (D5) |
+| `app/src/gitlab/graphql.rs`, `app/src/gitlab/auth.rs`, `app/src/gitlab/worker.rs` | Cause carried up and logged, failed "Add account" logged (D5, D6) |
+| `app/src/github_updates/mod.rs`, `app/src/github_updates/install.rs`, `app/src/github_updates/http.rs` | Failed update check or install logged, with the HTTP status (D5, D6) |
+| `app/examples/gmail_probe.rs`, `app/examples/google_calendar_probe.rs`, `app/examples/outlook365_probe.rs` | Include `app/src/log.rs`, which the modules they borrow now call |
 | `specs/OTK_outlook365/spec.md`, `specs/OTC_outlook365_calendar/spec.md`, `specs/GML_gmail/spec.md`, `specs/GCL_google_calendar/spec.md`, `specs/GLB_gitlab/spec.md`, `specs/UPD_github_updates/spec.md` | A failure is also written to the log |
 | `specs/CMP_components-settings/spec.md` | Access menu with "Open log" (CMP AC2) |
 | `specs/SKL_skeleton/spec.md` | Debug build menu, log kept apart |
-| `src/log.rs` | `debug` (D8) |
-| `src/components/issues.rs` | `changes`, `Seen`, `notice_line`, unit tests (D8) |
-| `src/components/github_issues/mod.rs` | `seen`, the debug lines after each round (D8) |
+| `app/src/log.rs` | `debug` (D8) |
+| `app/src/components/issues.rs` | `changes`, `Seen`, `notice_line`, unit tests (D8) |
+| `app/src/components/github_issues/mod.rs` | `seen`, the debug lines after each round (D8) |
 
 ## System APIs
 

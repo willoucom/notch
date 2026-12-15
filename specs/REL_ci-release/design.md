@@ -9,7 +9,7 @@
 - `.markdownlint-cli2.jsonc` (new with the Markdown check): the markdownlint configuration of the repository (AC28 to AC30, see "Markdown").
 - `build.rs` (changed with the sign-in check): fails instead of warning when the CI asks for every sign-in, without printing any value (AC31 to AC33, see "Sign-ins").
 - `specs/_template/design.md`: "Modules" as a table, and a "Texts" section (see "Template").
-- `src/github_updates/release.rs`: no code change. `Version` already orders `X.Y.Z` as three `u32`s; `versions_compare_as_numbers` gains calendar versions (`2026.12.0 > 0.2.0`, `2026.12.0 > 2026.9.0`) to pin the UPD impact.
+- `app/src/github_updates/release.rs`: no code change. `Version` already orders `X.Y.Z` as three `u32`s; `versions_compare_as_numbers` gains calendar versions (`2026.12.0 > 0.2.0`, `2026.12.0 > 2026.9.0`) to pin the UPD impact.
 - `docs/installation.md`: the "Publishing a release" section describes the daily release and how to start the release run by hand on a tag; pushing a `vX.Y.Z` tag by hand still works. It also says how to start the daily release by hand (`gh workflow run daily-release.yml`). A "Markdown" section (added with the Markdown check) gives the command that runs the check on a computer and its prerequisite, Node.js (AC30).
 - The clippy findings on the current code (collapsible `if`s, a complex type, a manual `div_ceil` and checked division) are fixed in the same pull request, without behavior change (AGENTS.md bug-fix rule).
 
@@ -22,14 +22,14 @@
 ## Job `build` (`windows-latest`)
 
 1. `actions/checkout`.
-2. Tag run only: the step fails unless the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+$`. With `workflow_dispatch`, any tag can start a run, so the push filter no longer guarantees the form; failing here means the `release` job, which needs `build`, publishes nothing (AC15), and no malformed version is written to `Cargo.toml`. The check sits in `build` rather than in `release` for that second reason. Then version = tag without the `v`; the `version` line of `[package]` in `Cargo.toml` is rewritten with it (in the runner's checkout only, never committed), so the compiled package version, the installer and the file names all say X.Y.Z (AC5).
+2. Tag run only: the step fails unless the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+$`. With `workflow_dispatch`, any tag can start a run, so the push filter no longer guarantees the form; failing here means the `release` job, which needs `build`, publishes nothing (AC15), and no malformed version is written to `app/Cargo.toml`. The check sits in `build` rather than in `release` for that second reason. Then version = tag without the `v`; the `version` line of `[package]` in `app/Cargo.toml` is rewritten with it (in the runner's checkout only, never committed), so the compiled package version, the installer and the file names all say X.Y.Z (AC5).
 3. Toolchain: `rustup toolchain install stable --profile minimal --component clippy` (rustup is preinstalled on the runner).
-4. `Swatinem/rust-cache`: caches `~/.cargo` and `target` between runs. The release build uses fat LTO and one codegen unit, so the cache saves several minutes per run.
-5. `cargo clippy --all-targets -- -D warnings` (AC2).
-6. `cargo test` (AC3), then `Invoke-Pester scripts -CI` (added with the daily release) for the tests of `scripts/next-version.ps1`.
+4. `Swatinem/rust-cache`: caches `~/.cargo` and `app/target` between runs (`workspaces: app`). The release build uses fat LTO and one codegen unit, so the cache saves several minutes per run.
+5. `cargo clippy --all-targets -- -D warnings`, in `app/` (AC2).
+6. `cargo test`, in `app/` (AC3), then `Invoke-Pester scripts -CI` (added with the daily release) for the tests of `scripts/next-version.ps1`.
 7. Inno Setup: installed with `choco install innosetup` only if `ISCC.exe` is not already on the runner (the image's tool list changes over time).
 8. `installer/build.ps1` (spec INS), with `-Version` on a tag run: release build and installer.
-9. Copies `target\release\notch.exe` to `dist\notch-<version>.exe`, then `actions/upload-artifact` uploads `dist\` (AC4).
+9. Copies `app\target\release\notch.exe` to `dist\notch-<version>.exe`, then `actions/upload-artifact` uploads `dist\` (AC4).
 
 Any failing step fails the job and the pull request check.
 
@@ -63,7 +63,7 @@ Added with the sign-in check (AC31 to AC33).
 ## Markdown: `.markdownlint-cli2.jsonc`
 
 - `config`: `default: true` (every rule with its default settings) and `MD013: false` (no line length, AC29).
-- `gitignore: true`: the files `.gitignore` excludes are not linted, so a computer with a build (`target/`), an installer (`dist/`) or worktrees (`.claude/worktrees/`) checks the same files as the run (AC30).
+- `gitignore: true`: the files `.gitignore` excludes are not linted, so a computer with a build (`app/target/`), an installer (`dist/`) or worktrees (`.claude/worktrees/`) checks the same files as the run (AC30).
 - The linter reads this file by itself from the repository root, in the run and on a computer: the same command gives the same result (AC30).
 - The version of `markdownlint-cli2` is pinned in the command, in the workflow and in `docs/installation.md`, so that a new release of the linter, which may add rules, does not fail a run on unchanged files. Upgrading it is a change of its own, which fixes what the new version reports.
 
@@ -72,11 +72,11 @@ Added with the sign-in check (AC31 to AC33).
 - Parameters: `-Base` (default `origin/main`), the ref the branch is compared with. Run from the repository root, in the CI and on a computer (AC27): same script, same inputs (the Git history and the files), same output.
 - Output: one line per failure, `<spec folder>/<file>:<line>: <what is missing>` (AC19), then exit code 1; `git` output is read as UTF-8, so that texts with non-ASCII characters (e.g. `…`) compare right; nothing and exit code 0 when every check passes.
 - **Lines checked**: for each `specs/<CODE>_<name>/` folder changed by `git diff --name-only <Base>...HEAD` (`specs/_template/` excluded), the line numbers that `git diff --unified=0 <Base>...HEAD` adds to its `spec.md`, `design.md` and `tasks.md` (hunk headers `@@ -a,b +c,d @@`). Each file is read whole at `HEAD` to know the heading every added line sits under (a `#` line inside a fenced code block is not a heading); only added lines are checked (AC26). No changed spec folder: nothing to check (AC26).
-- **Files** (AC19): in `design.md`, under a heading containing "Modules" or "Files", a table row whose first cell holds backticked paths (a token with a `/` or a file extension, e.g. `` `src/oauth.rs` ``, `` `build.rs` ``): each path is in `git diff --name-only --no-renames <Base>...HEAD`, which also lists deleted files, and a renamed file under both its old and its new path.
+- **Files** (AC19): in `design.md`, under a heading containing "Modules" or "Files", a table row whose first cell holds backticked paths (a token with a `/` or a file extension, e.g. `` `app/src/oauth.rs` ``, `` `app/build.rs` ``): each path is in `git diff --name-only --no-renames <Base>...HEAD`, which also lists deleted files, and a renamed file under both its old and its new path.
 - **Specs impacted** (AC20): in `spec.md`, a bullet under the "Impact on existing specs" heading: each bold three-letter code (`**CMP**`) other than the folder's own has a `specs/<CODE>_*` file changed, unless the text after the colon starts with "none".
-- **Texts** (AC21): in `design.md`, a bullet under a "Texts" heading holding a double-quoted text. Placeholders written `<name>` split it into literal fragments; each fragment appears in a `.rs` file under `src/`.
-- **Dependencies** (AC22): in `design.md`, a backticked token of the form of a `windows` crate feature (`Win32_…`, `Data_…`, `Foundation_…`, `Networking_…`, `Security_…`, `Graphics_…`, `UI_…`, `System_…`) is listed in the `features` of `[dependencies.windows]` in `Cargo.toml`. A design that names a feature it does not enable writes it without backticks.
-- **Tests** (AC23): in `tasks.md`, a line under the "Verification results" heading: a backticked token containing `::tests::` names a Rust test, whose last segment must exist as `fn <name>` in a `.rs` file under `src/`; bare snake_case tokens on the same line after it name tests of the same module and are checked the same way. Pester tests (named in sentences) are not checked.
+- **Texts** (AC21): in `design.md`, a bullet under a "Texts" heading holding a double-quoted text. Placeholders written `<name>` split it into literal fragments; each fragment appears in a `.rs` file under `app/src/`.
+- **Dependencies** (AC22): in `design.md`, a backticked token of the form of a `windows` crate feature (`Win32_…`, `Data_…`, `Foundation_…`, `Networking_…`, `Security_…`, `Graphics_…`, `UI_…`, `System_…`) is listed in the `features` of `[dependencies.windows]` in `app/Cargo.toml`. A design that names a feature it does not enable writes it without backticks.
+- **Tests** (AC23): in `tasks.md`, a line under the "Verification results" heading: a backticked token containing `::tests::` names a Rust test, whose last segment must exist as `fn <name>` in a `.rs` file under `app/src/`; bare snake_case tokens on the same line after it name tests of the same module and are checked the same way. Pester tests (named in sentences) are not checked.
 - **Tasks** (AC24): in every changed `tasks.md`, any `- [ ]` line fails, added or not.
 - **Over budget** (AC25): in `tasks.md`, an added line under "Verification results" with a table cell starting with "Over", or the words "over the" followed by "budget", holds an issue reference `#<number>`.
 - PowerShell, as `scripts/next-version.ps1`: the workflows already use `pwsh`, and the checks are text matching over Git output. Its tests, `scripts/check-spec.Tests.ps1`, are Pester tests citing `REL AC19` to `REL AC26` (AC27 is checked by hand): each builds a throwaway Git repository in Pester's `TestDrive` with a base commit and a branch commit, then runs the script on it. They run with the other script tests in the `Script tests` step.

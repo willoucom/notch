@@ -12,19 +12,19 @@ D1, D2 and D3 were approved (D2 revised afterwards: zero user setup); spec OTK a
 
 | File | Role |
 | --- | --- |
-| `src/components/outlook365/mod.rs` | `Outlook365` component: its worker and its labels; display delegated to `mailbox.rs` (spec MBX). |
+| `app/src/components/outlook365/mod.rs` | `Outlook365` component: its worker and its labels; display delegated to `mailbox.rs` (spec MBX). |
 | `src/components/outlook365/worker.rs` | Worker thread: token, HTTP, JSON, network events; posts results to the UI thread. |
 | `src/components/outlook365/auth.rs` | WAM token acquisition (silent and interactive). |
 | `src/components/outlook365/graph.rs` | Graph `$batch` request (WinHTTP) and response parsing (`Windows.Data.Json`). |
-| `src/components/mod.rs` | Layout regions, options, clicks, hover, component messages. |
-| `src/island.rs` | Variable expanded height, click and hover routing. |
-| `src/settings/panel.rs` | Component options (`outlook365.notify`), kept by the settings store; `src/settings/window.rs` until issue #44. |
-| `build.rs` | Also decrypts `secrets/microsoft.enc.env` (D2). |
+| `app/src/components/mod.rs` | Layout regions, options, clicks, hover, component messages. |
+| `app/src/island.rs` | Variable expanded height, click and hover routing. |
+| `app/src/settings/panel.rs` | Component options (`outlook365.notify`), kept by the settings store; `src/settings/window.rs` until issue #44. |
+| `app/build.rs` | Also decrypts `secrets/microsoft.enc.env` (D2). |
 | `secrets/microsoft.enc.env` | `NOTCH_MICROSOFT_CLIENT_ID`, encrypted (D2). |
 
-Since issue #44, the options are drawn by `src/settings/panel.rs`, in the island (spec CMP, design "Settings in the island").
+Since issue #44, the options are drawn by `app/src/settings/panel.rs`, in the island (spec CMP, design "Settings in the island").
 
-Since spec OTC (D1, D6), `worker.rs`, `auth.rs` and the WinHTTP client of `graph.rs` live in `src/microsoft365/`, shared with Outlook 365 calendar; the `$batch` request and its parsing stay with the component, in `src/components/outlook365/inbox.rs`. The sections below name the files of today.
+Since spec OTC (D1, D6), `worker.rs`, `auth.rs` and the WinHTTP client of `graph.rs` live in `app/src/microsoft365/`, shared with Outlook 365 calendar; the `$batch` request and its parsing stay with the component, in `app/src/components/outlook365/inbox.rs`. The sections below name the files of today.
 
 ## Component framework changes (CMP)
 
@@ -70,7 +70,7 @@ Since spec OTC (D1, D6), one worker thread serves both Outlook 365 components, e
 
 ## Display
 
-New message detection, the counter and the list moved to `src/components/mailbox.rs` (spec MBX), so that every mail component shares them; the notification card is spec NTF's. `Outlook365` gives its labels (envelope glyph U+E715, its three texts, `open_link`), turns the `Message` values of `inbox.rs` into `mailbox::Mail` and maps the worker's problems.
+New message detection, the counter and the list moved to `app/src/components/mailbox.rs` (spec MBX), so that every mail component shares them; the notification card is spec NTF's. `Outlook365` gives its labels (envelope glyph U+E715, its three texts, `open_link`), turns the `Message` values of `inbox.rs` into `mailbox::Mail` and maps the worker's problems.
 
 - Click on a row: `Mailbox` returns the link; click on the notification: its closure calls `Labels::open` with the link. Either way, `microsoft365::open_link` opens it with `ShellExecuteW("open", webLink)` on a short-lived thread (it dispatches window messages while it runs, which would reach the island in the middle of the click), after checking that the link is `https://` on an `outlook.office.com` / `outlook.office365.com` host.
 

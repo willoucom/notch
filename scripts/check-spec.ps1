@@ -55,9 +55,9 @@ function Test-Under($Document, [int]$Number, [string]$Pattern) {
     @($Document.Headings[$Number] | Where-Object { $_ -match $Pattern }).Count -gt 0
 }
 
-# Every `.rs` file under `src/`, together.
+# Every `.rs` file under `app/src/`, together.
 function Read-Code {
-    (Get-ChildItem src -Recurse -Filter *.rs | ForEach-Object { Get-Content $_.FullName -Raw -Encoding UTF8 }) -join "`n"
+    (Get-ChildItem app/src -Recurse -Filter *.rs | ForEach-Object { Get-Content $_.FullName -Raw -Encoding UTF8 }) -join "`n"
 }
 
 function Get-Backticked([string]$Text) {
@@ -141,7 +141,7 @@ try {
                         foreach ($token in Get-Backticked $line) {
                             if ($token -cnotmatch $FeaturePattern) { continue }
                             if ($null -eq $features) {
-                                $cargo = (Invoke-Git show HEAD:Cargo.toml) -join "`n"
+                                $cargo = (Invoke-Git show HEAD:app/Cargo.toml) -join "`n"
                                 $list = if ($cargo -match '(?s)\[dependencies\.windows\].*?features\s*=\s*\[(.*?)\]') { $Matches[1] } else { '' }
                                 $features = @([regex]::Matches($list, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
                             }

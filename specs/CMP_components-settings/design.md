@@ -4,12 +4,12 @@
 
 | File | Role |
 | --- | --- |
-| `src/components/mod.rs` | `Component` trait, static registry of descriptors, `Components` manager (slots, enable / disable, event dispatch, drawing). |
-| `src/settings/store.rs` | Loads and saves the enabled state of each component. |
-| `src/settings/panel.rs` | Settings panel drawn in the island (section "Settings in the island"); replaces `src/settings/window.rs`, the separate window, removed. |
-| `src/tray.rs` | Notification area icon and the access menu (Settings…, Open log, Quit). |
-| `src/island.rs` | Owns the `Components` manager and the settings panel, routes messages to them, draws components after the shape, opens the menu on right click. |
-| `build.rs` + `app.manifest` | Embeds the application manifest in the binary. |
+| `app/src/components/mod.rs` | `Component` trait, static registry of descriptors, `Components` manager (slots, enable / disable, event dispatch, drawing). |
+| `app/src/settings/store.rs` | Loads and saves the enabled state of each component. |
+| `app/src/settings/panel.rs` | Settings panel drawn in the island (section "Settings in the island"); replaces `src/settings/window.rs`, the separate window, removed. |
+| `app/src/tray.rs` | Notification area icon and the access menu (Settings…, Open log, Quit). |
+| `app/src/island.rs` | Owns the `Components` manager and the settings panel, routes messages to them, draws components after the shape, opens the menu on right click. |
+| `app/build.rs` + `app/app.manifest` | Embeds the application manifest in the binary. |
 
 ## Component model
 
@@ -153,13 +153,13 @@ The window's GitLab prompt (spec GLB, design "Settings") is kept step for step i
 
 | File | Change |
 | --- | --- |
-| `src/settings/panel.rs` | New: rows, drawing, click targets, scroll, text fields, GitLab prompt. |
+| `app/src/settings/panel.rs` | New: rows, drawing, click targets, scroll, text fields, GitLab prompt. |
 | `src/settings/window.rs` | Removed. |
-| `src/settings/mod.rs` | `mod panel` instead of `mod window`. |
-| `src/island.rs` | `App::panel`, holds, focus, keyboard, wheel, layout for the panel; `App` methods instead of the functions the window called. |
-| `src/components/mod.rs` | `Frame::gear`, `Components::set_settings`, `gear_hit`, `header_hit`, `show_tab`, `panel_data`. |
-| `src/components/pin.rs` | The gear, next to the pin. |
-| `src/components/tabs.rs` | No header highlighted while the panel is shown. |
+| `app/src/settings/mod.rs` | `mod panel` instead of `mod window`. |
+| `app/src/island.rs` | `App::panel`, holds, focus, keyboard, wheel, layout for the panel; `App` methods instead of the functions the window called. |
+| `app/src/components/mod.rs` | `Frame::gear`, `Components::set_settings`, `gear_hit`, `header_hit`, `show_tab`, `panel_data`. |
+| `app/src/components/pin.rs` | The gear, next to the pin. |
+| `app/src/components/tabs.rs` | No header highlighted while the panel is shown. |
 | `scripts/measure.ps1` | Waits for the longer `--measure-tabs` cycles (AC34). |
 
 ### Texts
