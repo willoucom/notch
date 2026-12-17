@@ -6,9 +6,13 @@
 
 use std::{
     cell::{Cell, RefCell},
+    env,
     future::poll_fn,
+    io::{self, Read},
+    process::{self, Command, Stdio},
     rc::Rc,
     task::{Poll, Waker},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -20,7 +24,7 @@ use gpui_kit::{
 };
 use notch::{
     island::{Island, open},
-    system::{LocalTime, Screen, System},
+    system::{LocalTime, NOTIFICATION_ICON_MESSAGE, Screen, System},
 };
 use windows::{
     Win32::{
@@ -31,14 +35,19 @@ use windows::{
         },
         UI::{
             HiDpi::GetDpiForWindow,
-            Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetActiveWindow, SetFocus},
+            Input::KeyboardAndMouse::{
+                GetActiveWindow, GetFocus, SetActiveWindow, SetFocus, VK_DOWN, VK_RETURN,
+            },
             WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
-                GetWindow, GetWindowLongPtrW, GetWindowRect, HTCLIENT, IsWindowVisible,
-                MA_ACTIVATE, MA_ACTIVATEANDEAT, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
-                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_TIMECHANGE, WS_CAPTION,
-                WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
-                WindowFromPoint,
+                CreateWindowExW, DestroyWindow, EndMenu, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE,
+                GetClassNameW, GetMenuItemCount, GetMenuStringW, GetWindow, GetWindowLongPtrW,
+                GetWindowRect, HMENU, HTCLIENT, HWND_TOPMOST, IsWindowVisible, MA_ACTIVATE,
+                MA_ACTIVATEANDEAT, MF_BYPOSITION, MN_GETHMENU, PostMessageW,
+                RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
+                SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_LBUTTONDOWN,
+                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMECHANGE,
+                WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+                WS_VISIBLE, WindowFromPoint,
             },
         },
     },
@@ -47,6 +56,13 @@ use windows::{
 
 const SCREEN_WIDTH: f32 = 1920.;
 const SCREEN_HEIGHT: f32 = 1080.;
+
+/// The window classes of gpui and of the menus of Windows.
+const ISLAND: &str = "Zed::Window";
+const MENU: &str = "#32768";
+
+/// The argument that makes the bench run the application alone, on fixed data.
+const APPLICATION: &str = "application";
 
 /// Set by `FixedData::end_minute`, read by the tasks of `minute_end`.
 #[derive(Default)]
@@ -59,6 +75,8 @@ struct FixedData {
     time: Cell<LocalTime>,
     theme: Theme,
     minute: Rc<Minute>,
+    /// The notification area: the window of each icon.
+    icons: RefCell<Vec<HWND>>,
 }
 
 impl FixedData {
@@ -67,6 +85,7 @@ impl FixedData {
             time: Cell::new(LocalTime { hour, minute }),
             theme,
             minute: Rc::default(),
+            icons: RefCell::default(),
         })
     }
 
@@ -83,7 +102,7 @@ impl System for FixedData {
         let screen_size = size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT));
         vec![
             Screen {
-                bounds: Bounds::new(point(px(SCREEN_WIDTH), px(200.)), screen_size),
+                bounds: Bounds::new(point(px(SCREEN_WIDTH), px(0.)), screen_size),
                 is_main: false,
             },
             Screen {
@@ -114,6 +133,14 @@ impl System for FixedData {
 
     fn accent(&self) -> Accent {
         accent()
+    }
+
+    fn add_notification_icon(&self, window: HWND) {
+        self.icons.borrow_mut().push(window);
+    }
+
+    fn remove_notification_icon(&self, window: HWND) {
+        self.icons.borrow_mut().retain(|icon| *icon != window);
     }
 }
 
@@ -195,25 +222,31 @@ async fn until(what: &str, cx: &mut AsyncApp, mut condition: impl FnMut(&mut Asy
 async fn close(window: AnyWindowHandle, cx: &mut AsyncApp) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .expect("the window is open");
-    until("the window closes", cx, |_| visible_windows().is_empty()).await;
+    until("the window closes", cx, |_| {
+        visible_windows(ISLAND).is_empty()
+    })
+    .await;
 }
 
 unsafe extern "system" fn collect(window: HWND, windows: LPARAM) -> BOOL {
-    let mut class = [0; 32];
-    let length = unsafe { GetClassNameW(window, &mut class) } as usize;
-    let of_gpui = String::from_utf16_lossy(&class[..length]) == "Zed::Window";
-    if of_gpui && unsafe { IsWindowVisible(window) }.as_bool() {
+    if unsafe { IsWindowVisible(window) }.as_bool() {
         unsafe { (*(windows.0 as *mut Vec<HWND>)).push(window) };
     }
     true.into()
 }
 
-/// The visible windows that gpui opened: Windows adds its own input indicator to
-/// the desktop of the bench.
-fn visible_windows() -> Vec<HWND> {
+fn class(window: HWND) -> String {
+    let mut class = [0; 32];
+    let length = unsafe { GetClassNameW(window, &mut class) } as usize;
+    String::from_utf16_lossy(&class[..length])
+}
+
+/// The visible windows of `class`.
+fn visible_windows(of_class: &str) -> Vec<HWND> {
     let mut windows = Vec::new();
     // Fails on a desktop without any window.
     let _ = unsafe { EnumDesktopWindows(None, Some(collect), LPARAM(&raw mut windows as isize)) };
+    windows.retain(|window| class(*window) == of_class);
     windows
 }
 
@@ -231,13 +264,13 @@ struct RunningIsland {
 
 impl RunningIsland {
     async fn start(data: &Rc<FixedData>, cx: &mut AsyncApp) -> Self {
-        let before = visible_windows();
+        let before = visible_windows(ISLAND);
         let data = data.clone();
         let window = cx
             .update(|cx| open(data, cx))
             .await
             .expect("the application starts");
-        let new = visible_windows()
+        let new = visible_windows(ISLAND)
             .into_iter()
             .filter(|window| !before.contains(window))
             .collect::<Vec<_>>();
@@ -257,19 +290,33 @@ impl RunningIsland {
     }
 }
 
-/// Clicks in the middle of `place` as Windows does, without moving the mouse:
-/// returns the window that receives the click.
-fn click(place: RECT) -> HWND {
-    let middle = POINT {
+fn middle(place: RECT) -> POINT {
+    POINT {
         x: (place.left + place.right) / 2,
         y: (place.top + place.bottom) / 2,
-    };
+    }
+}
+
+/// A position as the messages of the mouse hold it.
+fn packed(position: POINT) -> isize {
+    (position.y as isize) << 16 | position.x as isize
+}
+
+/// The window that a click at `pointer` reaches, and the place of the click in
+/// this window.
+fn target(pointer: POINT) -> (HWND, LPARAM) {
+    let window = unsafe { WindowFromPoint(pointer) };
+    let mut client = pointer;
+    assert!(unsafe { ScreenToClient(window, &mut client) }.as_bool());
+    (window, LPARAM(packed(client)))
+}
+
+/// Left-clicks in the middle of `place` as Windows does, without moving the
+/// mouse: returns the window that receives the click.
+fn click(place: RECT) -> HWND {
     let hit = LPARAM((WM_LBUTTONDOWN as isize) << 16 | HTCLIENT as isize);
+    let (window, position) = target(middle(place));
     unsafe {
-        let window = WindowFromPoint(middle);
-        let mut client = middle;
-        assert!(ScreenToClient(window, &mut client).as_bool());
-        let position = LPARAM((client.y as isize) << 16 | client.x as isize);
         let answer = SendMessageW(
             window,
             WM_MOUSEACTIVATE,
@@ -283,6 +330,55 @@ fn click(place: RECT) -> HWND {
         SendMessageW(window, WM_LBUTTONUP, None, Some(position));
         window
     }
+}
+
+/// The messages are posted: an open menu holds the thread of the application.
+fn post(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) {
+    unsafe { PostMessageW(Some(window), message, wparam, lparam) }
+        .expect("the window receives the message");
+}
+
+/// Right-clicks at `pointer` without moving the mouse: returns the window that
+/// receives the click.
+fn right_click(pointer: POINT) -> HWND {
+    let (window, position) = target(pointer);
+    post(window, WM_RBUTTONDOWN, WPARAM(2), position);
+    post(window, WM_RBUTTONUP, WPARAM(0), position);
+    window
+}
+
+/// Right-clicks, at `pointer`, the notification icon added with `window`.
+fn right_click_icon(window: HWND, pointer: POINT) {
+    post(
+        window,
+        NOTIFICATION_ICON_MESSAGE,
+        WPARAM(packed(pointer) as usize),
+        LPARAM(WM_RBUTTONUP as isize),
+    );
+}
+
+/// Waits for the menu, then checks its place and its single item.
+async fn opened_menu(pointer: POINT, cx: &mut AsyncApp) -> HWND {
+    until("the menu opens", cx, |_| !visible_windows(MENU).is_empty()).await;
+    let menus = visible_windows(MENU);
+    assert_eq!(menus.len(), 1, "a single menu is open");
+    let place = rect(menus[0]);
+    assert_eq!((place.left, place.top), (pointer.x, pointer.y));
+
+    let mut text = [0; 32];
+    let text = unsafe {
+        let menu = HMENU(SendMessageW(menus[0], MN_GETHMENU, None, None).0 as *mut _);
+        assert_eq!(GetMenuItemCount(Some(menu)), 1);
+        let length = GetMenuStringW(menu, 0, Some(&mut text), MF_BYPOSITION);
+        String::from_utf16_lossy(&text[..length as usize])
+    };
+    assert_eq!(text, "Quit");
+    menus[0]
+}
+
+async fn close_menu(cx: &mut AsyncApp) {
+    unsafe { EndMenu() }.expect("a menu is open");
+    until("the menu closes", cx, |_| visible_windows(MENU).is_empty()).await;
 }
 
 struct OtherWindow(HWND);
@@ -352,6 +448,25 @@ fn is_covered(window: HWND) -> bool {
     false
 }
 
+/// Whether `window` is above `other`.
+fn is_above(window: HWND, other: HWND) -> bool {
+    let mut above = unsafe { GetWindow(other, GW_HWNDPREV) };
+    while let Ok(current) = above {
+        if current == window {
+            return true;
+        }
+        above = unsafe { GetWindow(current, GW_HWNDPREV) };
+    }
+    false
+}
+
+/// Windows leaves the tool windows out of the taskbar and of Alt+Tab.
+fn assert_is_tool_window(window: HWND) {
+    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    assert_ne!(style & WS_EX_TOOLWINDOW.0, 0);
+    assert_eq!(style & WS_EX_APPWINDOW.0, 0);
+}
+
 async fn island_t1(cx: &mut AsyncApp) {
     let app = RunningIsland::start(&FixedData::new(9, 5, Theme::Light), cx).await;
     let place = rect(app.hwnd);
@@ -389,9 +504,8 @@ async fn island_t4(cx: &mut AsyncApp) {
     let place = rect(app.hwnd);
     let below = OtherWindow::new(WINDOW_EX_STYLE(0), WINDOW_STYLE(0), place);
     let active = OtherWindow::active();
-    assert_eq!(click(place), below.0, "the window below receives the click");
-    below.assert_has_focus();
-    assert!(!is_covered(app.hwnd), "the island is displayed in full");
+    assert_eq!(click(place), app.hwnd, "the island receives the click");
+    active.assert_has_focus();
     drop(active);
     drop(below);
     close(app.window.into(), cx).await;
@@ -399,10 +513,132 @@ async fn island_t4(cx: &mut AsyncApp) {
 
 async fn island_t5(cx: &mut AsyncApp) {
     let app = RunningIsland::start(&FixedData::new(9, 5, Theme::Light), cx).await;
-    // Windows leaves the tool windows out of the taskbar and of Alt+Tab.
-    let style = unsafe { GetWindowLongPtrW(app.hwnd, GWL_EXSTYLE) } as u32;
-    assert_ne!(style & WS_EX_TOOLWINDOW.0, 0);
-    assert_eq!(style & WS_EX_APPWINDOW.0, 0);
+    assert_is_tool_window(app.hwnd);
+    close(app.window.into(), cx).await;
+}
+
+async fn island_t8(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    assert_eq!(*data.icons.borrow(), [app.hwnd]);
+    close(app.window.into(), cx).await;
+}
+
+async fn island_t9(cx: &mut AsyncApp) {
+    let app = RunningIsland::start(&FixedData::new(9, 5, Theme::Light), cx).await;
+    let place = rect(app.hwnd);
+    let below = OtherWindow::new(WINDOW_EX_STYLE(0), WINDOW_STYLE(0), place);
+    let pointer = middle(place);
+    assert_eq!(
+        right_click(pointer),
+        app.hwnd,
+        "the island receives the click"
+    );
+    let menu = opened_menu(pointer, cx).await;
+
+    // The order of the windows is only final once the island has reacted to a
+    // window placed above it. Activating this window would close the menu.
+    unsafe {
+        SetWindowPos(
+            below.0,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    }
+    .expect("the window below the island can be moved");
+    until("the island comes back to the front", cx, |_| {
+        is_above(app.hwnd, below.0)
+    })
+    .await;
+    assert!(is_above(menu, app.hwnd), "the menu is above the island");
+    assert!(!is_covered(menu), "the menu is displayed in full");
+    assert_is_tool_window(app.hwnd);
+
+    close_menu(cx).await;
+    drop(below);
+    close(app.window.into(), cx).await;
+}
+
+async fn island_t10(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    let icon = data.icons.borrow()[0];
+    let pointer = POINT { x: 400, y: 300 };
+    right_click_icon(icon, pointer);
+    opened_menu(pointer, cx).await;
+    close_menu(cx).await;
+    close(app.window.into(), cx).await;
+}
+
+/// Tests T11 and T12: `right_click` opens the menu of the island it is given,
+/// and returns the place of the mouse pointer.
+async fn quits(right_click: impl Fn(HWND) -> POINT, cx: &mut AsyncApp) {
+    let mut application = Command::new(env::current_exe().expect("the bench has a path"))
+        .arg(APPLICATION)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the application starts");
+    until("the island is displayed", cx, |_| {
+        !visible_windows(ISLAND).is_empty()
+    })
+    .await;
+    let island = visible_windows(ISLAND)[0];
+    let pointer = right_click(island);
+    opened_menu(pointer, cx).await;
+    for key in [VK_DOWN, VK_RETURN] {
+        post(island, WM_KEYDOWN, WPARAM(key.0.into()), LPARAM(0));
+    }
+
+    until("the process ends", cx, |_| {
+        let status = application.try_wait().expect("the process can be read");
+        status.is_some_and(|status| {
+            assert!(status.success(), "{status}");
+            true
+        })
+    })
+    .await;
+    assert!(visible_windows(ISLAND).is_empty());
+    let mut output = String::new();
+    application
+        .stdout
+        .take()
+        .expect("the output is piped")
+        .read_to_string(&mut output)
+        .expect("the output can be read");
+    assert_eq!(output.trim(), "0 notification icons");
+}
+
+/// Runs the application for `quits`, then prints what is left in the
+/// notification area.
+fn run_application() {
+    // The process does not outlive a bench that fails.
+    thread::spawn(|| {
+        let _ = io::stdin().read_to_end(&mut Vec::new());
+        process::exit(1);
+    });
+    let data = FixedData::new(9, 5, Theme::Light);
+    notch::run(data.clone());
+    println!("{} notification icons", data.icons.borrow().len());
+}
+
+async fn island_t13(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    data.icons.borrow_mut().clear();
+    unsafe {
+        let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
+        SendMessageW(app.hwnd, taskbar_created, None, None);
+    }
+    until("the icon is displayed again", cx, |_| {
+        !data.icons.borrow().is_empty()
+    })
+    .await;
+    assert_eq!(*data.icons.borrow(), [app.hwnd]);
     close(app.window.into(), cx).await;
 }
 
@@ -455,6 +691,32 @@ async fn run(cx: &mut AsyncApp) {
     check!("island T5", island_t5(cx));
     check!("island T6, clock T1", displays_0905(Theme::Light, cx));
     check!("island T7, clock T2", displays_0905(Theme::Dark, cx));
+    check!("island T8", island_t8(cx));
+    check!("island T9", island_t9(cx));
+    check!("island T10", island_t10(cx));
+    check!(
+        "island T11",
+        quits(
+            |island| {
+                let pointer = middle(rect(island));
+                assert_eq!(right_click(pointer), island);
+                pointer
+            },
+            cx
+        )
+    );
+    check!(
+        "island T12",
+        quits(
+            |island| {
+                let pointer = POINT { x: 400, y: 300 };
+                right_click_icon(island, pointer);
+                pointer
+            },
+            cx
+        )
+    );
+    check!("island T13", island_t13(cx));
     check!(
         "clock T3, the minute ends",
         clock_t3(|data, _| data.end_minute(), cx)
@@ -483,6 +745,15 @@ fn main() {
         .expect("the bench creates its desktop");
         SetThreadDesktop(desktop).expect("the bench moves to its desktop");
     }
+    if env::args().nth(1).as_deref() == Some(APPLICATION) {
+        return run_application();
+    }
+    // `until` cannot end a test that blocks the thread of the application.
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(60));
+        eprintln!("the bench is blocked");
+        process::exit(1);
+    });
     gpui_kit::application().run(|cx| {
         cx.set_quit_mode(QuitMode::Explicit);
         design_system::init(cx);

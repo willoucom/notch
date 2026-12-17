@@ -76,7 +76,7 @@ cargo run --release --manifest-path V2/Cargo.toml
 cargo test --manifest-path V2/Cargo.toml
 ```
 
-It has no command to quit: end the `notch.exe` process. The tests run on a separate Windows desktop: they show nothing on the screen and take neither the focus nor the mouse.
+To quit it, right-click the island or its icon in the notification area, then choose `Quit`. The tests run on a separate Windows desktop: they show nothing on the screen and take neither the focus nor the mouse.
 
 ## 4. Build the installer
 

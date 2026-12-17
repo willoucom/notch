@@ -4506,6 +4506,7 @@ name = "notch"
 version = "0.1.0"
 dependencies = [
  "design-system",
+ "embed-resource",
  "gpui-kit",
  "raw-window-handle",
  "windows 0.62.2",
