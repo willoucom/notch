@@ -1,5 +1,6 @@
 //! The test bench: runs the application on fixed data and checks the tests of
-//! `specs-v2/structural/island.md` and `specs-v2/domain/clock.md`.
+//! `specs-v2/structural/island.md`, `specs-v2/structural/panel.md` and
+//! `specs-v2/domain/clock.md`.
 //!
 //! The windows are real, on a desktop of their own: the bench shows nothing on
 //! the screen of the user and takes neither their focus nor their mouse.
@@ -16,16 +17,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-use design_system::{Accent, Color, Theme, island::island, typography::CAPTION};
+use design_system::{Accent, Color, Theme, island::island, panel::panel, typography::CAPTION};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, AsyncApp, Bounds, Context, IntoElement, ParentElement,
-    QuitMode, Render, Styled, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, div, point, px, rgb, size,
+    Pixels, QuitMode, Render, Size, Styled, Task, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, div, point, px, rgb, size,
 };
 use notch::{
-    island::{Island, open},
+    island::Island,
+    open,
+    panel::Panel,
     system::{LocalTime, NOTIFICATION_ICON_MESSAGE, Screen, System},
 };
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::{
     Win32::{
         Foundation::{GENERIC_ALL, HWND, LPARAM, POINT, RECT, WPARAM},
@@ -34,9 +38,10 @@ use windows::{
             CreateDesktopW, DESKTOP_CONTROL_FLAGS, EnumDesktopWindows, SetThreadDesktop,
         },
         UI::{
+            Controls::WM_MOUSELEAVE,
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
-                GetActiveWindow, GetFocus, SetActiveWindow, SetFocus, VK_DOWN, VK_RETURN,
+                GetActiveWindow, GetFocus, SetActiveWindow, SetFocus, VK_DOWN, VK_ESCAPE, VK_RETURN,
             },
             WindowsAndMessaging::{
                 CreateWindowExW, DestroyWindow, EndMenu, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE,
@@ -45,9 +50,9 @@ use windows::{
                 MA_ACTIVATEANDEAT, MF_BYPOSITION, MN_GETHMENU, PostMessageW,
                 RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
                 SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_LBUTTONDOWN,
-                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMECHANGE,
-                WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
-                WS_VISIBLE, WindowFromPoint,
+                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                WM_TIMECHANGE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                WS_OVERLAPPEDWINDOW, WS_VISIBLE, WindowFromPoint,
             },
         },
     },
@@ -57,9 +62,13 @@ use windows::{
 const SCREEN_WIDTH: f32 = 1920.;
 const SCREEN_HEIGHT: f32 = 1080.;
 
-/// The window classes of gpui and of the menus of Windows.
-const ISLAND: &str = "Zed::Window";
+/// The window classes of gpui, for the island and the panel, and of the menus of
+/// Windows.
+const SURFACE: &str = "Zed::Window";
 const MENU: &str = "#32768";
+
+/// A position of the mouse pointer outside the island and the panel.
+const OUTSIDE: POINT = POINT { x: 400, y: 300 };
 
 /// The argument that makes the bench run the application alone, on fixed data.
 const APPLICATION: &str = "application";
@@ -71,10 +80,20 @@ struct Minute {
     waker: RefCell<Option<Waker>>,
 }
 
+#[derive(Clone, Copy)]
+enum Pointer {
+    At(POINT),
+    OverIsland,
+}
+
 struct FixedData {
     time: Cell<LocalTime>,
     theme: Theme,
     minute: Rc<Minute>,
+    pointer: Cell<Pointer>,
+    /// The window, of the island or of the panel, that received the last move
+    /// of the mouse pointer.
+    pointed: Cell<Option<HWND>>,
     /// The notification area: the window of each icon.
     icons: RefCell<Vec<HWND>>,
 }
@@ -85,8 +104,28 @@ impl FixedData {
             time: Cell::new(LocalTime { hour, minute }),
             theme,
             minute: Rc::default(),
+            pointer: Cell::new(Pointer::At(OUTSIDE)),
+            pointed: Cell::default(),
             icons: RefCell::default(),
         })
+    }
+
+    /// Moves the mouse pointer of the test bench, and sends what Windows sends
+    /// when the one of the user moves.
+    fn move_pointer(&self, to: POINT) {
+        self.pointer.set(Pointer::At(to));
+        let reached = surface_at(to);
+        let left = self.pointed.replace(reached);
+        unsafe {
+            if let Some(left) = left
+                && Some(left) != reached
+            {
+                SendMessageW(left, WM_MOUSELEAVE, None, None);
+            }
+            if let Some(reached) = reached {
+                SendMessageW(reached, WM_MOUSEMOVE, None, Some(target(to).1));
+            }
+        }
     }
 
     fn end_minute(&self) {
@@ -135,6 +174,17 @@ impl System for FixedData {
         accent()
     }
 
+    fn mouse_pointer(&self) -> Option<POINT> {
+        match self.pointer.get() {
+            Pointer::At(position) => Some(position),
+            // The notification icon belongs to the window of the island.
+            Pointer::OverIsland => {
+                let icons = self.icons.borrow();
+                icons.first().map(|island| middle(rect(*island)))
+            }
+        }
+    }
+
     fn add_notification_icon(&self, window: HWND) {
         self.icons.borrow_mut().push(window);
     }
@@ -177,6 +227,17 @@ impl Render for Expected {
     }
 }
 
+/// What the spec of the panel expects, built from the design system alone.
+struct ExpectedPanel {
+    theme: Theme,
+}
+
+impl Render for ExpectedPanel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        panel(self.theme, &accent())
+    }
+}
+
 type Image = Vec<u8>;
 
 fn capture(window: AnyWindowHandle, cx: &mut AsyncApp) -> Image {
@@ -187,10 +248,18 @@ fn capture(window: AnyWindowHandle, cx: &mut AsyncApp) -> Image {
 }
 
 async fn expected_image(time: &'static str, theme: Theme, cx: &mut AsyncApp) -> Image {
+    image(Expected { time, theme }, size(px(200.), px(32.)), cx).await
+}
+
+async fn expected_panel(theme: Theme, cx: &mut AsyncApp) -> Image {
+    image(ExpectedPanel { theme }, size(px(400.), px(96.)), cx).await
+}
+
+async fn image(view: impl Render, size: Size<Pixels>, cx: &mut AsyncApp) -> Image {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(0.), px(0.)),
-            size(px(200.), px(32.)),
+            size,
         ))),
         titlebar: None,
         focus: false,
@@ -199,7 +268,7 @@ async fn expected_image(time: &'static str, theme: Theme, cx: &mut AsyncApp) -> 
         ..Default::default()
     };
     let window = cx
-        .open_window(options, move |_, cx| cx.new(|_| Expected { time, theme }))
+        .open_window(options, move |_, cx| cx.new(|_| view))
         .await
         .expect("the reference window opens");
     let image = capture(window.into(), cx);
@@ -219,11 +288,19 @@ async fn until(what: &str, cx: &mut AsyncApp, mut condition: impl FnMut(&mut Asy
     }
 }
 
+/// Lets the application handle the events it has already received: it handles
+/// each of them in a few successive tasks.
+async fn settle(cx: &mut AsyncApp) {
+    for _ in 0..10 {
+        cx.spawn(async |_| {}).await;
+    }
+}
+
 async fn close(window: AnyWindowHandle, cx: &mut AsyncApp) {
     cx.update_window(window, |_, window, _| window.remove_window())
         .expect("the window is open");
     until("the window closes", cx, |_| {
-        visible_windows(ISLAND).is_empty()
+        visible_windows(SURFACE).is_empty()
     })
     .await;
 }
@@ -256,21 +333,40 @@ fn rect(window: HWND) -> RECT {
     rect
 }
 
+fn is_visible(window: HWND) -> bool {
+    unsafe { IsWindowVisible(window) }.as_bool()
+}
+
+fn native(window: AnyWindowHandle, cx: &mut AsyncApp) -> HWND {
+    let handle = cx
+        .update_window(window, |_, window, _| {
+            HasWindowHandle::window_handle(window).map(|handle| handle.as_raw())
+        })
+        .expect("the window is open")
+        .expect("an open window has a handle");
+    let RawWindowHandle::Win32(handle) = handle else {
+        unreachable!("the application runs on Windows");
+    };
+    HWND(handle.hwnd.get() as *mut _)
+}
+
 /// The running application.
 struct RunningIsland {
     window: WindowHandle<Island>,
     hwnd: HWND,
+    panel_window: WindowHandle<Panel>,
+    panel: HWND,
 }
 
 impl RunningIsland {
     async fn start(data: &Rc<FixedData>, cx: &mut AsyncApp) -> Self {
-        let before = visible_windows(ISLAND);
+        let before = visible_windows(SURFACE);
         let data = data.clone();
-        let window = cx
+        let (window, panel_window) = cx
             .update(|cx| open(data, cx))
             .await
             .expect("the application starts");
-        let new = visible_windows(ISLAND)
+        let new = visible_windows(SURFACE)
             .into_iter()
             .filter(|window| !before.contains(window))
             .collect::<Vec<_>>();
@@ -278,7 +374,34 @@ impl RunningIsland {
         Self {
             window,
             hwnd: new[0],
+            panel_window,
+            panel: native(panel_window.into(), cx),
         }
+    }
+
+    async fn close(self, cx: &mut AsyncApp) {
+        cx.update_window(self.panel_window.into(), |_, window, _| {
+            window.remove_window()
+        })
+        .expect("the panel is open");
+        close(self.window.into(), cx).await;
+    }
+
+    /// Moves the mouse pointer over the island, which displays the panel.
+    async fn display_panel(&self, data: &FixedData, cx: &mut AsyncApp) {
+        assert!(!is_visible(self.panel), "the panel is not displayed");
+        data.move_pointer(middle(rect(self.hwnd)));
+        let panel = self.panel;
+        until("the panel is displayed", cx, |_| is_visible(panel)).await;
+    }
+
+    async fn displays_panel(&self, expected: &Image, cx: &mut AsyncApp) {
+        let window = self.panel_window.into();
+        until("the panel has its appearance", cx, |cx| {
+            capture(window, cx) == *expected
+        })
+        .await;
+        assert_has_place_and_no_frame(self.panel, 400., 96.);
     }
 
     async fn displays(&self, time: &'static str, expected: &Image, cx: &mut AsyncApp) {
@@ -297,6 +420,42 @@ fn middle(place: RECT) -> POINT {
     }
 }
 
+/// A point of the panel: the island does not cover it.
+fn panel_point(panel: HWND) -> POINT {
+    let place = rect(panel);
+    POINT {
+        x: middle(place).x,
+        y: place.bottom - 10,
+    }
+}
+
+/// The window of the island or of the panel at `position`.
+fn surface_at(position: POINT) -> Option<HWND> {
+    let window = unsafe { WindowFromPoint(position) };
+    (class(window) == SURFACE).then_some(window)
+}
+
+/// Checks the size of `window`, in epx, and that it has no frame: the images do
+/// not contain the frame that Windows gives to a window with a caption.
+fn assert_has_place_and_no_frame(window: HWND, width: f32, height: f32) {
+    let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
+    assert_eq!(style & WS_CAPTION.0, 0);
+    let scale = unsafe { GetDpiForWindow(window) } as f32 / 96.;
+    let place = rect(window);
+    assert_eq!(place.right - place.left, (width * scale).round() as i32);
+    assert_eq!(place.bottom - place.top, (height * scale).round() as i32);
+}
+
+/// Checks that `window` touches the top edge of the main screen, at the same
+/// distance from its left and right edges.
+fn assert_is_centered(window: HWND) {
+    let place = rect(window);
+    let scale = unsafe { GetDpiForWindow(window) } as f32 / 96.;
+    let screen_right = (SCREEN_WIDTH * scale).round() as i32;
+    assert_eq!(place.top, 0);
+    assert_eq!(place.left, screen_right - place.right);
+}
+
 /// A position as the messages of the mouse hold it.
 fn packed(position: POINT) -> isize {
     (position.y as isize) << 16 | position.x as isize
@@ -311,11 +470,11 @@ fn target(pointer: POINT) -> (HWND, LPARAM) {
     (window, LPARAM(packed(client)))
 }
 
-/// Left-clicks in the middle of `place` as Windows does, without moving the
-/// mouse: returns the window that receives the click.
-fn click(place: RECT) -> HWND {
+/// Left-clicks at `pointer` as Windows does, without moving the mouse: returns
+/// the window that receives the click.
+fn click(pointer: POINT) -> HWND {
     let hit = LPARAM((WM_LBUTTONDOWN as isize) << 16 | HTCLIENT as isize);
-    let (window, position) = target(middle(place));
+    let (window, position) = target(pointer);
     unsafe {
         let answer = SendMessageW(
             window,
@@ -421,6 +580,22 @@ impl OtherWindow {
         window
     }
 
+    /// Places the window above all the others, without activating it.
+    fn raise(&self) {
+        unsafe {
+            SetWindowPos(
+                self.0,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        }
+        .expect("the other window can be moved");
+    }
+
     fn assert_has_focus(&self) {
         assert_eq!(unsafe { GetActiveWindow() }, self.0);
         assert_eq!(unsafe { GetFocus() }, self.0);
@@ -438,9 +613,10 @@ fn is_covered(window: HWND) -> bool {
     let place = rect(window);
     let mut above = unsafe { GetWindow(window, GW_HWNDPREV) };
     while let Ok(other) = above {
-        let visible = unsafe { IsWindowVisible(other) }.as_bool();
         let mut common = RECT::default();
-        if visible && unsafe { IntersectRect(&mut common, &place, &rect(other)) }.as_bool() {
+        if is_visible(other)
+            && unsafe { IntersectRect(&mut common, &place, &rect(other)) }.as_bool()
+        {
             return true;
         }
         above = unsafe { GetWindow(other, GW_HWNDPREV) };
@@ -469,12 +645,8 @@ fn assert_is_tool_window(window: HWND) {
 
 async fn island_t1(cx: &mut AsyncApp) {
     let app = RunningIsland::start(&FixedData::new(9, 5, Theme::Light), cx).await;
-    let place = rect(app.hwnd);
-    let scale = unsafe { GetDpiForWindow(app.hwnd) } as f32 / 96.;
-    let screen_right = (SCREEN_WIDTH * scale).round() as i32;
-    assert_eq!(place.top, 0);
-    assert_eq!(place.left, screen_right - place.right);
-    close(app.window.into(), cx).await;
+    assert_is_centered(app.hwnd);
+    app.close(cx).await;
 }
 
 async fn island_t2(cx: &mut AsyncApp) {
@@ -486,7 +658,7 @@ async fn island_t2(cx: &mut AsyncApp) {
     })
     .await;
     drop(other);
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 async fn island_t3(cx: &mut AsyncApp) {
@@ -496,7 +668,7 @@ async fn island_t3(cx: &mut AsyncApp) {
     app.displays("09:05", &expected, cx).await;
     other.assert_has_focus();
     drop(other);
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 async fn island_t4(cx: &mut AsyncApp) {
@@ -504,24 +676,28 @@ async fn island_t4(cx: &mut AsyncApp) {
     let place = rect(app.hwnd);
     let below = OtherWindow::new(WINDOW_EX_STYLE(0), WINDOW_STYLE(0), place);
     let active = OtherWindow::active();
-    assert_eq!(click(place), app.hwnd, "the island receives the click");
+    assert_eq!(
+        click(middle(place)),
+        app.hwnd,
+        "the island receives the click"
+    );
     active.assert_has_focus();
     drop(active);
     drop(below);
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 async fn island_t5(cx: &mut AsyncApp) {
     let app = RunningIsland::start(&FixedData::new(9, 5, Theme::Light), cx).await;
     assert_is_tool_window(app.hwnd);
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 async fn island_t8(cx: &mut AsyncApp) {
     let data = FixedData::new(9, 5, Theme::Light);
     let app = RunningIsland::start(&data, cx).await;
     assert_eq!(*data.icons.borrow(), [app.hwnd]);
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 async fn island_t9(cx: &mut AsyncApp) {
@@ -538,18 +714,7 @@ async fn island_t9(cx: &mut AsyncApp) {
 
     // The order of the windows is only final once the island has reacted to a
     // window placed above it. Activating this window would close the menu.
-    unsafe {
-        SetWindowPos(
-            below.0,
-            Some(HWND_TOPMOST),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        )
-    }
-    .expect("the window below the island can be moved");
+    below.raise();
     until("the island comes back to the front", cx, |_| {
         is_above(app.hwnd, below.0)
     })
@@ -560,7 +725,7 @@ async fn island_t9(cx: &mut AsyncApp) {
 
     close_menu(cx).await;
     drop(below);
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 async fn island_t10(cx: &mut AsyncApp) {
@@ -571,12 +736,13 @@ async fn island_t10(cx: &mut AsyncApp) {
     right_click_icon(icon, pointer);
     opened_menu(pointer, cx).await;
     close_menu(cx).await;
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
-/// Tests T11 and T12: `right_click` opens the menu of the island it is given,
-/// and returns the place of the mouse pointer.
-async fn quits(right_click: impl Fn(HWND) -> POINT, cx: &mut AsyncApp) {
+/// Tests T11 and T12 of the island, T13 of the panel: `right_click` opens the
+/// menu of the application whose island it is given, and returns the place of
+/// the mouse pointer.
+async fn quits(right_click: impl AsyncFn(HWND, &mut AsyncApp) -> POINT, cx: &mut AsyncApp) {
     let mut application = Command::new(env::current_exe().expect("the bench has a path"))
         .arg(APPLICATION)
         .stdin(Stdio::piped())
@@ -584,11 +750,11 @@ async fn quits(right_click: impl Fn(HWND) -> POINT, cx: &mut AsyncApp) {
         .spawn()
         .expect("the application starts");
     until("the island is displayed", cx, |_| {
-        !visible_windows(ISLAND).is_empty()
+        !visible_windows(SURFACE).is_empty()
     })
     .await;
-    let island = visible_windows(ISLAND)[0];
-    let pointer = right_click(island);
+    let island = visible_windows(SURFACE)[0];
+    let pointer = right_click(island, cx).await;
     opened_menu(pointer, cx).await;
     for key in [VK_DOWN, VK_RETURN] {
         post(island, WM_KEYDOWN, WPARAM(key.0.into()), LPARAM(0));
@@ -602,7 +768,7 @@ async fn quits(right_click: impl Fn(HWND) -> POINT, cx: &mut AsyncApp) {
         })
     })
     .await;
-    assert!(visible_windows(ISLAND).is_empty());
+    assert!(visible_windows(SURFACE).is_empty());
     let mut output = String::new();
     application
         .stdout
@@ -622,6 +788,7 @@ fn run_application() {
         process::exit(1);
     });
     let data = FixedData::new(9, 5, Theme::Light);
+    data.pointer.set(Pointer::OverIsland);
     notch::run(data.clone());
     println!("{} notification icons", data.icons.borrow().len());
 }
@@ -639,7 +806,7 @@ async fn island_t13(cx: &mut AsyncApp) {
     })
     .await;
     assert_eq!(*data.icons.borrow(), [app.hwnd]);
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 /// Tests T6 and T7 of the island, T1 and T2 of the clock.
@@ -650,15 +817,164 @@ async fn displays_0905(theme: Theme, cx: &mut AsyncApp) {
 
     let app = RunningIsland::start(&FixedData::new(9, 5, theme), cx).await;
     app.displays("09:05", &expected, cx).await;
-    // The frame that Windows gives to a window with a caption is not part of
-    // the images.
-    let style = unsafe { GetWindowLongPtrW(app.hwnd, GWL_STYLE) } as u32;
-    assert_eq!(style & WS_CAPTION.0, 0);
-    let scale = unsafe { GetDpiForWindow(app.hwnd) } as f32 / 96.;
-    let place = rect(app.hwnd);
-    assert_eq!(place.right - place.left, (200. * scale).round() as i32);
-    assert_eq!(place.bottom - place.top, (32. * scale).round() as i32);
-    close(app.window.into(), cx).await;
+    assert_has_place_and_no_frame(app.hwnd, 200., 32.);
+    app.close(cx).await;
+}
+
+async fn panel_t1(cx: &mut AsyncApp) {
+    let expected = expected_panel(Theme::Light, cx).await;
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    let other = OtherWindow::active();
+    let island_place = rect(app.hwnd);
+    app.display_panel(&data, cx).await;
+    app.displays_panel(&expected, cx).await;
+    assert_is_centered(app.panel);
+    assert!(is_above(app.hwnd, app.panel));
+    assert!(!is_covered(app.hwnd), "the island is displayed in full");
+    assert_eq!(rect(app.hwnd), island_place);
+    other.assert_has_focus();
+    assert_is_tool_window(app.panel);
+    drop(other);
+    app.close(cx).await;
+}
+
+async fn panel_t2(cx: &mut AsyncApp) {
+    let expected = expected_panel(Theme::Dark, cx).await;
+    let data = FixedData::new(9, 5, Theme::Dark);
+    let app = RunningIsland::start(&data, cx).await;
+    app.display_panel(&data, cx).await;
+    app.displays_panel(&expected, cx).await;
+    app.close(cx).await;
+}
+
+async fn panel_t3(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    app.display_panel(&data, cx).await;
+    data.move_pointer(panel_point(app.panel));
+    settle(cx).await;
+    assert!(is_visible(app.panel));
+    app.close(cx).await;
+}
+
+async fn panel_t4(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    let other = OtherWindow::active();
+    let island_place = rect(app.hwnd);
+    app.display_panel(&data, cx).await;
+    data.move_pointer(panel_point(app.panel));
+    settle(cx).await;
+    data.move_pointer(OUTSIDE);
+    until("the panel disappears", cx, |_| !is_visible(app.panel)).await;
+    assert!(is_visible(app.hwnd));
+    assert_eq!(rect(app.hwnd), island_place);
+    other.assert_has_focus();
+    assert_is_tool_window(app.panel);
+    drop(other);
+    app.close(cx).await;
+}
+
+async fn panel_t5(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    data.move_pointer(panel_point(app.panel));
+    settle(cx).await;
+    assert!(!is_visible(app.panel));
+    app.close(cx).await;
+}
+
+/// Tests T6, T7 and T8: the menu is opened at the point of the application that
+/// `pointer` gives.
+async fn panel_stays_with_menu(pointer: impl Fn(&RunningIsland) -> POINT, cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    app.display_panel(&data, cx).await;
+    let pointer = pointer(&app);
+    data.move_pointer(pointer);
+    right_click(pointer);
+    opened_menu(pointer, cx).await;
+    data.move_pointer(OUTSIDE);
+    settle(cx).await;
+    assert!(is_visible(app.panel));
+
+    post(app.hwnd, WM_KEYDOWN, WPARAM(VK_ESCAPE.0.into()), LPARAM(0));
+    until("the menu closes", cx, |_| visible_windows(MENU).is_empty()).await;
+    until("the panel disappears", cx, |_| !is_visible(app.panel)).await;
+    app.close(cx).await;
+}
+
+async fn panel_t9(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    right_click_icon(app.hwnd, OUTSIDE);
+    opened_menu(OUTSIDE, cx).await;
+    settle(cx).await;
+    assert!(!is_visible(app.panel));
+    close_menu(cx).await;
+    app.close(cx).await;
+}
+
+async fn panel_t10(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    app.display_panel(&data, cx).await;
+    let other = OtherWindow::new(WS_EX_TOPMOST, WINDOW_STYLE(0), rect(app.panel));
+    assert!(is_above(other.0, app.panel), "the window covers the panel");
+    until("the panel comes back to the front", cx, |_| {
+        is_above(app.panel, other.0)
+    })
+    .await;
+    assert!(is_visible(app.panel));
+    assert!(is_above(app.hwnd, app.panel));
+    assert!(!is_covered(app.hwnd), "the island is displayed in full");
+    drop(other);
+    app.close(cx).await;
+}
+
+async fn panel_t11(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    app.display_panel(&data, cx).await;
+    let below = OtherWindow::new(WINDOW_EX_STYLE(0), WINDOW_STYLE(0), rect(app.panel));
+    let active = OtherWindow::active();
+    let pointer = panel_point(app.panel);
+    data.move_pointer(pointer);
+    assert_eq!(click(pointer), app.panel, "the panel receives the click");
+    settle(cx).await;
+    active.assert_has_focus();
+    drop(active);
+    drop(below);
+    app.close(cx).await;
+}
+
+async fn panel_t12(cx: &mut AsyncApp) {
+    let data = FixedData::new(9, 5, Theme::Light);
+    let app = RunningIsland::start(&data, cx).await;
+    app.display_panel(&data, cx).await;
+    let below = OtherWindow::new(WINDOW_EX_STYLE(0), WINDOW_STYLE(0), rect(app.panel));
+    let pointer = panel_point(app.panel);
+    data.move_pointer(pointer);
+    assert_eq!(
+        right_click(pointer),
+        app.panel,
+        "the panel receives the click"
+    );
+    let menu = opened_menu(pointer, cx).await;
+
+    // As in T9 of the island, the order of the windows is only final after this.
+    below.raise();
+    until("the panel comes back to the front", cx, |_| {
+        is_above(app.panel, below.0)
+    })
+    .await;
+    assert!(is_above(menu, app.panel), "the menu is above the panel");
+    assert!(!is_covered(menu), "the menu is displayed in full");
+
+    close_menu(cx).await;
+    drop(below);
+    app.close(cx).await;
 }
 
 async fn clock_t3(change: impl Fn(&FixedData, HWND), cx: &mut AsyncApp) {
@@ -673,7 +989,7 @@ async fn clock_t3(change: impl Fn(&FixedData, HWND), cx: &mut AsyncApp) {
     });
     change(&data, app.hwnd);
     app.displays("14:33", &after, cx).await;
-    close(app.window.into(), cx).await;
+    app.close(cx).await;
 }
 
 async fn run(cx: &mut AsyncApp) {
@@ -697,7 +1013,7 @@ async fn run(cx: &mut AsyncApp) {
     check!(
         "island T11",
         quits(
-            |island| {
+            async |island, _| {
                 let pointer = middle(rect(island));
                 assert_eq!(right_click(pointer), island);
                 pointer
@@ -708,7 +1024,7 @@ async fn run(cx: &mut AsyncApp) {
     check!(
         "island T12",
         quits(
-            |island| {
+            async |island, _| {
                 let pointer = POINT { x: 400, y: 300 };
                 right_click_icon(island, pointer);
                 pointer
@@ -717,6 +1033,42 @@ async fn run(cx: &mut AsyncApp) {
         )
     );
     check!("island T13", island_t13(cx));
+    check!("panel T1", panel_t1(cx));
+    check!("panel T2", panel_t2(cx));
+    check!("panel T3", panel_t3(cx));
+    check!("panel T4", panel_t4(cx));
+    check!("panel T5", panel_t5(cx));
+    check!(
+        "panel T6",
+        panel_stays_with_menu(|app| middle(rect(app.hwnd)), cx)
+    );
+    check!(
+        "panel T7, T8",
+        panel_stays_with_menu(|app| panel_point(app.panel), cx)
+    );
+    check!("panel T9", panel_t9(cx));
+    check!("panel T10", panel_t10(cx));
+    check!("panel T11", panel_t11(cx));
+    check!("panel T12", panel_t12(cx));
+    check!(
+        "panel T13",
+        quits(
+            async |island, cx| {
+                post(island, WM_MOUSEMOVE, WPARAM(0), LPARAM(0));
+                until("the panel is displayed", cx, |_| {
+                    visible_windows(SURFACE).len() == 2
+                })
+                .await;
+                let windows = visible_windows(SURFACE);
+                let panel = windows.into_iter().find(|window| *window != island);
+                let panel = panel.expect("the panel is displayed");
+                let pointer = panel_point(panel);
+                assert_eq!(right_click(pointer), panel);
+                pointer
+            },
+            cx
+        )
+    );
     check!(
         "clock T3, the minute ends",
         clock_t3(|data, _| data.end_minute(), cx)

@@ -4,17 +4,16 @@ use std::rc::Rc;
 
 use design_system::island::{self, island};
 use gpui_kit::{
-    App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, MouseButton,
-    MouseUpEvent, ParentElement, Pixels, Point, Render, Result, Styled, Task, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
-    component::native_menu::NativeMenu, point, size,
+    App, AppContext, Bounds, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
+    MouseButton, MouseUpEvent, ParentElement, Pixels, Point, Render, Result, Styled, Task, Window,
+    WindowHandle, actions, component::native_menu::NativeMenu, size,
 };
 use windows::Win32::Foundation::HWND;
 
 use crate::{
     clock::Clock,
     system::System,
-    window::{Event, NativeWindow},
+    window::{self, Event, NativeWindow},
 };
 
 actions!(notch, [Quit]);
@@ -24,7 +23,11 @@ pub struct Island {
     clock: Entity<Clock>,
     icon: NotificationIcon,
     window: NativeWindow,
+    is_surface_menu_open: bool,
 }
+
+/// What the island receives from Windows, for the panel.
+impl EventEmitter<Event> for Island {}
 
 /// The icon in the notification area, removed when it is dropped.
 struct NotificationIcon {
@@ -52,37 +55,14 @@ impl Drop for NotificationIcon {
 
 /// Displays the island on the main screen.
 pub fn open(system: Rc<dyn System>, cx: &mut App) -> Task<Result<WindowHandle<Island>>> {
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds(system.as_ref(), cx))),
-        titlebar: None,
-        focus: false,
-        // `NativeWindow` shows the window, once it is in its place.
-        show: false,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        ..Default::default()
-    };
+    let options = window::options(bounds(system.as_ref(), cx));
     cx.open_window(options, |window, cx| {
         cx.new(|cx| Island::new(system, window, cx))
     })
 }
 
-/// The place of the island: the middle of the top edge of the main screen.
 fn bounds(system: &dyn System, cx: &App) -> Bounds<Pixels> {
-    let screen = system
-        .screens(cx)
-        .into_iter()
-        .find(|screen| screen.is_main)
-        .expect("Windows has a main screen")
-        .bounds;
-    let left = screen.center().x - island::WIDTH / 2.;
-    Bounds::new(
-        point(left, screen.top()),
-        size(island::WIDTH, island::HEIGHT),
-    )
+    window::place_on_screen(size(island::WIDTH, island::HEIGHT), system, cx)
 }
 
 impl Island {
@@ -90,28 +70,26 @@ impl Island {
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
 
-        let this = cx.weak_entity();
-        let async_cx = cx.to_async();
-        let handle = window.window_handle();
-        let native = NativeWindow::new(window, move |event| {
-            let this = this.clone();
-            // Windows can send a message while the application is being updated.
-            async_cx
-                .spawn(async move |cx| {
-                    cx.update_window(handle, |_, window, cx| {
-                        this.update(cx, |this, cx| this.on_event(event, window, cx))
-                    })
-                })
-                .detach();
-        });
+        let native = NativeWindow::new(window, Self::on_event, cx);
         native.place(bounds(system.as_ref(), cx));
+        native.show();
 
         Self {
             clock: cx.new(|cx| Clock::new(system.clone(), cx)),
             icon: NotificationIcon::new(system.clone(), native.hwnd()),
             system,
             window: native,
+            is_surface_menu_open: false,
         }
+    }
+
+    pub(crate) fn window(&self) -> NativeWindow {
+        self.window
+    }
+
+    /// Whether the menu is open, from the island or from the panel.
+    pub(crate) fn is_surface_menu_open(&self) -> bool {
+        self.is_surface_menu_open
     }
 
     fn on_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -119,7 +97,22 @@ impl Island {
             Event::DataChange => self.refresh(cx),
             Event::NotificationIconRightClick(pointer) => self.open_menu(pointer, window, cx),
             Event::TaskbarRestart => self.icon.add(),
+            Event::MenuClose => self.is_surface_menu_open = false,
+            Event::PointerMove | Event::PointerLeave => {}
         }
+        cx.emit(event);
+    }
+
+    /// Opens the menu from the island or from the panel, at `pointer`, in the
+    /// coordinates of the window of the island.
+    pub(crate) fn open_surface_menu(
+        &mut self,
+        pointer: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.is_surface_menu_open = true;
+        self.open_menu(pointer, window, cx);
     }
 
     /// Opens the menu at `pointer`, in the coordinates of the window.
@@ -146,7 +139,7 @@ impl Render for Island {
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                    this.open_menu(event.position, window, cx);
+                    this.open_surface_menu(event.position, window, cx);
                 }),
             )
             .child(self.clock.clone())

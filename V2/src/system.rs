@@ -7,7 +7,7 @@ use design_system::{Accent, Theme};
 use gpui_kit::{App, Bounds, Pixels, Task};
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, POINT},
         System::{LibraryLoader::GetModuleHandleW, SystemInformation::GetLocalTime},
         UI::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
@@ -16,7 +16,8 @@ use windows::{
                 NOTIFYICONDATAW, Shell_NotifyIconW,
             },
             WindowsAndMessaging::{
-                DestroyIcon, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXSMICON, WM_APP,
+                DestroyIcon, GetCursorPos, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
+                SM_CXSMICON, WM_APP,
             },
         },
     },
@@ -49,6 +50,9 @@ pub trait System {
     fn minute_end(&self, cx: &App) -> Task<()>;
     fn theme(&self, cx: &App) -> Theme;
     fn accent(&self) -> Accent;
+    /// In physical pixels. `None` while Windows shows another desktop, such as
+    /// the lock screen.
+    fn mouse_pointer(&self) -> Option<POINT>;
     /// The icon sends `NOTIFICATION_ICON_MESSAGE` to `window`.
     fn add_notification_icon(&self, window: HWND);
     fn remove_notification_icon(&self, window: HWND);
@@ -97,6 +101,12 @@ impl System for Windows {
 
     fn accent(&self) -> Accent {
         Accent::from_windows().expect("Windows gives its accent color")
+    }
+
+    fn mouse_pointer(&self) -> Option<POINT> {
+        let mut pointer = POINT::default();
+        unsafe { GetCursorPos(&mut pointer) }.ok()?;
+        Some(pointer)
     }
 
     fn add_notification_icon(&self, window: HWND) {
