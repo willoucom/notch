@@ -3,7 +3,7 @@
 ## Common rules
 
 - A spec describes the product and nothing else: no decision, no justification, no implementation, no ticket, no example.
-- A spec only uses the terms of the [glossary](glossary.md).
+- The [glossary](glossary.md) defines only the terms specific to the project. A spec uses each of them with that meaning. A word used in its usual meaning, or in its Windows meaning, is not added to it.
 - A spec follows the template of its family, stored in `specs-v2/_template/`. Each text in square brackets is replaced there by the content of the spec. A part without content, unless it is optional, holds the word "None".
 - Each rule can be carried out without interpretation.
 - Each rule, each state change and each test has an identifier, unique in the spec: `C` for a state change, `F` for a rule of the function, `A` for a rule of the display, `T` for a test, `L` for an edge case, followed by a number. In a domain, the numbering continues from one feature to the next.

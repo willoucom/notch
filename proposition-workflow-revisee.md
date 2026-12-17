@@ -39,7 +39,7 @@ Chaque spec est rangée dans le dossier de sa family. Chaque family a son templa
 
 La spec décrit le produit, rien d'autre : ni décision, ni justification, ni implémentation, ni ticket, ni exemple.
 
-Un glossaire fixe les termes des specs : toutes les specs n'emploient que ses termes.
+Un glossaire fixe les termes propres au projet : les specs les emploient dans ce sens. Un mot pris dans son sens courant, ou dans son sens Windows, n'y figure pas.
 
 Le format d'une spec est défini par le template de sa family.
 

@@ -1,6 +1,6 @@
 # Notch
 
-Dynamic island / notch for Windows, in native Rust (Win32 + Direct2D through the `windows` crate). First goal: use as little CPU and RAM as possible.
+Dynamic island / notch for Windows, in Rust, on gpui-kit.
 
 ## Language
 
@@ -13,7 +13,7 @@ No feature code without a spec validated by the user. A spec on `main` is valida
 - `specs-v2/guide.md`: how to write a spec. Read it first, with `specs-v2/glossary.md`.
 - `specs-v2/_template/`: one template per family.
 - `design-system/README.md`: the elements a spec names.
-- `specs/` describes the former application. Read it only when the user names it.
+- `specs/`, `src/` and `scripts/` belong to the former application. Read or run them only when the user names them.
 
 One session does one step, except that steps 1 to 3 may share a session. The next step starts in a new session, from the documents of the repository alone.
 
@@ -34,7 +34,7 @@ One session does one step, except that steps 1 to 3 may share a session. The nex
 > - a test that cannot run automatically on fixed data, or that depends on real time;
 > - a passage that does not describe the product.
 >
-> Propose no addition: no feature, no imagined case. A name defined in another document is not a defect, nor is the theme, which the design system defines. List the most serious defects first. If there is none, say so.
+> Propose no addition: no feature, no imagined case. A name defined in another document is not a defect, nor is the theme, which the design system defines. A word used in its usual meaning, or in its Windows meaning, is not a defect. List the most serious defects first. If there is none, say so.
 
 ### Commits
 
@@ -52,23 +52,25 @@ Repository: <https://github.com/willoucom/notch>. `main` is protected on GitHub 
 
 - `docs/installation.md`: only what is needed to build and run the project.
 - `docs/maintainer/`: one-time tasks of the author of Notch (e.g. registering Notch with an online service).
-- There is no user setup documentation: users configure nothing outside the settings panel.
+- There is no user setup documentation: users configure nothing.
 
 ## Commands
 
 Build prerequisites (Rust, MSVC Build Tools): `docs/installation.md`. Every build prerequisite added to the project is documented there.
 
-The application's code is in `app/`: run `cargo` there, and the scripts from the repository root.
-
 ```powershell
-cargo build              # debug, with console
-cargo build --release    # delivery binary, no console
-cargo run
-./scripts/measure.ps1    # CPU and RAM: builds the measurement build, fixed data set
-./scripts/measure.ps1 -Live   # the same figures on the delivered build with your own accounts, for information
+cargo build --manifest-path V2/Cargo.toml              # debug, with console
+cargo build --release --manifest-path V2/Cargo.toml    # delivery binary, no console
+cargo run --manifest-path V2/Cargo.toml
+cargo test --manifest-path V2/Cargo.toml               # test bench
 ```
 
 ## Architecture
 
-- `app/src/island.rs`: Win32 window, message loop, hover, single-frame shape switch.
-- `app/src/render.rs`: software Direct2D rendering into a DIB, `UpdateLayeredWindow`.
+- `V2/src/main.rs`: entry point.
+- `V2/src/island.rs`: the island and its place on the main screen.
+- `V2/src/clock.rs`: the Clock domain.
+- `V2/src/system.rs`: the data received from Windows, which the test bench replaces with fixed data.
+- `V2/src/window.rs`: what the island needs from its window and gpui does not provide.
+- `V2/tests/bench.rs`: the test bench.
+- `design-system/`: the design system and its showcase.

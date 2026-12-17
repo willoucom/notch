@@ -17,4 +17,4 @@
 15. **Un domain par use case, pas par data source** : une data source se branche sur un domain et traduit ses données dans les termes de ce domain.
 16. **La première spec structural définit le découpage en domains.**
 17. **Processus** : spec, puis code, puis livraison.
-18. **Un glossaire fixe les termes des specs** : toutes les specs n'emploient que ses termes.
+18. **Un glossaire fixe les termes propres au projet** : les specs les emploient dans ce sens. Un mot pris dans son sens courant, ou dans son sens Windows, n'y figure pas.
