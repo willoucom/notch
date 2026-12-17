@@ -13,3 +13,4 @@
 | Test bench | The tool that runs the application without human intervention, on fixed data. |
 | Reference | A work consulted to find a specific piece of information. A reference is not a spec. |
 | Island | The surface displayed at the top of the main screen, which contains what the domains display. |
+| Panel | The surface, larger than the island, displayed behind it when the user moves the mouse pointer over the island. |

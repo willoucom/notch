@@ -4,7 +4,7 @@ The design system is a reference: it gives the name, the appearance and the use 
 
 It is aligned with the [Windows app design guidelines](https://learn.microsoft.com/en-us/windows/apps/design/), written on gpui-base (gpui-kit) and shown in its showcase.
 
-This document covers the foundations (color, typography, layout and icons), the controls, the island and the elements that Windows draws.
+This document covers the foundations (color, typography, layout and icons), the controls, the island, the panel and the elements that Windows draws.
 
 ## Principles
 
@@ -257,6 +257,22 @@ The island is the surface displayed at the top of the main screen. Its shape is 
 
 The top corners follow the rule of the straight edge that touches another straight edge. The bottom corners have the `OverlayCornerRadius` radius.
 
+## Panel
+
+The panel is the surface displayed behind the island. Its shape is fixed.
+
+### Panel shape
+
+| Property | Value |
+| --- | --- |
+| Width | 400 epx |
+| Height | 96 epx |
+| Radius of the top corners | 0 |
+| Radius of the bottom corners | 8 epx |
+| Background | `SolidBackgroundFillColorBase` |
+
+The corners follow the same rules as those of the island.
+
 ## Elements drawn by Windows
 
 Windows gives these elements their appearance, in both themes.
@@ -275,7 +291,8 @@ The showcase shows each element of this document, except those that Windows draw
 - each spacing, each radius and each window size class;
 - each icon size;
 - each control, in each of its states;
-- the island.
+- the island;
+- the panel.
 
 A toggle switches the showcase from the light theme to the dark theme. The displayed accent is the one of Windows.
 
