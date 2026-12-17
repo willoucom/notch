@@ -8,18 +8,24 @@ Everything in the repository is in English: code, comments, specs, docs, scripts
 
 ## Spec-driven workflow — mandatory
 
-No feature code without a spec validated by the user. A spec on `main` is validated.
+No feature code without a spec validated by a contributor. A committed spec is validated.
 
 - `specs-v2/guide.md`: how to write a spec. Read it first, with `specs-v2/glossary.md`.
 - `specs-v2/_template/`: one template per family.
 - `design-system/README.md`: the elements a spec names.
-- `specs/`, `src/` and `scripts/` belong to the former application. Read or run them only when the user names them.
+
+Never commit a new or changed spec before its validation, which is obtained in one way only:
+
+- Ask a question that names the file of the spec and asks for nothing but its validation. One question per spec.
+- Only an affirmative answer to that question validates the spec. No other message does, whatever it approves: code, a correction, another spec, a commit, the rest of the work. An approval given before the question never counts.
+- The validation covers the spec as it stands when the question is asked. Any later change to the spec requires a new question.
+- In doubt, the spec is not validated: ask.
 
 One session does one step, except that steps 1 to 3 may share a session. The next step starts in a new session, from the documents of the repository alone.
 
-1. **Writing.** Change the specs concerned directly, or create one from the template of its family. Check the draft against the guide before showing it. Ask the user about anything left open.
-2. **Review.** Start one agent per spec, with the prompt below. Show its findings to the user, each with a proposed correction.
-3. **Validation** by the user, once. After it, no question is left open.
+1. **Writing.** Change the specs concerned directly, or create one from the template of its family. Check the draft against the guide before showing it. Ask the contributor about anything left open.
+2. **Review.** Start one agent per spec, with the prompt below. Show its findings to the contributor, each with a proposed correction.
+3. **Validation** by a contributor, one spec at a time, as defined above. After it, no question is left open.
 4. **Code**, with the tests the spec describes. When the spec cannot be implemented without interpretation, stop and say what is missing: never work around it.
 
 ### Review prompt
@@ -40,23 +46,23 @@ One session does one step, except that steps 1 to 3 may share a session. The nex
 
 Commit messages follow Conventional Commits 1.0.0 (<https://www.conventionalcommits.org/en/v1.0.0/>), with the file name of the spec as scope: `feat(clock): …`, `fix(island): …`. A change tied to no spec has no scope (`docs: …`).
 
+One commit per spec: a commit never changes two specs.
+
 ## Branches and pull requests
 
-Repository: <https://github.com/willoucom/notch>. `main` is protected on GitHub (ruleset): it only changes through pull requests, never by a direct or forced push.
+`main` is protected on GitHub (ruleset): it only changes through pull requests, merged by rebase, never by a direct or forced push.
 
-- Never commit to `main` directly. Every change starts on its own branch from an up-to-date `main`; the branch name is free.
+- Every change starts on its own branch from an up-to-date `main`; the branch name is free.
 - The spec and its implementation live on the same branch, in one pull request.
-- Pull request title: a commit subject in the same format (`feat(clock): show the local time`). The description links the specs the branch changes.
+- A pull request is a deliverable: it can hold several commits and several specs. Its title says what it delivers, without the format of a commit message. Its description links the specs the branch changes.
 
 ## Documentation
 
-- `docs/installation.md`: only what is needed to build and run the project.
-- `docs/maintainer/`: one-time tasks of the author of Notch (e.g. registering Notch with an online service).
+- `docs/installation.md`: what is needed to build, check and release the project. Every build prerequisite added to the project is documented there.
+- `design-system/README.md`: the design system, how to open its showcase and how to run its tests.
 - There is no user setup documentation: users configure nothing.
 
 ## Commands
-
-Build prerequisites (Rust, MSVC Build Tools): `docs/installation.md`. Every build prerequisite added to the project is documented there.
 
 ```powershell
 cargo build --manifest-path V2/Cargo.toml              # debug, with console
@@ -67,10 +73,5 @@ cargo test --manifest-path V2/Cargo.toml               # test bench
 
 ## Architecture
 
-- `V2/src/main.rs`: entry point.
-- `V2/src/island.rs`: the island and its place on the main screen.
-- `V2/src/clock.rs`: the Clock domain.
-- `V2/src/system.rs`: the data received from Windows, which the test bench replaces with fixed data.
-- `V2/src/window.rs`: what the island needs from its window and gpui does not provide.
-- `V2/tests/bench.rs`: the test bench.
+- `V2/`: the application and its test bench.
 - `design-system/`: the design system and its showcase.
