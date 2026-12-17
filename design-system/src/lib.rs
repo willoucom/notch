@@ -6,6 +6,7 @@ pub mod controls;
 mod icon;
 pub mod island;
 pub mod layout;
+pub mod panel;
 mod theme;
 pub mod typography;
 

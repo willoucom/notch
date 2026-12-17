@@ -6,6 +6,7 @@ use design_system::{
     icon,
     island::{self, island},
     layout::{self, RADII, SPACINGS, WindowClass},
+    panel::{self, panel},
     typography::{self, RAMP, TextStyle},
 };
 use gpui_kit::{component::scroll::ScrollableElement, prelude::FluentBuilder, *};
@@ -282,6 +283,24 @@ impl Showcase {
         section("Island")
             .child(subsection("Island shape").child(self.entry(on_screen, "Island", value)))
     }
+
+    fn panel(&self) -> Div {
+        let on_screen = div()
+            .px(layout::SURFACE_EDGE_AND_TEXT.size)
+            .pb(layout::SURFACE_EDGE_AND_TEXT.size)
+            .bg(self.color(Color::SolidBackgroundFillColorBaseAlt))
+            .child(panel(self.theme, &self.accent));
+        let value = format!(
+            "{} × {}, top corners {}, bottom corners {}, background {}",
+            epx(panel::WIDTH),
+            epx(panel::HEIGHT),
+            epx(panel::TOP_RADIUS.size),
+            epx(panel::BOTTOM_RADIUS.size),
+            panel::BACKGROUND.name(),
+        );
+        section("Panel")
+            .child(subsection("Panel shape").child(self.entry(on_screen, "Panel", value)))
+    }
 }
 
 impl Render for Showcase {
@@ -308,6 +327,7 @@ impl Render for Showcase {
                         .child(self.icons())
                         .child(self.controls())
                         .child(self.island())
+                        .child(self.panel())
                         .overflow_y_scrollbar(),
                 ),
             )
