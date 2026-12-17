@@ -4,7 +4,7 @@ The design system is a reference: it gives the name, the appearance and the use 
 
 It is aligned with the [Windows app design guidelines](https://learn.microsoft.com/en-us/windows/apps/design/), written on gpui-base (gpui-kit) and shown in its showcase.
 
-This document covers the foundations (color, typography, layout and icons), the controls and the island.
+This document covers the foundations (color, typography, layout and icons), the controls, the island and the elements that Windows draws.
 
 ## Principles
 
@@ -257,9 +257,18 @@ The island is the surface displayed at the top of the main screen. Its shape is 
 
 The top corners follow the rule of the straight edge that touches another straight edge. The bottom corners have the `OverlayCornerRadius` radius.
 
+## Elements drawn by Windows
+
+Windows gives these elements their appearance, in both themes.
+
+| Element | Use | Content |
+| --- | --- | --- |
+| Menu | The context menu of Windows: the actions available on an element that the user right-clicks | one text per item |
+| Notification icon | The icon of the application in the notification area of the taskbar | `assets/notch.ico` |
+
 ## Showcase
 
-The showcase shows each element of this document, with its name and its value:
+The showcase shows each element of this document, except those that Windows draws, with its name and its value:
 
 - each color, on its background, in the displayed theme;
 - each style of the type ramp;
