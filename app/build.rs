@@ -22,7 +22,7 @@ const SECRETS: [(&str, &[&str], &str); 4] = [
     ("../secrets/github.enc.env", &["NOTCH_GITHUB_CLIENT_ID"], "GitHub sign-in"),
     ("../secrets/microsoft.enc.env", &["NOTCH_MICROSOFT_CLIENT_ID"], "Outlook 365 sign-in"),
 ];
-const ICON: &str = "assets/notch.ico";
+const ICON: &str = "../assets/notch.ico";
 
 fn main() {
     resources();

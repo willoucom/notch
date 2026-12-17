@@ -1,5 +1,5 @@
-# Draws the Notch logo (spec INS) and writes app/assets/notch.svg and
-# app/assets/notch.ico from the same dimensions. Run it only when the logo
+# Draws the Notch logo (spec INS) and writes assets/notch.svg and
+# assets/notch.ico from the same dimensions. Run it only when the logo
 # changes, then commit both files.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -10,7 +10,7 @@ $Pill = @{ X = 40; Y = 96; W = 176; H = 64; R = 32; Color = '#000000' }
 $Outline = @{ Width = 8; Color = '#E5E7EB' }
 $IconSizes = 16, 20, 24, 32, 40, 48, 64, 256
 
-$assets = Join-Path $PSScriptRoot '..\app\assets'
+$assets = Join-Path $PSScriptRoot '..\assets'
 New-Item -ItemType Directory -Force $assets | Out-Null
 
 function New-RoundedPath([double]$x, [double]$y, [double]$w, [double]$h, [double]$r) {

@@ -9,9 +9,9 @@
 
 No change to the Rust code of the application. The logo (AC11 to AC13) adds:
 
-- `scripts/logo.ps1` (new): draws the logo and writes `app/assets/notch.svg` and `app/assets/notch.ico`.
-- `app/assets/notch.svg`, `app/assets/notch.ico` (new, committed): the logo, for the README and the icons.
-- `build.rs`: embeds `app/assets/notch.ico` in `notch.exe`.
+- `scripts/logo.ps1` (new): draws the logo and writes `assets/notch.svg` and `assets/notch.ico`.
+- `assets/notch.svg`, `assets/notch.ico` (new, committed): the logo, for the README and the icons.
+- `build.rs`: embeds `assets/notch.ico` in `notch.exe`.
 - `installer/notch.iss`: `SetupIconFile`.
 
 ## Tool: Inno Setup 6
@@ -62,8 +62,8 @@ The installer writes exactly what `app/src/autostart.rs` writes, so the panel sh
 The logo is pure geometry: a rounded square and a pill. The script holds its dimensions once, on a 256-unit grid, and writes both files from them, so the SVG and the icon cannot drift apart.
 
 - Rounded square filled with solid blue `#2563EB`, so that both the black pill and its light outline stand out; inside it, the island's black pill with a light outline, centered.
-- `app/assets/notch.svg`: the same shapes as SVG text, for the README.
-- `app/assets/notch.ico`: one image per size Windows asks for (16, 20, 24, 32, 40, 48, 64, 256 px), each drawn at its own size with antialiasing by GDI+ (`System.Drawing`, present in Windows PowerShell 5.1), so the outline stays sharp at 16 px instead of being a downscaled 256 px image. Each image is stored as PNG inside the ICO, which Windows supports for every size since Windows Vista.
+- `assets/notch.svg`: the same shapes as SVG text, for the README.
+- `assets/notch.ico`: one image per size Windows asks for (16, 20, 24, 32, 40, 48, 64, 256 px), each drawn at its own size with antialiasing by GDI+ (`System.Drawing`, present in Windows PowerShell 5.1), so the outline stays sharp at 16 px instead of being a downscaled 256 px image. Each image is stored as PNG inside the ICO, which Windows supports for every size since Windows Vista.
 - Both files are committed. The script only runs when the logo changes, so building Notch needs no image tool and `docs/installation.md` gets no new prerequisite.
 
 ### Embedding in `notch.exe`: `build.rs` (AC11, AC12)
@@ -73,12 +73,12 @@ The logo is pure geometry: a rounded square and a pill. The script holds its dim
 - The `.res` file follows the documented format (`RESOURCEHEADER`, <https://learn.microsoft.com/en-us/windows/win32/menurc/resourceheader>): the empty leading entry, then one `RT_ICON` per image of the ICO and one `RT_GROUP_ICON` (id 1) listing them with `GRPICONDIRENTRY` (<https://learn.microsoft.com/en-us/windows/win32/menurc/newheader>, <https://learn.microsoft.com/en-us/windows/win32/menurc/resdir>). It is a reshuffle of the ICO's bytes: the images are copied as they are.
 - Explorer shows the first icon group of an executable: id 1 is the only one.
 - The Start menu shortcut points to `{app}\notch.exe` with no icon of its own, so it shows the executable's icon (AC12) with no change to `[Icons]`.
-- `cargo:rerun-if-changed=assets/notch.ico`.
+- `cargo:rerun-if-changed=../assets/notch.ico`.
 - Rejected: the `embed-resource` crate (a new build dependency to call `rc.exe`) and calling `rc.exe` from the Windows SDK directly (its path depends on the installed SDK version). Both work; neither is needed for a single icon group.
 
 ### Installer icon: `installer/notch.iss` (AC13)
 
-`SetupIconFile=..\app\assets\notch.ico` in `[Setup]`. The uninstall entry already uses `UninstallDisplayIcon={app}\notch.exe`, so it shows the logo too.
+`SetupIconFile=..\assets\notch.ico` in `[Setup]`. The uninstall entry already uses `UninstallDisplayIcon={app}\notch.exe`, so it shows the logo too.
 
 ### Tray icon
 

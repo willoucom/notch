@@ -7,8 +7,8 @@
 - [x] T5 — `installer/build.ps1`, `.gitignore`, `docs/installation.md` (AC8, AC9)
 - [x] T6 — Manual check on Windows with a standard user: install, upgrade over a running Notch, uninstall both ways; `scripts/measure.ps1` on the installed exe (AC1–AC10)
 - [x] T7 — Pre-check the start at sign-in task with the same rule as `autostart::is_enabled`, so that an upgrade keeps a "turned off" from Windows Settings; check it by hand (AC3, AC4, "Upgrade")
-- [x] T8 — `scripts/logo.ps1`, generated `app/assets/notch.svg` and `app/assets/notch.ico` (AC11, AC12, AC13)
-- [x] T9 — `build.rs`: write the icon `.res` from `app/assets/notch.ico` and link it into `notch.exe` (AC11, AC12)
+- [x] T8 — `scripts/logo.ps1`, generated `assets/notch.svg` and `assets/notch.ico` (AC11, AC12, AC13)
+- [x] T9 — `build.rs`: write the icon `.res` from `assets/notch.ico` and link it into `notch.exe` (AC11, AC12)
 - [x] T10 — `installer/notch.iss`: `SetupIconFile` (AC13)
 - [x] T11 — Logo at the top of `README.md`
 - [x] T12 — Manual check in File Explorer and the Start menu; `scripts/measure.ps1` on the release build (AC10–AC13)
