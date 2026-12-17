@@ -4,7 +4,7 @@ Dynamic island / notch for Windows, in Rust, on gpui-kit.
 
 ## Language
 
-Everything in the repository is in English: code, comments, specs, docs, scripts, commit messages. Only translation files contain other languages. Conversation with the user stays in French.
+Everything in the repository is in English: code, comments, specs, docs, scripts, commit messages. Only translation files contain other languages.
 
 ## Spec-driven workflow — mandatory
 
