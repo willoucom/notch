@@ -289,7 +289,7 @@ cargo run --manifest-path design-system/Cargo.toml
 
 The design system is the `design-system` crate, in this folder, built on gpui-base through gpui-kit:
 
-- the library contains each element of this document; the application uses it for its appearance;
+- the library contains each element of this document, except those that Windows draws; the application uses it for its appearance;
 - the showcase is the `showcase` binary of the crate.
 
 The tests of the crate check that the library has the same names and the same values as the tables of this document. To run them, from the root of the repository:
