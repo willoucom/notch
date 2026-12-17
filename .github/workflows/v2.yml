@@ -1,0 +1,40 @@
+# Builds the application of V2/ on every push to a branch that changes its code.
+name: V2
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'V2/**'
+      - 'design-system/**'
+      - 'assets/notch.ico'
+      - '.github/workflows/v2.yml'
+      - '!**/*.md'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: V2
+
+      - name: Release build
+        run: cargo build --release --manifest-path V2/Cargo.toml
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notch-v2
+          path: V2/target/release/notch.exe
+          if-no-files-found: error
