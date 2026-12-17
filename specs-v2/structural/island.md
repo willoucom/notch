@@ -14,12 +14,13 @@ The island is the surface displayed at the top of the main screen. It contains w
 
 - **F1.** When the application starts, the island is displayed on the main screen, and only there. It stays displayed as long as the application runs.
 - **F2.** The top edge of the island touches the top edge of the main screen. The island is horizontally centered on this screen.
-- **F3.** When another window occupies the place of the island, the island is displayed above it.
+- **F3.** When a window other than the menu occupies the place of the island, the island is displayed above it. The menu is displayed above the island.
 - **F4.** When the island appears, the active window keeps the focus.
 - **F5.** As long as the application runs, the island has no button in the taskbar and does not appear in Alt+Tab.
 - **F6.** When the user clicks the island, with the left or the right button, the window below the island does not receive the click.
 - **F7.** When the user left-clicks the island, the active window keeps the focus.
 - **F8.** When the application quits, the island and the notification icon disappear and the process of the application ends.
+- **F9.** When the taskbar restarts, the notification icon is displayed again.
 
 ### Data produced
 
@@ -54,11 +55,12 @@ None
 | T5 | F5 | None | The application starts | The island has no button in the taskbar and is not in Alt+Tab |
 | T6 | A1 | Light theme; local time 09:05 | The application starts | The island has the shape that the design system gives, in the light theme, and contains `09:05` |
 | T7 | A1 | Dark theme; local time 09:05 | The application starts | The island has the shape that the design system gives, in the dark theme, and contains `09:05` |
-| T8 | A2 | None | The application starts | A single notification icon of the application is in the notification area |
-| T9 | F5, F6, A3, A4 | The application runs; another window is below the island | The user right-clicks the island | The menu is open at the mouse pointer, with the single item `Quit`; the window below the island does not receive the click; the island has no button in the taskbar and is not in Alt+Tab |
-| T10 | A3, A5 | The application runs | The user right-clicks the notification icon | The menu is open at the mouse pointer, with the single item `Quit` |
-| T11 | F8, A6 | The application runs; the menu is open, from the island | The user chooses `Quit` | The island and the notification icon are no longer displayed; the process of the application has ended |
-| T12 | F8, A6 | The application runs; the menu is open, from the notification icon | The user chooses `Quit` | The island and the notification icon are no longer displayed; the process of the application has ended |
+| T8 | A2 | The notification area is the one of the test bench | The application starts | A single notification icon of the application is in the notification area |
+| T9 | F3, F5, F6, A3, A4 | The application runs; another window is below the island | The user right-clicks the island | The menu is open at the mouse pointer, with the single item `Quit`; it is displayed in full, above the island; the window below the island does not receive the click; the island has no button in the taskbar and is not in Alt+Tab |
+| T10 | A3, A5 | The notification area is the one of the test bench; the application runs | The user right-clicks the notification icon | The menu is open at the mouse pointer, with the single item `Quit` |
+| T11 | F8, A6 | The notification area is the one of the test bench; the application runs; the menu is open, from the island | The user chooses `Quit` | The island and the notification icon are no longer displayed; the process of the application has ended |
+| T12 | F8, A6 | The notification area is the one of the test bench; the application runs; the menu is open, from the notification icon | The user chooses `Quit` | The island and the notification icon are no longer displayed; the process of the application has ended |
+| T13 | F9 | The notification area is the one of the test bench; the application runs | The taskbar restarts | A single notification icon of the application is in the notification area |
 
 Rules that cannot be tested automatically: None
 
