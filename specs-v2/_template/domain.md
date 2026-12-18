@@ -64,6 +64,8 @@
 | --- | --- | --- | --- | --- |
 | T1 | [validated rules and state changes] | [initial data] | [action] | [result] |
 
+Rules and state changes that a third-party tool carries out: [optional part: rules and state changes]
+
 Rules and state changes that cannot be tested automatically: [rules and state changes]
 
 #### Edge cases

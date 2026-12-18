@@ -40,6 +40,8 @@
 | --- | --- | --- | --- | --- |
 | T1 | [validated rules] | [initial data] | [action] | [result] |
 
+Rules that a third-party tool carries out: [optional part: rules]
+
 Rules that cannot be tested automatically: [rules]
 
 ### Edge cases

@@ -82,7 +82,7 @@ The display describes what the user sees and what they can do: the displayed ele
 
 The tests describe what is validated, not the code.
 
-- Each rule of the function and of the display, and each state change of the life cycle, has at least one test. What cannot be tested automatically is marked as such.
+- Each rule of the function and of the display, and each state change of the life cycle, has at least one test when our own code carries it out. What a third-party tool carries out, such as Inno Setup, is not tested: it is the responsibility of its creator. A rule, or a part of a rule, without a test is marked as such, with the reason: a third-party tool carries it out, or it cannot be tested automatically.
 - A test gives the rules and the state changes it validates, the fixed initial data, the action, and the expected result.
 - Every test goes through the test bench, on fixed data.
 - No test runs in real time: no test waits for a delay or measures over a duration. The time of a test is the one that the fixed data of the test bench sets.
