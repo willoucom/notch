@@ -236,6 +236,7 @@ The controls are the components of gpui-kit. Their appearance is the one gpui-ki
 | --- | --- | --- |
 | Checkbox | `Checkbox` | a label; default size; checked, unchecked and disabled states |
 | Button | `Button` | default variant; a label; default size; disabled state |
+| Icon button | `Button` | ghost variant; an icon of 16 epx, color `TextFillColorPrimary`, centered; no label; 24 × 24 epx |
 | Text field | `Input` | one line; default size; disabled state |
 
 - A checkbox is used for a binary choice.
@@ -259,7 +260,7 @@ The top corners follow the rule of the straight edge that touches another straig
 
 ## Panel
 
-The panel is the surface displayed behind the island. Its shape is fixed.
+The panel is the surface displayed behind the island. Its width is fixed. Its height is the one of the table, and increases only when its content needs more.
 
 ### Panel shape
 
@@ -273,6 +274,11 @@ The panel is the surface displayed behind the island. Its shape is fixed.
 
 The corners follow the same rules as those of the island.
 
+### Panel layout
+
+- The icon button of the panel is in its top right corner, 4 epx from the top edge and 4 epx from the right edge.
+- The content of the panel starts 12 epx below the island, 16 epx from the left edge. It ends at least 16 epx from the right edge and from the bottom edge.
+
 ## Elements drawn by Windows
 
 Windows gives these elements their appearance, in both themes.
@@ -281,6 +287,7 @@ Windows gives these elements their appearance, in both themes.
 | --- | --- | --- |
 | Menu | The context menu of Windows: the actions available on an element that the user right-clicks | one text per item |
 | Notification icon | The icon of the application in the notification area of the taskbar | `assets/notch.ico` |
+| Message box | A question or a message outside the interface of the application | a text; a button per answer, one of them the default |
 
 ## Showcase
 

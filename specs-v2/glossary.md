@@ -14,3 +14,4 @@
 | Reference | A work consulted to find a specific piece of information. A reference is not a spec. |
 | Island | The surface displayed at the top of the main screen, which contains what the domains display. |
 | Panel | The surface, larger than the island, displayed behind it when the user moves the mouse pointer over the island. |
+| Options | The settings of the application, displayed in the panel when the user opens them. |
