@@ -1,4 +1,5 @@
-# Builds the application of V2/ on every push to a branch that changes its code.
+# Builds the application of V2/ and its installer on every push to a branch that
+# changes its code.
 name: V2
 
 on:
@@ -30,11 +31,19 @@ jobs:
         with:
           workspaces: V2
 
-      - name: Release build
-        run: cargo build --release --manifest-path V2/Cargo.toml
+      # Inno Setup 6 is part of the windows-latest image.
+      - name: Release build and installer
+        shell: pwsh
+        run: ./V2/installer/build.ps1
 
       - uses: actions/upload-artifact@v7
         with:
           name: notch-v2
           path: V2/target/release/notch.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notch-v2-installer
+          path: V2/target/installer/notch-setup-*.exe
           if-no-files-found: error

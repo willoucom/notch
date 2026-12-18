@@ -1,6 +1,6 @@
 //! The test bench: runs the application on fixed data and checks the tests of
-//! `specs-v2/structural/island.md`, `specs-v2/structural/panel.md` and
-//! `specs-v2/domain/clock.md`.
+//! `specs-v2/structural/island.md`, `specs-v2/structural/panel.md`,
+//! `specs-v2/structural/installer.md` and `specs-v2/domain/clock.md`.
 //!
 //! The windows are real, on a desktop of their own: the bench shows nothing on
 //! the screen of the user and takes neither their focus nor their mouse.
@@ -32,10 +32,13 @@ use notch::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::{
     Win32::{
-        Foundation::{GENERIC_ALL, HWND, LPARAM, POINT, RECT, WPARAM},
+        Foundation::{CloseHandle, GENERIC_ALL, HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::Gdi::{IntersectRect, ScreenToClient},
-        System::StationsAndDesktops::{
-            CreateDesktopW, DESKTOP_CONTROL_FLAGS, EnumDesktopWindows, SetThreadDesktop,
+        System::{
+            StationsAndDesktops::{
+                CreateDesktopW, DESKTOP_CONTROL_FLAGS, EnumDesktopWindows, SetThreadDesktop,
+            },
+            Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
         },
         UI::{
             Controls::WM_MOUSELEAVE,
@@ -779,6 +782,30 @@ async fn quits(right_click: impl AsyncFn(HWND, &mut AsyncApp) -> POINT, cx: &mut
     assert_eq!(output.trim(), "0 notification icons");
 }
 
+/// Whether the Windows mutex `Notch` exists.
+fn mutex_exists() -> bool {
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("Notch")) }
+        .map(|mutex| unsafe { CloseHandle(mutex) }.expect("the mutex is closed"))
+        .is_ok()
+}
+
+async fn installer_t1(cx: &mut AsyncApp) {
+    assert!(!mutex_exists(), "the application does not run");
+    let mut application = Command::new(env::current_exe().expect("the bench has a path"))
+        .arg(APPLICATION)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the application starts");
+    until("the island is displayed", cx, |_| {
+        !visible_windows(SURFACE).is_empty()
+    })
+    .await;
+    assert!(mutex_exists());
+    application.kill().expect("the application ends");
+    application.wait().expect("the process can be read");
+}
+
 /// Runs the application for `quits`, then prints what is left in the
 /// notification area.
 fn run_application() {
@@ -1069,6 +1096,7 @@ async fn run(cx: &mut AsyncApp) {
             cx
         )
     );
+    check!("installer T1", installer_t1(cx));
     check!(
         "clock T3, the minute ends",
         clock_t3(|data, _| data.end_minute(), cx)

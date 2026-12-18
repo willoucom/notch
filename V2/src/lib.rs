@@ -12,6 +12,7 @@ use gpui_kit::{App, Result, Task, WindowHandle};
 use island::Island;
 use panel::Panel;
 use system::System;
+use windows::{Win32::System::Threading::CreateMutexW, core::w};
 
 /// Opens the windows of the application.
 pub fn open(
@@ -28,6 +29,9 @@ pub fn open(
 
 /// Runs the application until the user quits it.
 pub fn run(system: Rc<dyn System>) {
+    // The installer knows from the mutex `Notch` that the application runs. The
+    // handle stays open: Windows closes it when the process ends.
+    unsafe { CreateMutexW(None, false, w!("Notch")) }.expect("the mutex Notch is created");
     gpui_kit::application().run(move |cx| {
         design_system::init(cx);
         cx.on_action(|_: &island::Quit, cx| cx.quit());

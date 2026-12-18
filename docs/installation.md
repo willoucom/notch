@@ -78,7 +78,15 @@ cargo test --manifest-path V2/Cargo.toml
 
 To quit it, right-click the island or its icon in the notification area, then choose `Quit`. The tests run on a separate Windows desktop: they show nothing on the screen and take neither the focus nor the mouse.
 
-Every push to a branch that changes the code of this application, or of the design system it uses, builds it (`.github/workflows/v2.yml`). The executable is the `notch-v2` artifact of the run.
+Its installer (`specs-v2/structural/installer.md`) is built with Inno Setup 6 (`winget install JRSoftware.InnoSetup`). From the repository root:
+
+```powershell
+./V2/installer/build.ps1
+```
+
+The script builds the release executable, then writes `V2\target\installer\notch-setup-<version>.exe`, where `<version>` is the `version` of `V2/Cargo.toml`.
+
+Every push to a branch that changes the code of this application, or of the design system it uses, builds it and its installer (`.github/workflows/v2.yml`). The executable is the `notch-v2` artifact of the run, the installer the `notch-v2-installer` artifact.
 
 ## 4. Build the installer
 
