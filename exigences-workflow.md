@@ -18,3 +18,6 @@
 16. **La première spec structural définit le découpage en domains.**
 17. **Processus** : spec, puis code, puis livraison.
 18. **Un glossaire fixe les termes propres au projet** : les specs les emploient dans ce sens. Un mot pris dans son sens courant, ou dans son sens Windows, n'y figure pas.
+19. **Une référence unique** décrit le workflow. Les autres fichiers y renvoient, sans la reformuler.
+20. **Format des exigences** : chaque exigence suit la syntaxe EARS. La spec est fermée : un cas qu'aucune exigence n'énonce n'est pas demandé, et ce n'est pas un défaut. Chaque exigence déclare son mode de vérification.
+21. **La relecture est un test de compréhension et de désambiguïsation.** L'agent de relecture restitue ce qu'il a compris de chaque exigence et de chaque test ; quand une phrase permet plusieurs lectures, il les donne toutes. Le contributeur compare avec ce qu'il a voulu : chaque écart est une ambiguïté à corriger, et rien d'autre n'est un défaut.
