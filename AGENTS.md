@@ -24,9 +24,9 @@ Never commit a new or changed spec before its validation, which is obtained in o
 One session does one step, except that steps 1 to 3 may share a session. The next step starts in a new session, from the documents of the repository alone.
 
 1. **Writing.** Change the specs concerned directly, or create one from the template of its family. Check the draft against the guide before showing it. Ask the contributor about anything left open.
-2. **Review.** Start one agent per spec, with the prompt below. Show its findings to the contributor, each with a proposed correction.
+2. **Review.** Start one agent per spec, with the review prompt below. Then start a second agent per spec, with the feasibility prompt below. Show their findings to the contributor, each with a proposed correction. A blocked item is corrected in the spec before the validation.
 3. **Validation** by a contributor, one spec at a time, as defined above. After it, no question is left open.
-4. **Code**, with the tests the spec describes. When the spec cannot be implemented without interpretation, stop and say what is missing: never work around it.
+4. **Code**, with the tests the spec describes. Before any plan or code, start one agent per spec with the review prompt, and one with the feasibility prompt. Show every finding of both to the contributor, each with a proposed correction, and stop: the code waits until the spec is corrected and validated again, or the contributor says to go on. When the spec cannot be implemented without interpretation, stop and say what is missing: never work around it.
 
 ### Review prompt
 
@@ -41,6 +41,17 @@ One session does one step, except that steps 1 to 3 may share a session. The nex
 > - a passage that does not describe the product.
 >
 > Propose no addition: no feature, no imagined case. A name defined in another document is not a defect, nor is the theme, which the design system defines. A word used in its usual meaning, or in its Windows meaning, is not a defect. List the most serious defects first. If there is none, say so.
+
+### Feasibility prompt
+
+> Check that the spec `<path>` can be implemented as it is written. Read it with `specs-v2/guide.md`, `specs-v2/glossary.md`, the specs it links to, the design system and the code. Change nothing.
+>
+> For each rule, each state change and each test, answer:
+>
+> - "feasible", when it can be implemented without interpretation;
+> - "blocked", when the spec leaves something to interpret or relies on something that neither the documents nor the code define. Say what is missing.
+>
+> Prove each answer with a file and a line. What the code does not contain yet, but the spec defines, is feasible. Propose no solution and no workaround.
 
 ### Commits
 
