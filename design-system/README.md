@@ -17,14 +17,26 @@ The colors of the `Palette` of the Fluent style of Slint, in the current theme.
 | `Palette.foreground` | every text outside the controls |
 | `Palette.border` | the border of the notification |
 
+### Email colors
+
+The colors of the bar of the email item, one value per theme. The bar takes the value of the current theme.
+
+| Color | Light | Dark |
+| --- | --- | --- |
+| Blue | `#3695DE` | `#4C97EE` |
+| Red | `#CA0E03` | `#D11505` |
+| Green | `#077151` | `#157757` |
+| Yellow | `#B28A20` | `#B69004` |
+| Violet | `#6B05B9` | `#9C30DF` |
+
 ## Text
 
 Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 20 epx high, color `Palette.foreground`, on one line, cut at its end with an ellipsis when it is longer than its place.
 
 | Style | Weight | Use |
 | --- | --- | --- |
-| Body strong | Semibold | every text outside the controls, except the message of the notification |
-| Body | Regular | the message of the notification |
+| Body strong | Semibold | every text outside the controls, except the ones in Body |
+| Body | Regular | the message of the notification; the date, the sender and the mailbox of the email item |
 
 ## Island
 
@@ -75,6 +87,24 @@ The notification is a floating surface, detached from the island, displayed in f
 - During the closing, a click on the notification does nothing.
 - A new notification that arrives while one is displayed, its closing included, replaces its title, its message and its action at once, at the opacity 100 %, without opening. It closes 5 seconds after its arrival.
 
+## Email item
+
+The email item is the summary of a received email, displayed in a tab of the panel.
+
+| Property | Value |
+| --- | --- |
+| Width | the width of the content of the tab |
+| Height | 56 epx |
+| Background | none |
+| Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the email colors |
+| Padding | top and bottom: 8 epx; left: 8 epx from the bar; right: 8 epx |
+| First line | on the left, the subject, aligned to the left; on the right, the date, aligned to the right, displayed in full. The subject takes the width that the date leaves, 8 epx from it |
+| Second line | two places of equal width, 8 epx apart: on the left, the name of the sender, aligned to the left; on the right, the mailbox that received the email, aligned to the right |
+| Spacing | 8 epx between two email items, one below the other |
+
+- The email item displays the texts and the email color it is given.
+- A click anywhere on the email item, its bar included, runs the action of the email item, and does nothing else.
+
 ## Controls
 
 The controls are the standard widgets of Slint, with the appearance that its Fluent style gives them, except the context menu, which is a menu of Windows.
@@ -97,14 +127,23 @@ The showcase is the island, the panel and the notification of this document, wor
 
 - The island displays the clock `14:00`.
 - The panel is displayed while the pointer is over the island or the panel.
-- The tab widget of the panel has two tabs, `Controls` then `Empty`. `Controls` is selected at start; a click selects a tab.
+- The tab widget of the panel has three tabs, `Controls`, `Email` then `Empty`. `Controls` is selected at start; a click selects a tab.
 - `Controls` shows one checkbox, one switch, one button, one icon button, one text field, then the button `Send a notification`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
 - 10 seconds after a click on `Send a notification`, the notification opens, with the title `Test Cédric` and the message `merci Cédric...`. Its action opens `https://test-cedric.com/` in the default browser.
+- `Email` shows the five email items of the table below, in this order. The action of each one opens its URL in the default browser.
 - `Empty` shows nothing.
 - A right click on the island opens the context menu, with one item, `Quit`, which closes the showcase.
 - The island and the panel are one window of Windows, of the size and the position of the panel. Its window region is the island while the panel is not displayed, the whole window otherwise.
 - The notification is a second window of Windows, of its size and its position, always on top.
 - The windows are not in the taskbar.
+
+| Subject | Date | Sender | Mailbox | Color | URL |
+| --- | --- | --- | --- | --- | --- |
+| `Lunch on Thursday` | `14:32` | `Marie Dupont` | `marc@example.com` | Blue | `https://example.com/1` |
+| `Minutes of the steering committee and list of the actions to carry out` | `11:05` | `Paul Martin` | `work@example.com` | Red | `https://example.com/2` |
+| `Your invoice` | `09:47` | `Customer service of the electricity company` | `home@example.com` | Green | `https://example.com/3` |
+| `Registration confirmed` | `21/12/2026` | `Tennis club` | `association.treasurer@mail.example.com` | Yellow | `https://example.com/4` |
+| `Update of the terms and conditions of use of your online account` | `20/12/2026` | `Department of customer relations` | `online.purchases@mail.example.com` | Violet | `https://example.com/5` |
 
 ```powershell
 cargo run --manifest-path design-system/Cargo.toml
@@ -112,4 +151,4 @@ cargo run --manifest-path design-system/Cargo.toml
 
 ## Code
 
-The `design-system` crate: its library provides the island, the panel and the notification as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
+The `design-system` crate: its library provides the island, the panel, the notification and the email item as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
