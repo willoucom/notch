@@ -139,7 +139,7 @@ pub fn right_click(island: &IslandWindow) {
 
 /// Moves the pointer over the island.
 pub fn point_at_island(island: &IslandWindow) {
-    move_pointer(island, 200., 16.);
+    move_pointer(island, 470., 16.);
 }
 
 /// Moves the pointer over the panel, outside the island.

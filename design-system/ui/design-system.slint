@@ -1,6 +1,6 @@
 // The elements of the design system described in `README.md`.
 
-import { Button, Palette } from "std-widgets.slint";
+import { Button, Palette, ScrollView } from "std-widgets.slint";
 
 // The size of the island.
 export global IslandSize {
@@ -17,8 +17,25 @@ export enum ItemColor {
     violet,
 }
 
+// A ticket of the kanban.
+export struct Ticket {
+    title: string,
+    number: string,
+    board: string,
+    url: string,
+}
+
+// A column of the kanban.
+export struct KanbanColumn {
+    title: string,
+    // Displayed while the column has no ticket.
+    empty-text: string,
+    tickets: [Ticket],
+}
+
 // The Body style, of the message of the notification, of the email item, its
-// subject excepted, and of the event item, its title excepted.
+// subject excepted, of the event item, its title excepted, and of the kanban,
+// its titles excepted.
 component Body inherits Text {
     font-family: "Segoe UI Variable Text";
     font-weight: 400;
@@ -69,7 +86,7 @@ export component Panel inherits Rectangle {
 
     callback icon-button-clicked();
 
-    width: 400px;
+    width: 940px;
     height: max(96px, layout.preferred-height);
     border-bottom-left-radius: 8px;
     border-bottom-right-radius: 8px;
@@ -242,6 +259,139 @@ export component EventItem inherits Rectangle {
 
                 calendar-text := Body {
                     text: root.calendar;
+                }
+            }
+        }
+    }
+}
+
+// A ticket of the kanban, as wide as its place.
+component TicketItem inherits Rectangle {
+    in property <Ticket> ticket;
+
+    // The user runs the action of the ticket.
+    callback action-run();
+
+    height: 56px;
+
+    area := TouchArea {
+        clicked => {
+            root.action-run();
+        }
+
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+
+            title-text := BodyStrong {
+                text: root.ticket.title;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                number-text := Body {
+                    horizontal-stretch: 0;
+                    min-width: self.preferred-width;
+                    text: root.ticket.number;
+                }
+
+                board-text := Body {
+                    horizontal-stretch: 1;
+                    horizontal-alignment: right;
+                    text: root.ticket.board;
+                }
+            }
+        }
+    }
+}
+
+// A column of the kanban, as wide as its place.
+component ColumnItem inherits VerticalLayout {
+    in property <KanbanColumn> column;
+
+    // The user runs the action of the ticket of this URL.
+    callback action-run(url: string);
+
+    spacing: 8px;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+
+        title-text := BodyStrong {
+            text: root.column.title;
+        }
+
+        count-text := Body {
+            min-width: self.preferred-width;
+            text: root.column.tickets.length;
+        }
+    }
+
+    // Its alignment lets the column be higher than its content: otherwise, a
+    // column without ticket limits the height of the other ones to its own.
+    if root.column.tickets.length == 0: VerticalLayout {
+        alignment: start;
+
+        empty-text := Body {
+            text: root.column.empty-text;
+        }
+    }
+
+    if root.column.tickets.length > 0: scroll-view := ScrollView {
+        min-height: 0px;
+        preferred-height: tickets.preferred-height;
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+        tickets := VerticalLayout {
+            alignment: start;
+            spacing: 8px;
+            // The place of the scroll bar.
+            padding-right: 14px;
+
+            for ticket in root.column.tickets: TicketItem {
+                ticket: ticket;
+                action-run => {
+                    root.action-run(ticket.url);
+                }
+            }
+        }
+    }
+}
+
+// The kanban, as wide as its place, with its three columns.
+export component Kanban inherits Rectangle {
+    in property <string> title;
+    in property <[KanbanColumn]> columns;
+    // The height of the main screen, which limits the one of the kanban.
+    in property <length> main-screen-height;
+
+    // The user runs the action of the ticket of this URL.
+    callback action-run(url: string);
+
+    height: min(layout.preferred-height, root.main-screen-height / 3);
+
+    layout := VerticalLayout {
+        spacing: 8px;
+
+        title-text := BodyStrong {
+            text: root.title;
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+
+            // The same sizes to share: columns of equal width, whatever the
+            // texts.
+            for column in root.columns: ColumnItem {
+                min-width: 0px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                column: column;
+                action-run(url) => {
+                    root.action-run(url);
                 }
             }
         }

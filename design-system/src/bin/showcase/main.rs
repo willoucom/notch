@@ -148,13 +148,15 @@ fn watch_pointer_exit(showcase: &Showcase) {
 /// Displays the notification below the island.
 fn notify(showcase: &Showcase, notification: &NotificationWindow) {
     if !notification.window().is_visible() {
-        // The notification and the panel have the same width: centered on the
-        // island, they have the same left edge.
+        // The island is centered in the window of the panel.
         let origin = showcase.window().position();
         let island = showcase.global::<IslandSize>();
-        let top = (island.get_height() + NOTIFICATION_GAP) * showcase.window().scale_factor();
+        let scale = showcase.window().scale_factor();
+        let panel_width = showcase.window().size().width as f32;
+        let left = (panel_width - notification.get_notification_width() * scale) / 2.;
+        let top = (island.get_height() + NOTIFICATION_GAP) * scale;
         notification.window().set_position(PhysicalPosition::new(
-            origin.x,
+            origin.x + left.round() as i32,
             origin.y + top.round() as i32,
         ));
         notification.show().expect("the notification has a window");
@@ -213,9 +215,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         prevent_frame_drawing(&window);
         set_region(&window, &showcase, false);
         watch_pointer_exit(&showcase);
-        let screen = window
-            .primary_monitor()
-            .expect("Windows has a main screen");
+        let screen = window.primary_monitor().expect("Windows has a main screen");
+        let screen_height = screen
+            .size()
+            .to_logical::<f32>(screen.scale_factor())
+            .height;
+        showcase.set_main_screen_height(screen_height);
         let width = showcase.window().size().width as i32;
         let x = screen.position().x + (screen.size().width as i32 - width) / 2;
         showcase
@@ -261,7 +266,13 @@ mod tests {
             slint::platform::update_timers_and_animations();
         };
         // From the island to the padding of the panel, then over its controls.
-        for (x, y) in [(200., 16.), (200., 40.), (30., 60.), (200., 80.), (60., 120.)] {
+        for (x, y) in [
+            (470., 16.),
+            (470., 40.),
+            (30., 60.),
+            (470., 80.),
+            (60., 120.),
+        ] {
             dispatch(WindowEvent::PointerMoved {
                 position: LogicalPosition::new(x, y),
             });
@@ -281,7 +292,7 @@ mod tests {
         showcase.on_send_notification(move || count.set(count.get() + 1));
         // The button is displayed while the pointer is over the island.
         showcase.window().dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(200., 16.),
+            position: LogicalPosition::new(470., 16.),
         });
         slint::platform::update_timers_and_animations();
         ElementHandle::find_by_accessible_label(&showcase, "Send a notification")
@@ -291,13 +302,15 @@ mod tests {
         assert_eq!(sent.get(), 1);
     }
 
-    /// The showcase, the tab of this title selected.
+    /// The showcase, on a main screen 1080 epx high, the tab of this title
+    /// selected.
     fn showcase_on(tab: &str) -> Showcase {
         i_slint_backend_testing::init_no_event_loop();
         let showcase = Showcase::new().unwrap();
+        showcase.set_main_screen_height(1080.);
         showcase.show().unwrap();
         showcase.window().dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(200., 16.),
+            position: LogicalPosition::new(470., 16.),
         });
         slint::platform::update_timers_and_animations();
         ElementHandle::find_by_accessible_label(&showcase, tab)
@@ -342,7 +355,7 @@ mod tests {
                 let x = text.absolute_position().x;
                 (x, x + text.size().width)
             };
-            assert_eq!((area.size().width, area.size().height), (368., 56.));
+            assert_eq!((area.size().width, area.size().height), (908., 56.));
             assert_eq!(top, areas[0].absolute_position().y + 64. * i as f32);
             for (start, end) in [(&subjects[i], &dates[i]), (&senders[i], &mailboxes[i])] {
                 assert_eq!(bounds(start).0, left + 12.);
@@ -384,7 +397,7 @@ mod tests {
                 let x = text.absolute_position().x;
                 (x, x + text.size().width)
             };
-            assert_eq!((area.size().width, area.size().height), (368., 56.));
+            assert_eq!((area.size().width, area.size().height), (908., 56.));
             assert_eq!(top, areas[0].absolute_position().y + 64. * i as f32);
             assert_eq!(bounds(&titles[i]).0, left + 12.);
             assert!((bounds(&times_left[i]).0 - bounds(&titles[i]).1 - 8.).abs() < 0.01);
@@ -392,6 +405,135 @@ mod tests {
             assert_eq!(bounds(&calendars[i]).0, left + 12.);
             assert!((bounds(&calendars[i]).1 - (right - 8.)).abs() < 0.01);
         }
+    }
+
+    /// The left, top, right and bottom edges of the element.
+    fn edges(element: &ElementHandle) -> [f32; 4] {
+        let (position, size) = (element.absolute_position(), element.size());
+        [
+            position.x,
+            position.y,
+            position.x + size.width,
+            position.y + size.height,
+        ]
+    }
+
+    fn assert_close(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 0.01,
+            "{actual} instead of {expected}"
+        );
+    }
+
+    #[test]
+    fn click_on_a_ticket_opens_its_url() {
+        let showcase = showcase_on("Kanban");
+        // Every ticket is in sight: none has to be scrolled to.
+        showcase.set_main_screen_height(3000.);
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let urls = opened.clone();
+        showcase.on_open_url(move |url| urls.borrow_mut().push(url.to_string()));
+        for area in elements(&showcase, "TicketItem::area") {
+            area.mock_single_click(PointerEventButton::Left);
+        }
+        let expected: Vec<_> = (11..=22)
+            .map(|n| format!("https://example.com/{n}"))
+            .collect();
+        assert_eq!(opened.take(), expected);
+    }
+
+    #[test]
+    fn kanbans_have_the_sizes_of_the_design_system() {
+        let showcase = showcase_on("Kanban");
+        let kanbans = elements(&showcase, "Kanban::layout");
+        let kanban_titles = elements(&showcase, "Kanban::title-text");
+        let titles = elements(&showcase, "ColumnItem::title-text");
+        let counts = elements(&showcase, "ColumnItem::count-text");
+        let empty_texts = elements(&showcase, "ColumnItem::empty-text");
+        let scroll_views = elements(&showcase, "ColumnItem::scroll-view");
+        let tickets = elements(&showcase, "TicketItem::area");
+        assert_eq!(kanbans.len(), 2);
+        assert_eq!((titles.len(), counts.len()), (6, 6));
+        assert_eq!((empty_texts.len(), scroll_views.len()), (2, 4));
+        // The first column shows five of its eight tickets.
+        assert_eq!(tickets.len(), 9);
+
+        // A third of the main screen, then the height of the content.
+        let [left, top, right, bottom] = edges(&kanbans[0]);
+        assert_close(right - left, 908.);
+        assert_close(bottom - top, 360.);
+        let [_, second_top, _, second_bottom] = edges(&kanbans[1]);
+        assert_close(second_top, bottom + 16.);
+        assert_close(second_bottom - second_top, 28. + 28. + 56.);
+
+        let column_width = (908. - 2. * 16.) / 3.;
+        for (i, title) in titles.iter().enumerate() {
+            let [title_left, title_top, title_right, _] = edges(title);
+            let column_left = left + (i % 3) as f32 * (column_width + 16.);
+            assert_close(title_left, column_left);
+            assert_close(title_top, edges(&kanban_titles[i / 3])[3] + 8.);
+            let [count_left, _, count_right, _] = edges(&counts[i]);
+            assert_close(count_left, title_right + 8.);
+            assert!(count_right <= column_left + column_width + 0.01);
+        }
+        // The long title leaves its place to the count.
+        assert_close(edges(&counts[3])[2], left + column_width);
+
+        for (empty_text, column) in empty_texts.iter().zip([2, 4]) {
+            let [title_left, _, _, title_bottom] = edges(&titles[column]);
+            assert_close(edges(empty_text)[0], title_left);
+            assert_close(edges(empty_text)[1], title_bottom + 8.);
+        }
+        assert_close(edges(&scroll_views[0])[3], bottom);
+
+        let numbers = elements(&showcase, "TicketItem::number-text");
+        let boards = elements(&showcase, "TicketItem::board-text");
+        let columns = [(0, 0..5), (1, 5..7), (3, 7..8), (5, 8..9)];
+        for (column, range) in columns {
+            let [column_left, _, _, title_bottom] = edges(&titles[column]);
+            for (row, i) in range.enumerate() {
+                let [ticket_left, ticket_top, ticket_right, ticket_bottom] = edges(&tickets[i]);
+                assert_close(ticket_left, column_left);
+                assert_close(ticket_right, column_left + column_width - 14.);
+                assert_close(ticket_top, title_bottom + 8. + 64. * row as f32);
+                assert_close(ticket_bottom - ticket_top, 56.);
+                assert_close(edges(&numbers[i])[0], ticket_left);
+                assert_close(edges(&boards[i])[0], edges(&numbers[i])[2] + 8.);
+                assert_close(edges(&boards[i])[2], ticket_right);
+            }
+        }
+    }
+
+    #[test]
+    fn tickets_scroll_in_their_column() {
+        let showcase = showcase_on("Kanban");
+        let tops = |id: &str| -> Vec<f32> {
+            elements(&showcase, id)
+                .iter()
+                .map(|element| element.absolute_position().y)
+                .collect()
+        };
+        let titles = tops("ColumnItem::title-text");
+        let tickets = tops("TicketItem::area");
+        let scroll_view = &elements(&showcase, "ColumnItem::scroll-view")[0];
+        let [left, top, _, bottom] = edges(scroll_view);
+        showcase
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(left + 20., top + 20.),
+                delta_x: 0.,
+                delta_y: -1000.,
+            });
+        mock_elapsed_time(Duration::from_secs(1));
+        let scrolled = tops("TicketItem::area");
+        // The first column shows its five last tickets, the last one at the
+        // bottom of its place.
+        assert_eq!(scrolled.len(), tickets.len());
+        for (row, ticket) in scrolled[..5].iter().enumerate() {
+            assert_close(*ticket, bottom - 56. - 64. * (4 - row) as f32);
+        }
+        assert_eq!(scrolled[5..], tickets[5..]);
+        assert_eq!(tops("ColumnItem::title-text"), titles);
     }
 
     /// The notification, with the count of its actions and of its ends.
