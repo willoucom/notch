@@ -1,0 +1,150 @@
+// The showcase described in `README.md`: the island, the panel and the
+// notification, working as in the application.
+
+import { Button, CheckBox, LineEdit, Switch, TabWidget } from "std-widgets.slint";
+import { Island, IslandSize, Notification, Panel } from "design-system.slint";
+
+export { IslandSize }
+
+// A control at its default size.
+component DefaultSize inherits HorizontalLayout {
+    alignment: start;
+}
+
+export component NotificationWindow inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: notification.width;
+    height: notification.height;
+
+    callback action-run();
+    callback closed <=> notification.closed;
+
+    action-run => {
+        Platform.open-url("https://test-cedric.com/");
+    }
+
+    public function notify() {
+        notification.notify("Test Cédric", "merci Cédric...");
+    }
+
+    notification := Notification {
+        action-run => {
+            root.action-run();
+        }
+    }
+}
+
+export component Showcase inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: panel.width;
+    height: panel.height;
+
+    // Kept until the pointer has left both the island and the panel: the
+    // panel stays displayed while the pointer moves from one to the other.
+    out property <bool> panel-displayed;
+
+    callback panel-displayed-changed(bool);
+    callback send-notification();
+    callback quit();
+
+    changed panel-displayed => {
+        root.panel-displayed-changed(self.panel-displayed);
+    }
+
+    function update-panel() {
+        self.panel-displayed = island-area.has-hover || panel.has-hover;
+    }
+
+    // The whole window: the panel, its child, receives the pointer only
+    // inside it.
+    Island {
+        width: 100%;
+        height: 100%;
+        clock: "14:00";
+
+        panel := Panel {
+            y: 0;
+            visible: root.panel-displayed;
+            changed has-hover => {
+                root.update-panel();
+            }
+
+            TabWidget {
+                Tab {
+                    title: "Controls";
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 12px;
+
+                        DefaultSize {
+                            CheckBox {
+                                text: "Label";
+                            }
+                        }
+
+                        DefaultSize {
+                            Switch {
+                                text: "Label";
+                            }
+                        }
+
+                        DefaultSize {
+                            Button {
+                                text: "Label";
+                            }
+                        }
+
+                        DefaultSize {
+                            Button {
+                                icon: @image-url("../../assets/notch.svg");
+                            }
+                        }
+
+                        DefaultSize {
+                            LineEdit { }
+                        }
+
+                        DefaultSize {
+                            Button {
+                                text: "Send a notification";
+                                clicked => {
+                                    root.send-notification();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Tab {
+                    title: "Empty";
+                }
+            }
+        }
+    }
+
+    // In front of the island: what the pointer does on it.
+    ContextMenuArea {
+        y: 0;
+        width: IslandSize.width;
+        height: IslandSize.height;
+
+        Menu {
+            MenuItem {
+                title: "Quit";
+                activated => {
+                    root.quit();
+                }
+            }
+        }
+
+        island-area := TouchArea {
+            changed has-hover => {
+                root.update-panel();
+            }
+        }
+    }
+}

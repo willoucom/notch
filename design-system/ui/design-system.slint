@@ -1,0 +1,201 @@
+// The elements of the design system described in `README.md`.
+
+import { Button, Palette } from "std-widgets.slint";
+
+// The size of the island.
+export global IslandSize {
+    out property <length> width: 200px;
+    out property <length> height: 32px;
+}
+
+// The Body style, of the message of the notification.
+component Body inherits Text {
+    font-family: "Segoe UI Variable Text";
+    font-weight: 400;
+    font-size: 14px;
+    height: 20px;
+    color: Palette.foreground;
+    wrap: no-wrap;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+// The Body strong style, of every other text outside the controls.
+export component BodyStrong inherits Body {
+    font-weight: 600;
+}
+
+// The island, centered horizontally at the top of its area. Its children are
+// drawn in front of its background and behind its content: the panel goes
+// there.
+export component Island {
+    in property <string> clock;
+
+    Rectangle {
+        y: 0;
+        width: IslandSize.width;
+        height: IslandSize.height;
+        border-bottom-left-radius: 8px;
+        border-bottom-right-radius: 8px;
+        background: Palette.background;
+    }
+
+    @children
+
+    BodyStrong {
+        y: (IslandSize.height - self.height) / 2;
+        width: IslandSize.width;
+        horizontal-alignment: center;
+        text: root.clock;
+    }
+}
+
+// The panel, its children laid out vertically in its padding. It shows its
+// icon button while it has an icon.
+export component Panel inherits Rectangle {
+    in property <image> icon;
+    // True while the pointer is over the panel, its controls included.
+    out property <bool> has-hover: area.has-hover;
+
+    callback icon-button-clicked();
+
+    width: 400px;
+    height: max(96px, layout.preferred-height);
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+    background: Palette.background;
+
+    // The parent of the controls: a control over which the pointer is keeps
+    // the pointer over the panel.
+    area := TouchArea {
+        layout := VerticalLayout {
+            padding-top: IslandSize.height + 12px;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 16px;
+
+            @children
+        }
+
+        if root.icon.width > 0: Button {
+            x: parent.width - self.width - 4px;
+            y: 4px;
+            icon: root.icon;
+            clicked => {
+                root.icon-button-clicked();
+            }
+        }
+    }
+}
+
+// The notification. `notify` displays it; its window stays displayed until
+// `closed`.
+export component Notification inherits Rectangle {
+    property <string> title;
+    property <string> message;
+    // True from the start of the opening to the end of the closing.
+    property <bool> displayed;
+    property <bool> closing;
+    // The duration of the next change of the opacity.
+    property <duration> fade;
+
+    // The user runs the action of the notification.
+    callback action-run();
+    callback closed();
+
+    // Opens the notification, or replaces the one that is displayed.
+    public function notify(title: string, message: string) {
+        root.title = title;
+        root.message = message;
+        root.fade = root.displayed ? 0ms : 150ms;
+        root.opacity = 1;
+        root.displayed = true;
+        root.closing = false;
+        closing-end.running = false;
+        // `restart` acts only on a timer that already runs.
+        closing-start.running = true;
+        closing-start.restart();
+    }
+
+    function close() {
+        // The closing starts from the opacity 100 %, even during the opening.
+        root.fade = 0ms;
+        root.opacity = 1;
+        root.fade = 150ms;
+        root.opacity = 0;
+        root.closing = true;
+        closing-start.running = false;
+        closing-end.running = true;
+    }
+
+    width: 400px;
+    height: layout.preferred-height;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Palette.border;
+    background: Palette.background;
+    opacity: 0;
+
+    animate opacity {
+        duration: root.fade;
+    }
+
+    closing-start := Timer {
+        interval: 5s;
+        running: false;
+        triggered => {
+            root.close();
+        }
+    }
+
+    closing-end := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.displayed = false;
+            root.closed();
+        }
+    }
+
+    area := TouchArea {
+        clicked => {
+            if (!root.closing) {
+                root.action-run();
+                root.close();
+            }
+        }
+
+        layout := HorizontalLayout {
+            padding: 16px;
+            spacing: 16px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                BodyStrong {
+                    text: root.title;
+                }
+
+                Body {
+                    text: root.message;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                close-button := Button {
+                    icon: @image-url("../../assets/close.svg");
+                    colorize-icon: true;
+                    clicked => {
+                        if (!root.closing) {
+                            root.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
