@@ -17,9 +17,9 @@ The colors of the `Palette` of the Fluent style of Slint, in the current theme.
 | `Palette.foreground` | every text outside the controls |
 | `Palette.border` | the border of the notification |
 
-### Email colors
+### Item colors
 
-The colors of the bar of the email item, one value per theme. The bar takes the value of the current theme.
+The colors of the bar of the email item and of the event item, one value per theme. The bar takes the value of the current theme.
 
 | Color | Light | Dark |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 | Style | Weight | Use |
 | --- | --- | --- |
 | Body strong | Semibold | every text outside the controls, except the ones in Body |
-| Body | Regular | the message of the notification; the date, the sender and the mailbox of the email item |
+| Body | Regular | the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item |
 
 ## Island
 
@@ -96,14 +96,32 @@ The email item is the summary of a received email, displayed in a tab of the pan
 | Width | the width of the content of the tab |
 | Height | 56 epx |
 | Background | none |
-| Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the email colors |
+| Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the item colors |
 | Padding | top and bottom: 8 epx; left: 8 epx from the bar; right: 8 epx |
 | First line | on the left, the subject, aligned to the left; on the right, the date, aligned to the right, displayed in full. The subject takes the width that the date leaves, 8 epx from it |
 | Second line | two places of equal width, 8 epx apart: on the left, the name of the sender, aligned to the left; on the right, the mailbox that received the email, aligned to the right |
 | Spacing | 8 epx between two email items, one below the other |
 
-- The email item displays the texts and the email color it is given.
+- The email item displays the texts and the item color it is given.
 - A click anywhere on the email item, its bar included, runs the action of the email item, and does nothing else.
+
+## Event item
+
+The event item is the summary of an event of a calendar, displayed in a tab of the panel.
+
+| Property | Value |
+| --- | --- |
+| Width | the width of the content of the tab |
+| Height | 56 epx |
+| Background | none |
+| Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the item colors |
+| Padding | top and bottom: 8 epx; left: 8 epx from the bar; right: 8 epx |
+| First line | on the left, the title, aligned to the left; on the right, the time left before the event, aligned to the right, displayed in full. The title takes the width that the time left leaves, 8 epx from it |
+| Second line | the name of the calendar, aligned to the left, over the whole width |
+| Spacing | 8 epx between two event items, one below the other |
+
+- The event item displays the texts and the item color it is given.
+- A click anywhere on the event item, its bar included, runs the action of the event item, and does nothing else.
 
 ## Controls
 
@@ -127,10 +145,11 @@ The showcase is the island, the panel and the notification of this document, wor
 
 - The island displays the clock `14:00`.
 - The panel is displayed while the pointer is over the island or the panel.
-- The tab widget of the panel has three tabs, `Controls`, `Email` then `Empty`. `Controls` is selected at start; a click selects a tab.
+- The tab widget of the panel has four tabs, `Controls`, `Email`, `Calendar` then `Empty`. `Controls` is selected at start; a click selects a tab.
 - `Controls` shows one checkbox, one switch, one button, one icon button, one text field, then the button `Send a notification`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
 - 10 seconds after a click on `Send a notification`, the notification opens, with the title `Test Cédric` and the message `merci Cédric...`. Its action opens `https://test-cedric.com/` in the default browser.
-- `Email` shows the five email items of the table below, in this order. The action of each one opens its URL in the default browser.
+- `Email` shows the five email items of the first table below, in this order. The action of each one opens its URL in the default browser.
+- `Calendar` shows the five event items of the second table below, in this order. The action of each one opens its URL in the default browser.
 - `Empty` shows nothing.
 - A right click on the island opens the context menu, with one item, `Quit`, which closes the showcase.
 - The island and the panel are one window of Windows, of the size and the position of the panel. Its window region is the island while the panel is not displayed, the whole window otherwise.
@@ -145,10 +164,18 @@ The showcase is the island, the panel and the notification of this document, wor
 | `Registration confirmed` | `21/12/2026` | `Tennis club` | `association.treasurer@mail.example.com` | Yellow | `https://example.com/4` |
 | `Update of the terms and conditions of use of your online account` | `20/12/2026` | `Department of customer relations` | `online.purchases@mail.example.com` | Violet | `https://example.com/5` |
 
+| Title | Time left | Calendar | Color | URL |
+| --- | --- | --- | --- | --- |
+| `Dentist` | `in 15 min` | `Personal` | Blue | `https://example.com/6` |
+| `Preparation of the steering committee with all the project managers` | `in 1 h 30 min` | `Work` | Red | `https://example.com/7` |
+| `Tennis lesson` | `in 6 h` | `Tennis club` | Green | `https://example.com/8` |
+| `Parent-teacher meeting` | `tomorrow` | `Shared calendar of the family, of the school and of the activities of the children` | Yellow | `https://example.com/9` |
+| `General meeting of the association and election of its new treasurer` | `in 12 days` | `Association` | Violet | `https://example.com/10` |
+
 ```powershell
 cargo run --manifest-path design-system/Cargo.toml
 ```
 
 ## Code
 
-The `design-system` crate: its library provides the island, the panel, the notification and the email item as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
+The `design-system` crate: its library provides the island, the panel, the notification, the email item and the event item as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
