@@ -36,7 +36,7 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 | Style | Weight | Use |
 | --- | --- | --- |
 | Body strong | Semibold | every text outside the controls, except the ones in Body |
-| Body | Regular | the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item |
+| Body | Regular | the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item; the count and the empty text of a column of the kanban; the number and the board of a ticket of the kanban |
 
 ## Island
 
@@ -54,7 +54,7 @@ The panel is displayed in front of the island, behind the content of the island.
 
 | Property | Value |
 | --- | --- |
-| Width | 400 epx |
+| Width | 940 epx |
 | Minimum height | 96 epx |
 | Corners | top 0, bottom 8 epx |
 | Background | `Palette.background` |
@@ -123,6 +123,44 @@ The event item is the summary of an event of a calendar, displayed in a tab of t
 - The event item displays the texts and the item color it is given.
 - A click anywhere on the event item, its bar included, runs the action of the event item, and does nothing else.
 
+## Kanban
+
+The kanban is a group of tickets sorted into three columns, displayed in a tab of the panel. A tab can display several kanbans, one below the other.
+
+| Property | Value |
+| --- | --- |
+| Width | the width of the content of the tab |
+| Height | the height of its content, at most a third of the height of the main screen |
+| Background | none |
+| Title | at the top, aligned to the left, over the whole width |
+| Columns | 8 epx below the title, three columns of equal width, 16 epx apart, their top edges aligned |
+| Spacing | 16 epx between two kanbans, one below the other |
+
+### Column
+
+| Property | Value |
+| --- | --- |
+| Title | at the top, aligned to the left, cut when it and the count are wider than the column |
+| Count | the number of tickets of the column, displayed in full, 8 epx to the right of the text of the title |
+| Tickets | 8 epx below the title, one below the other, 8 epx apart, in a scroll view as wide as the column |
+| Empty text | in a column without ticket, in the place of the tickets, aligned to the left |
+
+- When the tickets of a column are higher than the place that the height of the kanban leaves them, they scroll in their column. The title of the kanban, the titles of the columns and the other columns do not move.
+
+### Ticket
+
+| Property | Value |
+| --- | --- |
+| Width | the width of the column, minus 14 epx on the right, the place of the scroll bar |
+| Height | 56 epx |
+| Background | none |
+| Padding | top and bottom: 8 epx; left and right: 0 |
+| First line | the title, aligned to the left, over the whole width |
+| Second line | on the left, the number, aligned to the left, displayed in full; on the right, the name of the board, aligned to the right. The board takes the width that the number leaves, 8 epx from it |
+
+- The kanban displays the texts it is given, and its tickets in the order it is given.
+- A click anywhere on a ticket runs the action of the ticket, which opens the URL of the ticket in the default browser, and does nothing else.
+
 ## Controls
 
 The controls are the standard widgets of Slint, with the appearance that its Fluent style gives them, except the context menu, which is a menu of Windows.
@@ -136,8 +174,9 @@ The controls are the standard widgets of Slint, with the appearance that its Flu
 | Text field | `LineEdit` | none |
 | Tab widget | `TabWidget` and `Tab` | a title per tab, the content of each tab |
 | Context menu | `ContextMenuArea`, `Menu` and `MenuItem` | opened by a right click, a title per item, no icon |
+| Scroll view | `ScrollView` | a vertical scroll bar, displayed only when the content is higher than the scroll view; no horizontal scroll bar |
 
-All controls have the default size.
+All controls have the default size, except the scroll view, which has the size of its place.
 
 ## Showcase
 
@@ -145,11 +184,12 @@ The showcase is the island, the panel and the notification of this document, wor
 
 - The island displays the clock `14:00`.
 - The panel is displayed while the pointer is over the island or the panel.
-- The tab widget of the panel has four tabs, `Controls`, `Email`, `Calendar` then `Empty`. `Controls` is selected at start; a click selects a tab.
+- The tab widget of the panel has five tabs, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
 - `Controls` shows one checkbox, one switch, one button, one icon button, one text field, then the button `Send a notification`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
 - 10 seconds after a click on `Send a notification`, the notification opens, with the title `Test Cédric` and the message `merci Cédric...`. Its action opens `https://test-cedric.com/` in the default browser.
 - `Email` shows the five email items of the first table below, in this order. The action of each one opens its URL in the default browser.
 - `Calendar` shows the five event items of the second table below, in this order. The action of each one opens its URL in the default browser.
+- `Kanban` shows two kanbans, `My tickets` then `Tickets of the team`, with the columns and the tickets of the third table below, in this order. The empty text of every column is `No ticket`.
 - `Empty` shows nothing.
 - A right click on the island opens the context menu, with one item, `Quit`, which closes the showcase.
 - The island and the panel are one window of Windows, of the size and the position of the panel. Its window region is the island while the panel is not displayed, the whole window otherwise.
@@ -172,10 +212,27 @@ The showcase is the island, the panel and the notification of this document, wor
 | `Parent-teacher meeting` | `tomorrow` | `Shared calendar of the family, of the school and of the activities of the children` | Yellow | `https://example.com/9` |
 | `General meeting of the association and election of its new treasurer` | `in 12 days` | `Association` | Violet | `https://example.com/10` |
 
+| Kanban | Column | Title | Number | Board | URL |
+| --- | --- | --- | --- | --- | --- |
+| `My tickets` | `To do` | `Fix the login page` | `#101` | `Website` | `https://example.com/11` |
+| `My tickets` | `To do` | `Update the terms and conditions of use of the online account` | `#102` | `Website` | `https://example.com/12` |
+| `My tickets` | `To do` | `Add the export of the invoices` | `#103` | `Billing` | `https://example.com/13` |
+| `My tickets` | `To do` | `Translate the emails` | `#104` | `Customer relations` | `https://example.com/14` |
+| `My tickets` | `To do` | `Remove the old logo` | `#105` | `Website` | `https://example.com/15` |
+| `My tickets` | `To do` | `Check the backups` | `#106` | `Infrastructure` | `https://example.com/16` |
+| `My tickets` | `To do` | `Renew the certificate` | `#107` | `Infrastructure` | `https://example.com/17` |
+| `My tickets` | `To do` | `Prepare the demonstration` | `#108` | `Customer relations` | `https://example.com/18` |
+| `My tickets` | `In progress` | `Speed up the search` | `#109` | `Website` | `https://example.com/19` |
+| `My tickets` | `In progress` | `Correct the rounding of the taxes` | `#110` | `Billing` | `https://example.com/20` |
+| `My tickets` | `Done` | none | | | |
+| `Tickets of the team` | `Updated since the last meeting of the steering committee` | `Replace the mail server` | `#111` | `Infrastructure and security of the information systems` | `https://example.com/21` |
+| `Tickets of the team` | `To review` | none | | | |
+| `Tickets of the team` | `Waiting for the author` | `Add a contact form` | `#112` | `Website` | `https://example.com/22` |
+
 ```powershell
 cargo run --manifest-path design-system/Cargo.toml
 ```
 
 ## Code
 
-The `design-system` crate: its library provides the island, the panel, the notification, the email item and the event item as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
+The `design-system` crate: its library provides the island, the panel, the notification, the email item, the event item and the kanban as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
