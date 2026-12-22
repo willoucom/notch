@@ -8,8 +8,8 @@ export global IslandSize {
     out property <length> height: 32px;
 }
 
-// The colors of the bar of the email item.
-export enum EmailColor {
+// The colors of the bar of the email item and of the event item.
+export enum ItemColor {
     blue,
     red,
     green,
@@ -17,8 +17,8 @@ export enum EmailColor {
     violet,
 }
 
-// The Body style, of the message of the notification and of the email item,
-// its subject excepted.
+// The Body style, of the message of the notification, of the email item, its
+// subject excepted, and of the event item, its title excepted.
 component Body inherits Text {
     font-family: "Segoe UI Variable Text";
     font-weight: 400;
@@ -98,34 +98,42 @@ export component Panel inherits Rectangle {
     }
 }
 
+// The bar of the email item and of the event item, as high as its place.
+component ItemBar inherits Rectangle {
+    in property <ItemColor> item-color;
+
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    pure function bar-color() -> color {
+        if (root.item-color == ItemColor.blue) {
+            return root.dark ? #4C97EE : #3695DE;
+        }
+        if (root.item-color == ItemColor.red) {
+            return root.dark ? #D11505 : #CA0E03;
+        }
+        if (root.item-color == ItemColor.green) {
+            return root.dark ? #157757 : #077151;
+        }
+        if (root.item-color == ItemColor.yellow) {
+            return root.dark ? #B69004 : #B28A20;
+        }
+        return root.dark ? #9C30DF : #6B05B9;
+    }
+
+    width: 4px;
+    background: root.bar-color();
+}
+
 // The email item, as wide as its place.
 export component EmailItem inherits Rectangle {
     in property <string> subject;
     in property <string> date;
     in property <string> sender;
     in property <string> mailbox;
-    in property <EmailColor> email-color;
-
-    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    in property <ItemColor> item-color;
 
     // The user runs the action of the email item.
     callback action-run();
-
-    pure function bar-color() -> color {
-        if (root.email-color == EmailColor.blue) {
-            return root.dark ? #4C97EE : #3695DE;
-        }
-        if (root.email-color == EmailColor.red) {
-            return root.dark ? #D11505 : #CA0E03;
-        }
-        if (root.email-color == EmailColor.green) {
-            return root.dark ? #157757 : #077151;
-        }
-        if (root.email-color == EmailColor.yellow) {
-            return root.dark ? #B69004 : #B28A20;
-        }
-        return root.dark ? #9C30DF : #6B05B9;
-    }
 
     height: 56px;
 
@@ -138,9 +146,8 @@ export component EmailItem inherits Rectangle {
             spacing: 8px;
             padding-right: 8px;
 
-            bar := Rectangle {
-                width: 4px;
-                background: root.bar-color();
+            bar := ItemBar {
+                item-color: root.item-color;
             }
 
             VerticalLayout {
@@ -182,6 +189,59 @@ export component EmailItem inherits Rectangle {
                         horizontal-alignment: right;
                         text: root.mailbox;
                     }
+                }
+            }
+        }
+    }
+}
+
+// The event item, as wide as its place.
+export component EventItem inherits Rectangle {
+    in property <string> title;
+    in property <string> time-left;
+    in property <string> calendar;
+    in property <ItemColor> item-color;
+
+    // The user runs the action of the event item.
+    callback action-run();
+
+    height: 56px;
+
+    area := TouchArea {
+        clicked => {
+            root.action-run();
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 8px;
+
+            bar := ItemBar {
+                item-color: root.item-color;
+            }
+
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    title-text := BodyStrong {
+                        horizontal-stretch: 1;
+                        text: root.title;
+                    }
+
+                    time-left-text := Body {
+                        horizontal-stretch: 0;
+                        min-width: self.preferred-width;
+                        horizontal-alignment: right;
+                        text: root.time-left;
+                    }
+                }
+
+                calendar-text := Body {
+                    text: root.calendar;
                 }
             }
         }

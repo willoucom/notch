@@ -291,8 +291,8 @@ mod tests {
         assert_eq!(sent.get(), 1);
     }
 
-    /// The showcase, its tab `Email` selected.
-    fn showcase_on_emails() -> Showcase {
+    /// The showcase, the tab of this title selected.
+    fn showcase_on(tab: &str) -> Showcase {
         i_slint_backend_testing::init_no_event_loop();
         let showcase = Showcase::new().unwrap();
         showcase.show().unwrap();
@@ -300,7 +300,7 @@ mod tests {
             position: LogicalPosition::new(200., 16.),
         });
         slint::platform::update_timers_and_animations();
-        ElementHandle::find_by_accessible_label(&showcase, "Email")
+        ElementHandle::find_by_accessible_label(&showcase, tab)
             .next()
             .unwrap()
             .mock_single_click(PointerEventButton::Left);
@@ -313,10 +313,10 @@ mod tests {
 
     #[test]
     fn click_anywhere_on_an_email_item_opens_its_url() {
-        let showcase = showcase_on_emails();
+        let showcase = showcase_on("Email");
         let opened = Rc::new(RefCell::new(Vec::new()));
         let urls = opened.clone();
-        showcase.on_open_email(move |url| urls.borrow_mut().push(url.to_string()));
+        showcase.on_open_url(move |url| urls.borrow_mut().push(url.to_string()));
         for id in ["EmailItem::area", "EmailItem::bar"] {
             for element in elements(&showcase, id) {
                 element.mock_single_click(PointerEventButton::Left);
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn email_items_have_the_sizes_of_the_design_system() {
-        let showcase = showcase_on_emails();
+        let showcase = showcase_on("Email");
         let areas = elements(&showcase, "EmailItem::area");
         let [subjects, dates, senders, mailboxes] = ["subject", "date", "sender", "mailbox"]
             .map(|name| elements(&showcase, &format!("EmailItem::{name}-text")));
@@ -350,6 +350,47 @@ mod tests {
                 assert!((bounds(end).1 - (right - 8.)).abs() < 0.01);
             }
             assert!((senders[i].size().width - mailboxes[i].size().width).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn click_anywhere_on_an_event_item_opens_its_url() {
+        let showcase = showcase_on("Calendar");
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let urls = opened.clone();
+        showcase.on_open_url(move |url| urls.borrow_mut().push(url.to_string()));
+        for id in ["EventItem::area", "EventItem::bar"] {
+            for element in elements(&showcase, id) {
+                element.mock_single_click(PointerEventButton::Left);
+            }
+            let expected: Vec<_> = (6..=10)
+                .map(|n| format!("https://example.com/{n}"))
+                .collect();
+            assert_eq!(opened.take(), expected, "clicks on {id}");
+        }
+    }
+
+    #[test]
+    fn event_items_have_the_sizes_of_the_design_system() {
+        let showcase = showcase_on("Calendar");
+        let areas = elements(&showcase, "EventItem::area");
+        let [titles, times_left, calendars] = ["title", "time-left", "calendar"]
+            .map(|name| elements(&showcase, &format!("EventItem::{name}-text")));
+        assert_eq!(areas.len(), 5);
+        for (i, area) in areas.iter().enumerate() {
+            let (left, top) = (area.absolute_position().x, area.absolute_position().y);
+            let right = left + area.size().width;
+            let bounds = |text: &ElementHandle| {
+                let x = text.absolute_position().x;
+                (x, x + text.size().width)
+            };
+            assert_eq!((area.size().width, area.size().height), (368., 56.));
+            assert_eq!(top, areas[0].absolute_position().y + 64. * i as f32);
+            assert_eq!(bounds(&titles[i]).0, left + 12.);
+            assert!((bounds(&times_left[i]).0 - bounds(&titles[i]).1 - 8.).abs() < 0.01);
+            assert!((bounds(&times_left[i]).1 - (right - 8.)).abs() < 0.01);
+            assert_eq!(bounds(&calendars[i]).0, left + 12.);
+            assert!((bounds(&calendars[i]).1 - (right - 8.)).abs() < 0.01);
         }
     }
 
