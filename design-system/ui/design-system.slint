@@ -8,7 +8,17 @@ export global IslandSize {
     out property <length> height: 32px;
 }
 
-// The Body style, of the message of the notification.
+// The colors of the bar of the email item.
+export enum EmailColor {
+    blue,
+    red,
+    green,
+    yellow,
+    violet,
+}
+
+// The Body style, of the message of the notification and of the email item,
+// its subject excepted.
 component Body inherits Text {
     font-family: "Segoe UI Variable Text";
     font-weight: 400;
@@ -83,6 +93,96 @@ export component Panel inherits Rectangle {
             icon: root.icon;
             clicked => {
                 root.icon-button-clicked();
+            }
+        }
+    }
+}
+
+// The email item, as wide as its place.
+export component EmailItem inherits Rectangle {
+    in property <string> subject;
+    in property <string> date;
+    in property <string> sender;
+    in property <string> mailbox;
+    in property <EmailColor> email-color;
+
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    // The user runs the action of the email item.
+    callback action-run();
+
+    pure function bar-color() -> color {
+        if (root.email-color == EmailColor.blue) {
+            return root.dark ? #4C97EE : #3695DE;
+        }
+        if (root.email-color == EmailColor.red) {
+            return root.dark ? #D11505 : #CA0E03;
+        }
+        if (root.email-color == EmailColor.green) {
+            return root.dark ? #157757 : #077151;
+        }
+        if (root.email-color == EmailColor.yellow) {
+            return root.dark ? #B69004 : #B28A20;
+        }
+        return root.dark ? #9C30DF : #6B05B9;
+    }
+
+    height: 56px;
+
+    area := TouchArea {
+        clicked => {
+            root.action-run();
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 8px;
+
+            bar := Rectangle {
+                width: 4px;
+                background: root.bar-color();
+            }
+
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    subject-text := BodyStrong {
+                        horizontal-stretch: 1;
+                        text: root.subject;
+                    }
+
+                    date-text := Body {
+                        horizontal-stretch: 0;
+                        min-width: self.preferred-width;
+                        horizontal-alignment: right;
+                        text: root.date;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    // The same sizes to share: two places of equal width,
+                    // whatever the texts.
+                    sender-text := Body {
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        horizontal-stretch: 1;
+                        text: root.sender;
+                    }
+
+                    mailbox-text := Body {
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                        text: root.mailbox;
+                    }
+                }
             }
         }
     }

@@ -242,6 +242,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
     use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
     use slint::{
@@ -287,6 +289,68 @@ mod tests {
             .unwrap()
             .mock_single_click(PointerEventButton::Left);
         assert_eq!(sent.get(), 1);
+    }
+
+    /// The showcase, its tab `Email` selected.
+    fn showcase_on_emails() -> Showcase {
+        i_slint_backend_testing::init_no_event_loop();
+        let showcase = Showcase::new().unwrap();
+        showcase.show().unwrap();
+        showcase.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(200., 16.),
+        });
+        slint::platform::update_timers_and_animations();
+        ElementHandle::find_by_accessible_label(&showcase, "Email")
+            .next()
+            .unwrap()
+            .mock_single_click(PointerEventButton::Left);
+        showcase
+    }
+
+    fn elements(showcase: &Showcase, id: &str) -> Vec<ElementHandle> {
+        ElementHandle::find_by_element_id(showcase, id).collect()
+    }
+
+    #[test]
+    fn click_anywhere_on_an_email_item_opens_its_url() {
+        let showcase = showcase_on_emails();
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let urls = opened.clone();
+        showcase.on_open_email(move |url| urls.borrow_mut().push(url.to_string()));
+        for id in ["EmailItem::area", "EmailItem::bar"] {
+            for element in elements(&showcase, id) {
+                element.mock_single_click(PointerEventButton::Left);
+            }
+            let expected: Vec<_> = (1..=5)
+                .map(|n| format!("https://example.com/{n}"))
+                .collect();
+            assert_eq!(opened.take(), expected, "clicks on {id}");
+        }
+    }
+
+    #[test]
+    fn email_items_have_the_sizes_of_the_design_system() {
+        let showcase = showcase_on_emails();
+        let areas = elements(&showcase, "EmailItem::area");
+        let [subjects, dates, senders, mailboxes] = ["subject", "date", "sender", "mailbox"]
+            .map(|name| elements(&showcase, &format!("EmailItem::{name}-text")));
+        assert_eq!(areas.len(), 5);
+        for (i, area) in areas.iter().enumerate() {
+            let (left, top) = (area.absolute_position().x, area.absolute_position().y);
+            let right = left + area.size().width;
+            let bounds = |text: &ElementHandle| {
+                let x = text.absolute_position().x;
+                (x, x + text.size().width)
+            };
+            assert_eq!((area.size().width, area.size().height), (368., 56.));
+            assert_eq!(top, areas[0].absolute_position().y + 64. * i as f32);
+            for (start, end) in [(&subjects[i], &dates[i]), (&senders[i], &mailboxes[i])] {
+                assert_eq!(bounds(start).0, left + 12.);
+                assert!((bounds(end).0 - bounds(start).1 - 8.).abs() < 0.01);
+                assert!((bounds(end).1 - (right - 8.)).abs() < 0.01);
+            }
+            assert!((senders[i].size().width - mailboxes[i].size().width).abs() < 0.01);
+        }
     }
 
     /// The notification, with the count of its actions and of its ends.
