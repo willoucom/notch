@@ -1,0 +1,26 @@
+# Notch
+
+A Windows application that displays the clock in an island at the top of the main screen.
+
+## Language
+
+English: code, comments, specs, documentation and commit messages.
+
+## Spec-driven workflow — mandatory
+
+`specs/guide.md` is the only reference for the specs: how they are written, reviewed and validated, and how they lead to the code. Read it first, with `specs/glossary.md`.
+
+## Commands
+
+```text
+cargo test --manifest-path app/Cargo.toml    # test bench
+cargo run --manifest-path design-system/Cargo.toml    # showcase of the design system
+```
+
+## Architecture
+
+- `app/`: the `notch` crate, the application.
+- `design-system/`: the design system (`README.md`) and the `design-system` crate that draws its elements, with the showcase.
+- `specs/`: the guide, the glossary, the templates and the specs.
+- `.claude/rules/`: the rules of the project for agents.
+- `.claude/skills/`: the skills that run the steps of `specs/guide.md`.
