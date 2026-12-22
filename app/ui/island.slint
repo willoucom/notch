@@ -1,0 +1,76 @@
+// The island described in `specs/structural/island.md`, with the panel
+// described in `specs/structural/panel.md`.
+
+import { TabWidget } from "std-widgets.slint";
+import { Island, IslandSize, Panel } from "@design-system";
+
+export { IslandSize }
+
+export component IslandWindow inherits Window {
+    in property <string> clock;
+    // Kept until the pointer has left both the island and the panel: the
+    // panel stays displayed while the pointer moves from one to the other.
+    out property <bool> panel-displayed;
+
+    callback panel-displayed-changed(bool);
+    callback quit();
+
+    title: "Notch";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: panel.width;
+    height: panel.height;
+
+    changed panel-displayed => {
+        root.panel-displayed-changed(self.panel-displayed);
+    }
+
+    function update-panel() {
+        self.panel-displayed = island-area.has-hover || panel.has-hover;
+    }
+
+    // The whole window: the panel, its child, receives the pointer only
+    // inside it.
+    Island {
+        width: 100%;
+        height: 100%;
+        clock: root.clock;
+
+        panel := Panel {
+            y: 0;
+            visible: root.panel-displayed;
+            changed has-hover => {
+                root.update-panel();
+            }
+
+            TabWidget {
+                Tab {
+                    title: "Home";
+                }
+            }
+        }
+    }
+
+    // In front of the island: what the pointer does on it.
+    ContextMenuArea {
+        y: 0;
+        width: IslandSize.width;
+        height: IslandSize.height;
+
+        Menu {
+            MenuItem {
+                title: "Quit";
+                activated => {
+                    root.quit();
+                }
+            }
+        }
+
+        island-area := TouchArea {
+            changed has-hover => {
+                root.update-panel();
+            }
+        }
+    }
+}

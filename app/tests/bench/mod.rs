@@ -1,0 +1,188 @@
+//! The test bench: the data that it sets, and what it stands in for.
+
+// Each test file uses a part of the test bench.
+#![allow(dead_code)]
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use notch::{IslandWindow, System, start};
+use slint::{
+    ComponentHandle, LogicalPosition,
+    platform::{PointerEventButton, WindowEvent, update_timers_and_animations},
+};
+use windows::Win32::Foundation::SYSTEMTIME;
+
+/// A window in the order of the windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stacked {
+    Island,
+    /// A topmost window of another application, by its name.
+    Topmost(&'static str),
+}
+
+pub struct Bench {
+    pub another_instance_runs: Cell<bool>,
+    pub local_time: Cell<SYSTEMTIME>,
+    short_time_format: &'static str,
+    /// The order of the windows, from front to back.
+    pub order: RefCell<Vec<Stacked>>,
+    foreground_came: RefCell<Option<Box<dyn Fn()>>>,
+    /// The window region holds the panel, not only the island.
+    pub panel_in_region: Cell<bool>,
+    pub stopped: Cell<bool>,
+}
+
+impl Bench {
+    /// No other instance; local time 2 March 2026 09:05:30; short time format
+    /// `HH:mm`.
+    pub fn new() -> Rc<Self> {
+        i_slint_backend_testing::init_no_event_loop();
+        Rc::new(Self {
+            another_instance_runs: Cell::new(false),
+            local_time: Cell::new(time(9, 5, 30)),
+            short_time_format: "HH:mm",
+            order: RefCell::default(),
+            foreground_came: RefCell::default(),
+            panel_in_region: Cell::new(false),
+            stopped: Cell::new(false),
+        })
+    }
+
+    /// Starts the application; `None` when it stops at once.
+    pub fn start(self: &Rc<Self>) -> Option<IslandWindow> {
+        start(self.clone()).expect("the application starts")
+    }
+
+    /// The topmost window `window` of another application comes to the
+    /// foreground, in front of the other windows.
+    pub fn bring_to_foreground(&self, window: &'static str) {
+        self.to_front(Stacked::Topmost(window));
+        let came = self.foreground_came.borrow();
+        came.as_ref()
+            .expect("the application watches the foreground window")();
+    }
+
+    fn to_front(&self, window: Stacked) {
+        let mut order = self.order.borrow_mut();
+        order.retain(|stacked| *stacked != window);
+        order.insert(0, window);
+    }
+}
+
+impl System for Bench {
+    fn take_single_instance(&self) -> bool {
+        !self.another_instance_runs.get()
+    }
+
+    fn local_time(&self) -> SYSTEMTIME {
+        self.local_time.get()
+    }
+
+    fn short_time_format(&self) -> String {
+        self.short_time_format.into()
+    }
+
+    fn place(&self, _: &IslandWindow) {
+        self.to_front(Stacked::Island);
+    }
+
+    fn set_region(&self, _: &IslandWindow, panel_displayed: bool) {
+        self.panel_in_region.set(panel_displayed);
+    }
+
+    fn bring_to_front(&self, _: &IslandWindow) {
+        self.to_front(Stacked::Island);
+    }
+
+    fn watch_foreground(&self, came: Box<dyn Fn()>) {
+        self.foreground_came.replace(Some(came));
+    }
+
+    fn stop(&self) {
+        self.stopped.set(true);
+    }
+}
+
+/// 2 March 2026, at `hour`:`minute`:`second`.
+pub fn time(hour: u16, minute: u16, second: u16) -> SYSTEMTIME {
+    SYSTEMTIME {
+        wYear: 2026,
+        wMonth: 3,
+        wDayOfWeek: 1,
+        wDay: 2,
+        wHour: hour,
+        wMinute: minute,
+        wSecond: second,
+        wMilliseconds: 0,
+    }
+}
+
+/// The texts that the island displays: its clock.
+pub fn clock(island: &IslandWindow) -> Vec<String> {
+    let texts = ElementQuery::from_root(island)
+        .match_accessible_role(AccessibleRole::Text)
+        .find_all();
+    labels(&texts)
+}
+
+pub fn right_click(island: &IslandWindow) {
+    ElementQuery::from_root(island)
+        .match_id("IslandWindow::island-area")
+        .find_first()
+        .expect("the island is in its window")
+        .mock_single_click(PointerEventButton::Right);
+}
+
+/// Moves the pointer over the island.
+pub fn point_at_island(island: &IslandWindow) {
+    move_pointer(island, 200., 16.);
+}
+
+/// Moves the pointer over the panel, outside the island.
+pub fn point_at_panel(island: &IslandWindow) {
+    move_pointer(island, 30., 60.);
+}
+
+fn move_pointer(island: &IslandWindow, x: f32, y: f32) {
+    dispatch(
+        island,
+        WindowEvent::PointerMoved {
+            position: LogicalPosition::new(x, y),
+        },
+    );
+}
+
+/// Moves the pointer out of the island and of the panel.
+pub fn point_outside(island: &IslandWindow) {
+    dispatch(island, WindowEvent::PointerExited);
+}
+
+fn dispatch(island: &IslandWindow, event: WindowEvent) {
+    island.window().dispatch_event(event);
+    update_timers_and_animations();
+}
+
+/// The panel of the design system, while it is displayed.
+pub fn panel(island: &IslandWindow) -> Option<ElementHandle> {
+    ElementQuery::from_root(island)
+        .match_inherits("Panel")
+        .find_first()
+}
+
+/// The titles of the items of the open context menu, which Slint draws itself
+/// in the test bench.
+pub fn context_menu(island: &IslandWindow) -> Vec<ElementHandle> {
+    ElementHandle::find_by_element_id(island, "MenuItemBase::label").collect()
+}
+
+pub fn labels(elements: &[ElementHandle]) -> Vec<String> {
+    elements
+        .iter()
+        .filter_map(|element| element.accessible_label())
+        .map(Into::into)
+        .collect()
+}

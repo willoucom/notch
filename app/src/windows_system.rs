@@ -1,0 +1,280 @@
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
+
+use slint::{
+    ComponentHandle, PhysicalPosition, Timer,
+    winit_030::{
+        EventResult, WinitWindowAccessor,
+        winit::{
+            event::WindowEvent,
+            platform::windows::{CornerPreference, WindowExtWindows},
+            raw_window_handle::{HasWindowHandle, RawWindowHandle},
+            window::Window,
+        },
+    },
+};
+use windows::{
+    Win32::{
+        Foundation::{
+            ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, SYSTEMTIME, WPARAM,
+        },
+        Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME},
+        Graphics::Gdi::{CreateRectRgn, SetWindowRgn},
+        System::{SystemInformation::GetLocalTime, Threading::CreateMutexW},
+        UI::{
+            Accessibility::{HWINEVENTHOOK, SetWinEventHook},
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::{
+                EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST,
+                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+                SetWindowLongPtrW, SetWindowPos, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+                WM_NCACTIVATE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+            },
+        },
+    },
+    core::{PCWSTR, w},
+};
+
+use crate::{IslandSize, IslandWindow, System};
+
+/// Windows itself, through its API.
+pub struct WindowsSystem;
+
+impl System for WindowsSystem {
+    fn take_single_instance(&self) -> bool {
+        // Never closed: Windows releases the mutex when the process ends.
+        unsafe { CreateMutexW(None, false, w!("Local\\Notch")) }
+            .expect("Windows creates or opens the mutex Local\\Notch");
+        let error = unsafe { GetLastError() };
+        error != ERROR_ALREADY_EXISTS
+    }
+
+    fn local_time(&self) -> SYSTEMTIME {
+        unsafe { GetLocalTime() }
+    }
+
+    fn short_time_format(&self) -> String {
+        // The longest format that Windows accepts, with its final zero.
+        let mut format = [0u16; 80];
+        let length =
+            unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SSHORTTIME, Some(&mut format)) };
+        assert!(length > 0, "Windows gives the short time format");
+        String::from_utf16_lossy(&format[..length as usize - 1])
+    }
+
+    fn place(&self, island: &IslandWindow) {
+        let weak = island.as_weak();
+        slint::spawn_local(async move {
+            let island = weak.unwrap();
+            let window = island
+                .window()
+                .winit_window()
+                .await
+                .expect("the window is a winit window");
+            // The island draws its own corners.
+            window.set_corner_preference(CornerPreference::DoNotRound);
+            window.set_skip_taskbar(true);
+            hide_from_alt_tab(hwnd(&window));
+            prevent_frame_drawing(hwnd(&window));
+            set_window_region(&window, &island, false);
+            watch_pointer_exit(&island);
+            let screen = window.primary_monitor().expect("Windows has a main screen");
+            let width = island.window().size().width as i32;
+            let x = screen.position().x + (screen.size().width as i32 - width) / 2;
+            island
+                .window()
+                .set_position(PhysicalPosition::new(x, screen.position().y));
+        })
+        .expect("the event loop is available");
+    }
+
+    fn set_region(&self, island: &IslandWindow, panel_displayed: bool) {
+        island
+            .window()
+            .with_winit_window(|window| set_window_region(window, island, panel_displayed))
+            .expect("the window is a winit window");
+    }
+
+    fn bring_to_front(&self, island: &IslandWindow) {
+        // Before Windows has created the window, there is nothing to bring to
+        // the front.
+        let Some(hwnd) = island.window().with_winit_window(hwnd) else {
+            return;
+        };
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        }
+        .expect("Windows puts the island in front");
+    }
+
+    fn watch_foreground(&self, came: Box<dyn Fn()>) {
+        FOREGROUND_CAME.set(Some(came));
+        // Windows calls an out-of-context hook from the event loop of this
+        // thread.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(foreground_came),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            )
+        };
+        assert!(
+            !hook.is_invalid(),
+            "Windows lets the application watch the foreground window"
+        );
+    }
+
+    fn stop(&self) {
+        slint::quit_event_loop().expect("the event loop runs");
+    }
+}
+
+thread_local! {
+    /// The callback of `watch_foreground`: a hook of Windows carries no data.
+    static FOREGROUND_CAME: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+unsafe extern "system" fn foreground_came(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    FOREGROUND_CAME.with_borrow(|came| {
+        if let Some(came) = came {
+            came();
+        }
+    });
+}
+
+/// Makes the window a tool window, which Alt+Tab does not list.
+fn hide_from_alt_tab(hwnd: HWND) {
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let style = style & !(WS_EX_APPWINDOW.0 as isize) | WS_EX_TOOLWINDOW.0 as isize;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+    }
+}
+
+/// Prevents Windows from drawing the frame of the window: winit covers the
+/// frame with the content of the window, but Windows still draws it, over this
+/// content, when the window region or the focus changes.
+fn prevent_frame_drawing(hwnd: HWND) {
+    unsafe extern "system" fn handle_message(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        // With -1, Windows changes the focus without drawing the title bar,
+        // which it draws even on a window without WS_CAPTION.
+        let lparam = if message == WM_NCACTIVATE {
+            LPARAM(-1)
+        } else {
+            lparam
+        };
+        unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+    }
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) & !(WS_CAPTION.0 as isize);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        // Windows applies the new style to the frame.
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+        .expect("Windows removes the title bar");
+    }
+    assert!(
+        unsafe { SetWindowSubclass(hwnd, Some(handle_message), 0, 0) }.as_bool(),
+        "Windows lets the window handle its messages"
+    );
+}
+
+/// Tells Slint each time the pointer leaves the window: Slint ignores it while
+/// it believes a button pressed, and the context menu can keep for itself the
+/// release of the right button that opened it.
+fn watch_pointer_exit(island: &IslandWindow) {
+    let weak = island.as_weak();
+    let pointer_inside = Rc::new(Cell::new(false));
+    island.window().on_winit_window_event(move |_, event| {
+        match event {
+            WindowEvent::CursorEntered { .. } => pointer_inside.set(true),
+            WindowEvent::CursorLeft { .. } => {
+                pointer_inside.set(false);
+                let (weak, pointer_inside) = (weak.clone(), pointer_inside.clone());
+                // Once the event is over: Slint first handles the last move
+                // of the pointer, which it holds back.
+                Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(island) = weak.upgrade()
+                        && !pointer_inside.get()
+                    {
+                        island
+                            .window()
+                            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+                    }
+                });
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+}
+
+/// Makes the island the window region while the panel is not displayed, and
+/// the whole window otherwise.
+fn set_window_region(window: &Window, island: &IslandWindow, panel_displayed: bool) {
+    let region = (!panel_displayed).then(|| {
+        let size = island.global::<IslandSize>();
+        let scale = window.scale_factor() as f32;
+        let physical = |length: f32| (length * scale).round() as i32;
+        let width = island.window().size().to_logical(scale).width;
+        let left = (width - size.get_width()) / 2.;
+        unsafe {
+            CreateRectRgn(
+                physical(left),
+                0,
+                physical(left + size.get_width()),
+                physical(size.get_height()),
+            )
+        }
+    });
+    // Windows owns the region once it is set.
+    assert!(
+        unsafe { SetWindowRgn(hwnd(window), region, true) } != 0,
+        "Windows sets the window region"
+    );
+}
+
+fn hwnd(window: &Window) -> HWND {
+    let handle = window.window_handle().expect("the window has a handle");
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        unreachable!("a window on Windows is a Win32 window");
+    };
+    HWND(handle.hwnd.get() as _)
+}
