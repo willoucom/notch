@@ -198,8 +198,21 @@ The controls are the standard widgets of Slint, with the appearance that its Flu
 | Tab widget | `TabWidget` and `Tab` | a title per tab, the content of each tab |
 | Context menu | `ContextMenuArea`, `Menu` and `MenuItem` | opened by a right click, a title per item, no icon |
 | Scroll view | `ScrollView` | a vertical scroll bar, displayed only when the content is higher than the scroll view; no horizontal scroll bar |
+| Group box | `GroupBox` | a title, the controls it groups |
 
-All controls have the default size, except the scroll view, which has the size of its place.
+All controls have the default size, except the scroll view, which has the size of its place, and the group box.
+
+### Group box
+
+The group box groups controls under a title, displayed in a tab of the panel. The group boxes of a tab are in a grid of two columns.
+
+| Property | Value |
+| --- | --- |
+| Width | the width of its column |
+| Content | the controls it groups, one below the other, aligned to the left, 12 epx apart |
+| Columns | two columns of equal width, 16 epx apart, which share the width of the content of the tab, even when the tab has a single group box |
+| Order | from left to right, then from top to bottom |
+| Rows | as high as the highest group box of the row, the top edges of its group boxes aligned; no space between two rows, besides the one that the Fluent style gives above and below each group box |
 
 ## Showcase
 
@@ -207,8 +220,11 @@ The showcase is the island, the panel and the notification of this document, wor
 
 - The island displays the clock `14:00`.
 - The panel is displayed while the pointer is over the island or the panel.
-- The tab widget of the panel has five tabs, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
-- `Controls` shows one checkbox, one switch, one button, one icon button, one text field, the button `Send a notification`, the switch `Dark theme`, the switch `Black theme`, then the switch `Reduced island`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
+- The tab widget of the panel has six tabs, `Options`, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
+- `Options` shows one group box, `Showcase`, which contains the switch `Dark theme`, the switch `Black theme`, then the switch `Reduced island`, all enabled.
+- `Controls` shows two group boxes, `Inputs` on the left and `Buttons` on the right, all their controls enabled:
+  - `Inputs` contains one checkbox, one switch, then one text field. The text of the checkbox and of the switch is `Label`. These controls change nothing else in the showcase.
+  - `Buttons` contains one button, one icon button, then the button `Send a notification`. The text of the first button is `Label`. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
 - The switch `Dark theme` is on when the current theme is dark or black, off when it is light. The switch `Black theme` is on when the current theme is black, off otherwise.
 - At start, the theme is the one of Windows, and follows it until the first click on one of these two switches. A click on one of them changes the theme of the island, of the panel and of the notification, until the showcase is closed:
   - `Dark theme` turned on: dark; turned off: light;
