@@ -151,7 +151,8 @@ fn item(subject: &str, date: &str, sender: &str, mailbox: &str, color: ItemColor
     )
 }
 
-/// The email items of the tab `Email`, from top to bottom.
+/// The email items of the tab `Email`, from left to right, then from top to
+/// bottom.
 fn email_items(island: &IslandWindow) -> Vec<Item> {
     open_email(island);
     let texts = |name: &str| -> Vec<String> {
@@ -161,11 +162,14 @@ fn email_items(island: &IslandWindow) -> Vec<Item> {
     };
     let (subjects, dates) = (texts("subject"), texts("date"));
     let (senders, mailboxes) = (texts("sender"), texts("mailbox"));
-    let tops: Vec<_> = areas(island)
+    let places: Vec<_> = areas(island)
         .iter()
-        .map(|area| area.absolute_position().y)
+        .map(|area| (area.absolute_position().y, area.absolute_position().x))
         .collect();
-    assert!(tops.is_sorted(), "the items are found from top to bottom");
+    assert!(
+        places.is_sorted(),
+        "the items are found from left to right, then from top to bottom"
+    );
     // The test bench does not give the color of an element: it comes from what
     // the email items receive.
     let display = island.global::<EmailDisplay>();
@@ -526,6 +530,10 @@ fn t16_the_emails_of_a_disconnected_mailbox_are_no_longer_displayed() {
     assert_eq!(items.len(), 2);
     assert_eq!((&*items[0].0, &*items[0].3), (SIGN_IN_AGAIN, ADA));
     assert_eq!((&*items[1].0, &*items[1].3), ("Invoice", BOB));
+    // The email is below, in the first column of its own grid.
+    let areas = areas(&island);
+    let (mailbox, email) = (areas[0].absolute_position(), areas[1].absolute_position());
+    assert_eq!((email.x, email.y), (mailbox.x, mailbox.y + 56. + 8.));
 }
 
 #[test]

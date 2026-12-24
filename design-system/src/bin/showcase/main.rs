@@ -500,6 +500,7 @@ mod tests {
         let [subjects, dates, senders, mailboxes] = ["subject", "date", "sender", "mailbox"]
             .map(|name| elements(&showcase, &format!("EmailItem::{name}-text")));
         assert_eq!(areas.len(), 5);
+        let column_width = (908. - 8.) / 2.;
         for (i, area) in areas.iter().enumerate() {
             let (left, top) = (area.absolute_position().x, area.absolute_position().y);
             let right = left + area.size().width;
@@ -507,8 +508,11 @@ mod tests {
                 let x = text.absolute_position().x;
                 (x, x + text.size().width)
             };
-            assert_eq!((area.size().width, area.size().height), (908., 56.));
-            assert_eq!(top, areas[0].absolute_position().y + 64. * i as f32);
+            assert_eq!((area.size().width, area.size().height), (column_width, 56.));
+            // From left to right, then from top to bottom.
+            let (row, column) = (i / 2, i % 2);
+            assert_eq!(left, 16. + (column_width + 8.) * column as f32);
+            assert_eq!(top, areas[0].absolute_position().y + 64. * row as f32);
             for (start, end) in [(&subjects[i], &dates[i]), (&senders[i], &mailboxes[i])] {
                 assert_eq!(bounds(start).0, left + 12.);
                 assert!((bounds(end).0 - bounds(start).1 - 8.).abs() < 0.01);

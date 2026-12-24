@@ -451,16 +451,20 @@ export component Showcase inherits Window {
                 VerticalLayout {
                     visible: tab-widget.current-index == 2;
                     alignment: start;
-                    spacing: 8px;
 
-                    for email in root.emails: EmailItem {
-                        subject: email.subject;
-                        date: email.date;
-                        sender: email.sender;
-                        mailbox: email.mailbox;
-                        item-color: email.item-color;
-                        action-run => {
-                            root.open-url(email.url);
+                    email-grid := FlexboxLayout {
+                        spacing: 8px;
+
+                        for email in root.emails: EmailItem {
+                            width: (email-grid.width - email-grid.spacing) / 2;
+                            subject: email.subject;
+                            date: email.date;
+                            sender: email.sender;
+                            mailbox: email.mailbox;
+                            item-color: email.item-color;
+                            action-run => {
+                                root.open-url(email.url);
+                            }
                         }
                     }
                 }

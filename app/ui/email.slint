@@ -60,23 +60,34 @@ export component EmailTab inherits VerticalLayout {
     alignment: start;
     spacing: 8px;
 
-    for mailbox in EmailDisplay.disconnected-mailboxes: EmailItem {
-        subject: "Sign in again to see the emails";
-        mailbox: mailbox.address;
-        item-color: mailbox.item-color;
-        action-run => {
-            EmailDisplay.sign-in-again(mailbox.address);
+    // A grid without email item would still take the spacing between two grids.
+    if EmailDisplay.disconnected-mailboxes.length > 0: mailbox-grid := FlexboxLayout {
+        spacing: 8px;
+
+        for mailbox in EmailDisplay.disconnected-mailboxes: EmailItem {
+            width: (mailbox-grid.width - mailbox-grid.spacing) / 2;
+            subject: "Sign in again to see the emails";
+            mailbox: mailbox.address;
+            item-color: mailbox.item-color;
+            action-run => {
+                EmailDisplay.sign-in-again(mailbox.address);
+            }
         }
     }
 
-    for email in EmailDisplay.emails: EmailItem {
-        subject: email.subject;
-        date: email.date;
-        sender: email.sender;
-        mailbox: email.mailbox;
-        item-color: email.item-color;
-        action-run => {
-            EmailDisplay.open-email(email.link);
+    if EmailDisplay.emails.length > 0: email-grid := FlexboxLayout {
+        spacing: 8px;
+
+        for email in EmailDisplay.emails: EmailItem {
+            width: (email-grid.width - email-grid.spacing) / 2;
+            subject: email.subject;
+            date: email.date;
+            sender: email.sender;
+            mailbox: email.mailbox;
+            item-color: email.item-color;
+            action-run => {
+                EmailDisplay.open-email(email.link);
+            }
         }
     }
 }
