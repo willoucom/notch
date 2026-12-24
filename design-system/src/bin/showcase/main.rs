@@ -177,11 +177,14 @@ fn notify(showcase: &Showcase, notification: &NotificationWindow) {
 }
 
 /// Gives the notification the theme that the user chooses in the showcase:
-/// each window has its own `Palette`.
+/// each window has its own `Palette` and its own `Theme`.
 fn share_theme(showcase: &Showcase, notification: &NotificationWindow) {
     let notification = notification.clone_strong();
-    showcase.on_theme_changed(move |theme| {
-        notification.global::<Palette>().set_color_scheme(theme);
+    showcase.on_theme_changed(move |color_scheme, black| {
+        notification
+            .global::<Palette>()
+            .set_color_scheme(color_scheme);
+        notification.global::<Theme>().set_black(black);
     });
 }
 
@@ -314,30 +317,79 @@ mod tests {
         assert_eq!(sent.get(), 1);
     }
 
-    #[test]
-    fn switch_shows_then_changes_the_theme() {
+    /// A theme: its color scheme, then whether it is black.
+    type ShowcaseTheme = (ColorScheme, bool);
+
+    const LIGHT: ShowcaseTheme = (ColorScheme::Light, false);
+    const DARK: ShowcaseTheme = (ColorScheme::Dark, false);
+    const BLACK: ShowcaseTheme = (ColorScheme::Dark, true);
+
+    /// Clicks on the switches of these labels, and checks the theme that
+    /// follows each click.
+    fn assert_themes(clicks: &[(&str, ShowcaseTheme)]) {
         let showcase = showcase_on("Controls");
         let notification = NotificationWindow::new().unwrap();
         share_theme(&showcase, &notification);
-        let switch = ElementHandle::find_by_accessible_label(&showcase, "Dark theme")
-            .next()
-            .unwrap();
-        let themes = || {
-            (
-                showcase.global::<Palette>().get_color_scheme(),
-                notification.global::<Palette>().get_color_scheme(),
-            )
+        let switch = |label| {
+            ElementHandle::find_by_accessible_label(&showcase, label)
+                .next()
+                .unwrap()
         };
-        // Before the first click, the switch follows the current theme.
-        for (theme, on) in [(ColorScheme::Dark, true), (ColorScheme::Light, false)] {
-            showcase.global::<Palette>().set_color_scheme(theme);
-            assert_eq!(switch.accessible_checked(), Some(on));
+        let assert_switches = |(color_scheme, black)| {
+            assert_eq!(
+                switch("Dark theme").accessible_checked(),
+                Some(color_scheme == ColorScheme::Dark)
+            );
+            assert_eq!(switch("Black theme").accessible_checked(), Some(black));
+        };
+        // Before the first click, the switches follow the current theme.
+        for theme in [DARK, LIGHT] {
+            showcase.global::<Palette>().set_color_scheme(theme.0);
+            assert_switches(theme);
         }
-        for (theme, on) in [(ColorScheme::Dark, true), (ColorScheme::Light, false)] {
-            switch.mock_single_click(PointerEventButton::Left);
-            assert_eq!(switch.accessible_checked(), Some(on));
-            assert_eq!(themes(), (theme, theme));
+        for &(label, theme) in clicks {
+            switch(label).mock_single_click(PointerEventButton::Left);
+            assert_switches(theme);
+            for (palette, added) in [
+                (showcase.global::<Palette>(), showcase.global::<Theme>()),
+                (
+                    notification.global::<Palette>(),
+                    notification.global::<Theme>(),
+                ),
+            ] {
+                assert_eq!((palette.get_color_scheme(), added.get_black()), theme);
+                let surface_color = if theme == BLACK {
+                    slint::Color::from_rgb_u8(0, 0, 0).into()
+                } else {
+                    palette.get_background()
+                };
+                assert_eq!(added.get_surface_color(), surface_color);
+            }
         }
+    }
+
+    #[test]
+    fn switches_change_the_theme_from_a_first_click_on_dark_theme() {
+        assert_themes(&[
+            ("Dark theme", DARK),
+            ("Dark theme", LIGHT),
+            ("Black theme", BLACK),
+            ("Black theme", DARK),
+            ("Black theme", BLACK),
+            ("Dark theme", LIGHT),
+        ]);
+    }
+
+    #[test]
+    fn switches_change_the_theme_from_a_first_click_on_black_theme() {
+        assert_themes(&[
+            ("Black theme", BLACK),
+            ("Dark theme", LIGHT),
+            ("Dark theme", DARK),
+            ("Black theme", BLACK),
+            ("Black theme", DARK),
+            ("Dark theme", LIGHT),
+        ]);
     }
 
     #[test]

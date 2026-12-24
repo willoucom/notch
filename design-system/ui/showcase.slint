@@ -2,9 +2,9 @@
 // notification, working as in the application.
 
 import { Button, CheckBox, LineEdit, Palette, Switch, TabWidget } from "std-widgets.slint";
-import { EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel } from "design-system.slint";
+import { EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, Theme } from "design-system.slint";
 
-export { Palette }
+export { Palette, Theme }
 
 struct Email {
     subject: string,
@@ -280,7 +280,7 @@ export component Showcase inherits Window {
     callback panel-displayed-changed();
     callback send-notification();
     // The user changes the theme.
-    callback theme-changed(ColorScheme);
+    callback theme-changed(color-scheme: ColorScheme, black: bool);
     callback open-url(url: string);
     callback quit();
 
@@ -357,12 +357,27 @@ export component Showcase inherits Window {
                         }
 
                         DefaultSize {
-                            Switch {
+                            dark-theme := Switch {
                                 text: "Dark theme";
                                 checked: Palette.color-scheme == ColorScheme.dark;
                                 toggled => {
                                     Palette.color-scheme = self.checked ? ColorScheme.dark : ColorScheme.light;
-                                    root.theme-changed(Palette.color-scheme);
+                                    Theme.black = false;
+                                    root.theme-changed(Palette.color-scheme, Theme.black);
+                                }
+                            }
+                        }
+
+                        DefaultSize {
+                            Switch {
+                                text: "Black theme";
+                                checked <=> Theme.black;
+                                toggled => {
+                                    Palette.color-scheme = ColorScheme.dark;
+                                    // A click on the switch `Dark theme` ends
+                                    // its binding to the current theme.
+                                    dark-theme.checked = true;
+                                    root.theme-changed(Palette.color-scheme, Theme.black);
                                 }
                             }
                         }

@@ -8,6 +8,14 @@ export global IslandSize {
     out property <length> height: 24px;
 }
 
+// What the theme adds to the `Palette`.
+export global Theme {
+    // The black theme: the `Palette` must be the one of the dark theme.
+    in-out property <bool> black;
+    // The background of the island, of the panel and of the notification.
+    out property <brush> surface-color: root.black ? #000000 : Palette.background;
+}
+
 // The colors of the bar of the email item and of the event item.
 export enum ItemColor {
     blue,
@@ -72,7 +80,7 @@ export component Island {
         height: root.reduced-form ? 6px : IslandSize.height;
         border-bottom-left-radius: root.reduced-form ? 6px : 8px;
         border-bottom-right-radius: self.border-bottom-left-radius;
-        background: Palette.background;
+        background: Theme.surface-color;
     }
 
     @children
@@ -98,7 +106,7 @@ export component Panel inherits Rectangle {
     height: max(96px, layout.preferred-height);
     border-bottom-left-radius: 8px;
     border-bottom-right-radius: 8px;
-    background: Palette.background;
+    background: Theme.surface-color;
 
     // The parent of the controls: a control over which the pointer is keeps
     // the pointer over the panel.
@@ -451,7 +459,7 @@ export component Notification inherits Rectangle {
     border-radius: 8px;
     border-width: 1px;
     border-color: Palette.border;
-    background: Palette.background;
+    background: Theme.surface-color;
     opacity: 0;
 
     animate opacity {
