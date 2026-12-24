@@ -1,4 +1,13 @@
-use std::{cell::RefCell, env, ffi::OsString, path::PathBuf, time::Duration};
+use std::{
+    cell::RefCell,
+    env,
+    ffi::{OsString, c_void},
+    path::PathBuf,
+    ptr,
+    sync::atomic::{AtomicBool, Ordering},
+    thread::LocalKey,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use slint::{
     ComponentHandle, PhysicalPosition, Timer,
@@ -15,21 +24,28 @@ use slint::{
 use windows::{
     Win32::{
         Foundation::{
-            ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HWND, LPARAM, LRESULT,
-            SYSTEMTIME, WPARAM,
+            ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, FILETIME, GetLastError, HANDLE, HWND,
+            LPARAM, LRESULT, SYSTEMTIME, WPARAM,
         },
-        Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME},
+        Globalization::{GetLocaleInfoEx, LOCALE_SSHORTDATE, LOCALE_SSHORTTIME},
         Graphics::Gdi::{CreateRectRgn, SetWindowRgn},
+        NetworkManagement::IpHelper::NotifyNetworkConnectivityHintChange,
+        Networking::WinSock::{
+            NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintInternetAccess,
+        },
         System::{
+            Power::{DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, PowerRegisterSuspendResumeNotification},
             Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW},
             SystemInformation::GetLocalTime,
             Threading::CreateMutexW,
+            Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx},
         },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook},
-            Shell::{DefSubclassProc, SetWindowSubclass},
+            Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
-                EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST,
+                DEVICE_NOTIFY_CALLBACK, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
+                GetWindowLongPtrW, HWND_TOPMOST, PBT_APMRESUMEAUTOMATIC, SW_SHOWNORMAL,
                 SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
                 SetWindowLongPtrW, SetWindowPos, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
                 WM_NCACTIVATE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
@@ -39,14 +55,15 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{IslandSize, IslandWindow, System};
+use crate::{IslandSize, IslandWindow, System, credentials, email::KeptSignIn};
 
 /// Whether this is the development version: Cargo enables the debug assertions
 /// in its `dev` profile, and not in its `release` profile.
 const DEVELOPMENT_VERSION: bool = cfg!(debug_assertions);
 
 /// The name that tells this version from the other one: the one of its folder
-/// of settings, of its startup entry and of the class of its window.
+/// of settings, of its startup entry, of its credentials and of the class of its
+/// window.
 pub const VERSION_NAME: &str = if DEVELOPMENT_VERSION {
     "Notch-dev"
 } else {
@@ -78,12 +95,36 @@ impl System for WindowsSystem {
     }
 
     fn short_time_format(&self) -> String {
-        // The longest format that Windows accepts, with its final zero.
-        let mut format = [0u16; 80];
-        let length =
-            unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SSHORTTIME, Some(&mut format)) };
-        assert!(length > 0, "Windows gives the short time format");
-        String::from_utf16_lossy(&format[..length as usize - 1])
+        regional_format(LOCALE_SSHORTTIME)
+    }
+
+    fn short_date_format(&self) -> String {
+        regional_format(LOCALE_SSHORTDATE)
+    }
+
+    fn now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+
+    fn to_local_time(&self, time: SystemTime) -> SYSTEMTIME {
+        let since_1970 = time
+            .duration_since(UNIX_EPOCH)
+            .expect("the time is after 1970");
+        // Windows counts the time in units of 100 ns.
+        let intervals =
+            (SECONDS_FROM_1601_TO_1970 * 10_000_000) + (since_1970.as_nanos() / 100) as u64;
+        let time = FILETIME {
+            dwLowDateTime: intervals as u32,
+            dwHighDateTime: (intervals >> 32) as u32,
+        };
+        let mut universal = SYSTEMTIME::default();
+        let mut local = SYSTEMTIME::default();
+        unsafe {
+            FileTimeToSystemTime(&time, &mut universal).expect("Windows converts the time");
+            SystemTimeToTzSpecificLocalTimeEx(None, &universal, &mut local)
+                .expect("Windows converts the time to its time zone");
+        }
+        local
     }
 
     fn settings_file(&self) -> PathBuf {
@@ -122,6 +163,32 @@ impl System for WindowsSystem {
         if error != ERROR_FILE_NOT_FOUND {
             error.ok().expect("Windows deletes the startup entry");
         }
+    }
+
+    fn kept_sign_ins(&self) -> Vec<KeptSignIn> {
+        credentials::read_all()
+    }
+
+    fn keep_sign_in(&self, kept: &KeptSignIn) {
+        credentials::write(kept);
+    }
+
+    fn delete_sign_in(&self, address: &str) {
+        credentials::delete(address);
+    }
+
+    fn open_in_browser(&self, url: &str) {
+        // When it fails, Windows itself tells the user.
+        unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                &HSTRING::from(url),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
     }
 
     fn place(&self, island: &IslandWindow) {
@@ -198,6 +265,41 @@ impl System for WindowsSystem {
         );
     }
 
+    fn watch_resume(&self, resumed: Box<dyn Fn()>) {
+        RESUMED.set(Some(resumed));
+        // Never freed: Windows calls the callback until the process ends.
+        let parameters = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
+            Callback: Some(power_changed),
+            Context: ptr::null_mut(),
+        }));
+        let mut registration = ptr::null_mut();
+        unsafe {
+            PowerRegisterSuspendResumeNotification(
+                DEVICE_NOTIFY_CALLBACK,
+                HANDLE(ptr::from_mut(parameters).cast()),
+                &mut registration,
+            )
+        }
+        .ok()
+        .expect("Windows lets the application watch the sleep");
+    }
+
+    fn watch_network(&self, returned: Box<dyn Fn()>) {
+        NETWORK_RETURNED.set(Some(returned));
+        let mut registration = HANDLE::default();
+        unsafe {
+            NotifyNetworkConnectivityHintChange(
+                Some(connectivity_changed),
+                None,
+                // Windows first gives the current connectivity.
+                1,
+                &mut registration,
+            )
+        }
+        .ok()
+        .expect("Windows lets the application watch the network");
+    }
+
     fn stop(&self) {
         slint::quit_event_loop().expect("the event loop runs");
     }
@@ -205,7 +307,60 @@ impl System for WindowsSystem {
 
 thread_local! {
     /// The callback of `watch_foreground`: a hook of Windows carries no data.
-    static FOREGROUND_CAME: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    static FOREGROUND_CAME: Callback = const { RefCell::new(None) };
+    /// The callback of `watch_resume`, which Windows does not call from the
+    /// thread of the event loop.
+    static RESUMED: Callback = const { RefCell::new(None) };
+    /// The callback of `watch_network`, for the same reason.
+    static NETWORK_RETURNED: Callback = const { RefCell::new(None) };
+}
+
+type Callback = RefCell<Option<Box<dyn Fn()>>>;
+
+/// Whether the computer has access to the Internet. True until Windows gives
+/// the current connectivity: the access can only return once it is lost.
+static INTERNET_ACCESS: AtomicBool = AtomicBool::new(true);
+
+/// Runs the callback in the thread of the event loop, from any thread.
+fn call_from_event_loop(callback: &'static LocalKey<Callback>) {
+    // It fails only once the event loop has stopped, with the application.
+    let _ = slint::invoke_from_event_loop(|| {
+        callback.with_borrow(|callback| {
+            if let Some(callback) = callback {
+                callback();
+            }
+        });
+    });
+}
+
+unsafe extern "system" fn power_changed(_: *const c_void, event: u32, _: *const c_void) -> u32 {
+    if event == PBT_APMRESUMEAUTOMATIC {
+        call_from_event_loop(&RESUMED);
+    }
+    0
+}
+
+unsafe extern "system" fn connectivity_changed(
+    _: *const c_void,
+    connectivity: NL_NETWORK_CONNECTIVITY_HINT,
+) {
+    let access = connectivity.ConnectivityLevel == NetworkConnectivityLevelHintInternetAccess;
+    let had_access = INTERNET_ACCESS.swap(access, Ordering::Relaxed);
+    if access && !had_access {
+        call_from_event_loop(&NETWORK_RETURNED);
+    }
+}
+
+/// The time between the origin of the clock of Windows and the Unix one.
+const SECONDS_FROM_1601_TO_1970: u64 = 11_644_473_600;
+
+/// This format of the regional settings of Windows.
+fn regional_format(format: u32) -> String {
+    // The longest format that Windows accepts, with its final zero.
+    let mut text = [0u16; 80];
+    let length = unsafe { GetLocaleInfoEx(PCWSTR::null(), format, Some(&mut text)) };
+    assert!(length > 0, "Windows gives its regional formats");
+    String::from_utf16_lossy(&text[..length as usize - 1])
 }
 
 unsafe extern "system" fn foreground_came(

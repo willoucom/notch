@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use notch::{VERSION_NAME, WindowsSystem, start};
+use notch::{VERSION_NAME, WindowsSystem, email::Gmail, start};
 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -12,7 +12,7 @@ fn main() -> Result<(), slint::PlatformError> {
         .with_winit_window_attributes_hook(|attributes| attributes.with_class_name(VERSION_NAME))
         .select()?;
     // The island is displayed as long as it is held.
-    let Some(_island) = start(Rc::new(WindowsSystem))? else {
+    let Some(_island) = start(Rc::new(WindowsSystem), Rc::new(Gmail))? else {
         return Ok(());
     };
     slint::run_event_loop()

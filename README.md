@@ -4,6 +4,8 @@ A Windows application that displays the clock in an island at the top of the mai
 
 ## Build
 
+The compilation decrypts `secrets/google.enc.env` with [SOPS](https://getsops.io): `sops` must be in the `PATH`, with access to the age key of `.sops.yaml`.
+
 ```powershell
 cargo build --manifest-path app/Cargo.toml
 ```

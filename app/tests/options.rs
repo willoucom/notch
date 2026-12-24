@@ -49,7 +49,7 @@ fn t1_the_options_are_the_group_boxes_of_the_theme_and_of_the_startup() {
         .query_descendants()
         .match_accessible_role(AccessibleRole::Groupbox)
         .find_all();
-    assert_eq!(labels(&group_boxes), ["Theme", "Startup"]);
+    assert_eq!(labels(&group_boxes)[..2], ["Theme", "Startup"]);
     let in_group_box = group_boxes[0]
         .query_descendants()
         .match_accessible_role(AccessibleRole::Combobox)

@@ -1,8 +1,8 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, time::SystemTime};
 
 use windows::Win32::Foundation::SYSTEMTIME;
 
-use crate::IslandWindow;
+use crate::{IslandWindow, email::KeptSignIn};
 
 /// What the application receives from Windows, and what it asks of Windows.
 pub trait System {
@@ -13,6 +13,12 @@ pub trait System {
     fn local_time(&self) -> SYSTEMTIME;
     /// The short time format of Windows, such as `HH:mm`.
     fn short_time_format(&self) -> String;
+    /// The short date format of Windows, such as `dd/MM/yyyy`.
+    fn short_date_format(&self) -> String;
+    /// The current date and time.
+    fn now(&self) -> SystemTime;
+    /// The date and the time `time`, in the time zone of Windows.
+    fn to_local_time(&self, time: SystemTime) -> SYSTEMTIME;
     /// The path of the settings file, whether it exists or not.
     fn settings_file(&self) -> PathBuf;
     /// Writes the startup entry, with which Windows starts the application
@@ -20,6 +26,14 @@ pub trait System {
     fn write_startup_entry(&self);
     /// Deletes the startup entry, whether it exists or not.
     fn delete_startup_entry(&self);
+    /// The kept sign-ins, in any order.
+    fn kept_sign_ins(&self) -> Vec<KeptSignIn>;
+    /// Keeps the sign-in, in place of the one of the same address.
+    fn keep_sign_in(&self, kept: &KeptSignIn);
+    /// Deletes the kept sign-in of this address.
+    fn delete_sign_in(&self, address: &str);
+    /// Opens the URL in the default browser.
+    fn open_in_browser(&self, url: &str);
     /// Places the island at the top of the main screen, out of the taskbar
     /// and of Alt+Tab.
     fn place(&self, island: &IslandWindow);
@@ -31,6 +45,11 @@ pub trait System {
     /// Calls `came` each time a window of another application comes to the
     /// foreground.
     fn watch_foreground(&self, came: Box<dyn Fn()>);
+    /// Calls `resumed` each time the computer resumes from sleep.
+    fn watch_resume(&self, resumed: Box<dyn Fn()>);
+    /// Calls `returned` each time the computer gets access to the Internet
+    /// back.
+    fn watch_network(&self, returned: Box<dyn Fn()>);
     /// Stops the application.
     fn stop(&self);
 }

@@ -1,9 +1,14 @@
 //! The application described in `specs/structural/app.md`, with the island
 //! described in `specs/structural/island.md`, the panel described in
-//! `specs/structural/panel.md` and the options described in
-//! `specs/structural/options.md`.
+//! `specs/structural/panel.md`, the options described in
+//! `specs/structural/options.md` and the email domain described in
+//! `specs/domain/email.md`.
 
+mod credentials;
+pub mod email;
+mod format;
 mod island;
+mod oauth;
 mod options;
 mod system;
 mod windows_system;

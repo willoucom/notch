@@ -1,0 +1,82 @@
+// What the email domain, described in `specs/domain/email.md`, displays.
+
+import { Button } from "std-widgets.slint";
+import { EmailItem, ItemColor } from "@design-system";
+import { ColumnGroupBox, DefaultSize } from "group-box.slint";
+
+export struct DisconnectedMailbox {
+    address: string,
+    item-color: ItemColor,
+}
+
+export struct DisplayedEmail {
+    subject: string,
+    date: string,
+    sender: string,
+    mailbox: string,
+    item-color: ItemColor,
+    link: string,
+}
+
+export global EmailDisplay {
+    // The addresses of the mailboxes, in their order.
+    in property <[string]> mailboxes;
+    // The Disconnected mailboxes, in their order.
+    in property <[DisconnectedMailbox]> disconnected-mailboxes;
+    // The Displayed emails, from the most recent to the oldest.
+    in property <[DisplayedEmail]> emails;
+
+    callback add-mailbox();
+    callback remove-mailbox(address: string);
+    callback sign-in-again(address: string);
+    callback open-email(link: string);
+}
+
+// The group box that the email domain adds to the options.
+export component GmailGroupBox inherits ColumnGroupBox {
+    title: "Gmail";
+
+    for address in EmailDisplay.mailboxes: DefaultSize {
+        Button {
+            text: "Remove " + address;
+            clicked => {
+                EmailDisplay.remove-mailbox(address);
+            }
+        }
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add an account";
+            clicked => {
+                EmailDisplay.add-mailbox();
+            }
+        }
+    }
+}
+
+// The content of the tab that the email domain adds to the panel.
+export component EmailTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 8px;
+
+    for mailbox in EmailDisplay.disconnected-mailboxes: EmailItem {
+        subject: "Sign in again to see the emails";
+        mailbox: mailbox.address;
+        item-color: mailbox.item-color;
+        action-run => {
+            EmailDisplay.sign-in-again(mailbox.address);
+        }
+    }
+
+    for email in EmailDisplay.emails: EmailItem {
+        subject: email.subject;
+        date: email.date;
+        sender: email.sender;
+        mailbox: email.mailbox;
+        item-color: email.item-color;
+        action-run => {
+            EmailDisplay.open-email(email.link);
+        }
+    }
+}

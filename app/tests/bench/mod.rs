@@ -9,16 +9,24 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
-use notch::{IslandWindow, Palette, System, Theme, start};
+use notch::{
+    IslandWindow, Palette, System, Theme,
+    email::{DataSource, Email, Event, KeptSignIn, SignIn},
+    start,
+};
 use slint::{
     Color, ComponentHandle, LogicalPosition,
     language::ColorScheme,
     platform::{PointerEventButton, WindowEvent, update_timers_and_animations},
 };
-use windows::Win32::Foundation::SYSTEMTIME;
+use windows::Win32::{
+    Foundation::{FILETIME, SYSTEMTIME},
+    System::Time::{FileTimeToSystemTime, SystemTimeToFileTime},
+};
 
 /// A window in the order of the windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,11 +36,15 @@ pub enum Stacked {
     Topmost(&'static str),
 }
 
+/// What the data source calls with each event.
+type Provided = Box<dyn Fn(Event)>;
+
 pub struct Bench {
     /// Another instance of the same version of the application runs.
     pub same_version_runs: Cell<bool>,
     pub local_time: Cell<SYSTEMTIME>,
     short_time_format: &'static str,
+    short_date_format: &'static str,
     /// The order of the windows, from front to back.
     pub order: RefCell<Vec<Stacked>>,
     foreground_came: RefCell<Option<Box<dyn Fn()>>>,
@@ -43,12 +55,23 @@ pub struct Bench {
     pub settings_file: PathBuf,
     /// The startup entry is present.
     pub startup_entry: Cell<bool>,
+    pub kept_sign_ins: RefCell<Vec<KeptSignIn>>,
+    /// The URLs opened in the default browser.
+    pub opened: RefCell<Vec<String>>,
+    /// The emails that the data source has, with the address of their mailbox.
+    pub emails: RefCell<Vec<(&'static str, Email)>>,
+    /// The data source answers the checks.
+    pub source_answers: Cell<bool>,
+    provided: RefCell<Option<Provided>>,
+    resumed: RefCell<Option<Box<dyn Fn()>>>,
+    network_returned: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 impl Bench {
     /// No other instance; local time 2 March 2026 09:05:30; short time format
-    /// `HH:mm`; settings file and its folder absent; startup entry absent; app
-    /// mode light.
+    /// `HH:mm`; short date format `dd/MM/yyyy`; settings file and its folder
+    /// absent; startup entry absent; app mode light; no kept sign-in; a data
+    /// source without email, which answers the checks.
     pub fn new() -> Rc<Self> {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
@@ -56,12 +79,20 @@ impl Bench {
             same_version_runs: Cell::new(false),
             local_time: Cell::new(time(9, 5, 30)),
             short_time_format: "HH:mm",
+            short_date_format: "dd/MM/yyyy",
             order: RefCell::default(),
             foreground_came: RefCell::default(),
             panel_in_region: Cell::new(false),
             stopped: Cell::new(false),
             settings_file: absent_settings_file(),
             startup_entry: Cell::new(false),
+            kept_sign_ins: RefCell::default(),
+            opened: RefCell::default(),
+            emails: RefCell::default(),
+            source_answers: Cell::new(true),
+            provided: RefCell::default(),
+            resumed: RefCell::default(),
+            network_returned: RefCell::default(),
         })
     }
 
@@ -79,7 +110,7 @@ impl Bench {
 
     /// Starts the application; `None` when it stops at once.
     pub fn start(self: &Rc<Self>) -> Option<IslandWindow> {
-        start(self.clone()).expect("the application starts")
+        start(self.clone(), self.clone()).expect("the application starts")
     }
 
     /// The topmost window `window` of another application comes to the
@@ -89,6 +120,29 @@ impl Bench {
         let came = self.foreground_came.borrow();
         came.as_ref()
             .expect("the application watches the foreground window")();
+    }
+
+    /// The data source provides this event.
+    pub fn provide(&self, event: Event) {
+        let provided = self.provided.borrow();
+        provided
+            .as_ref()
+            .expect("the application watches the data source")(event);
+        update_timers_and_animations();
+    }
+
+    pub fn resume_from_sleep(&self) {
+        let resumed = self.resumed.borrow();
+        resumed.as_ref().expect("the application watches the sleep")();
+        update_timers_and_animations();
+    }
+
+    pub fn return_network(&self) {
+        let returned = self.network_returned.borrow();
+        returned
+            .as_ref()
+            .expect("the application watches the network")();
+        update_timers_and_animations();
     }
 
     fn to_front(&self, window: Stacked) {
@@ -111,6 +165,26 @@ impl System for Bench {
         self.short_time_format.into()
     }
 
+    fn short_date_format(&self) -> String {
+        self.short_date_format.into()
+    }
+
+    fn now(&self) -> SystemTime {
+        moment(self.local_time.get())
+    }
+
+    fn to_local_time(&self, time: SystemTime) -> SYSTEMTIME {
+        let intervals =
+            time.duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64 / 100 + UNIX_EPOCH_INTERVALS;
+        let time = FILETIME {
+            dwLowDateTime: intervals as u32,
+            dwHighDateTime: (intervals >> 32) as u32,
+        };
+        let mut local = SYSTEMTIME::default();
+        unsafe { FileTimeToSystemTime(&time, &mut local) }.unwrap();
+        local
+    }
+
     fn settings_file(&self) -> PathBuf {
         self.settings_file.clone()
     }
@@ -121,6 +195,25 @@ impl System for Bench {
 
     fn delete_startup_entry(&self) {
         self.startup_entry.set(false);
+    }
+
+    fn kept_sign_ins(&self) -> Vec<KeptSignIn> {
+        self.kept_sign_ins.borrow().clone()
+    }
+
+    fn keep_sign_in(&self, kept: &KeptSignIn) {
+        self.delete_sign_in(&kept.sign_in.address);
+        self.kept_sign_ins.borrow_mut().push(kept.clone());
+    }
+
+    fn delete_sign_in(&self, address: &str) {
+        self.kept_sign_ins
+            .borrow_mut()
+            .retain(|kept| kept.sign_in.address != address);
+    }
+
+    fn open_in_browser(&self, url: &str) {
+        self.opened.borrow_mut().push(url.into());
     }
 
     fn place(&self, _: &IslandWindow) {
@@ -139,9 +232,63 @@ impl System for Bench {
         self.foreground_came.replace(Some(came));
     }
 
+    fn watch_resume(&self, resumed: Box<dyn Fn()>) {
+        self.resumed.replace(Some(resumed));
+    }
+
+    fn watch_network(&self, returned: Box<dyn Fn()>) {
+        self.network_returned.replace(Some(returned));
+    }
+
     fn stop(&self) {
         self.stopped.set(true);
     }
+}
+
+/// The sign-in page of the data source.
+pub const SIGN_IN_PAGE: &str = "https://sign-in.example.com/";
+
+impl DataSource for Bench {
+    fn watch(&self, provided: Provided) {
+        self.provided.replace(Some(provided));
+    }
+
+    fn sign_in_page(&self, address: Option<&str>) -> String {
+        format!("{SIGN_IN_PAGE}{}", address.unwrap_or_default())
+    }
+
+    fn check(&self, sign_in: &SignIn) {
+        if !self.source_answers.get() {
+            return;
+        }
+        let emails = self
+            .emails
+            .borrow()
+            .iter()
+            .filter(|(mailbox, _)| *mailbox == sign_in.address)
+            .map(|(_, email)| email.clone())
+            .collect();
+        let sign_in = sign_in.clone();
+        let provided = self.provided.borrow();
+        provided
+            .as_ref()
+            .expect("the application watches the data source")(Event::Checked {
+            sign_in,
+            emails,
+        });
+    }
+}
+
+/// The time from the origin of the clock of Windows to the Unix one, in units
+/// of 100 ns.
+const UNIX_EPOCH_INTERVALS: u64 = 116_444_736_000_000_000;
+
+/// The moment of this local time: the time zone of the test bench is UTC.
+pub fn moment(local: SYSTEMTIME) -> SystemTime {
+    let mut time = FILETIME::default();
+    unsafe { SystemTimeToFileTime(&local, &mut time) }.unwrap();
+    let intervals = u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    UNIX_EPOCH + Duration::from_nanos((intervals - UNIX_EPOCH_INTERVALS) * 100)
 }
 
 /// The path of a settings file of the running test, absent with its folder.
@@ -263,6 +410,21 @@ pub fn tabs(island: &IslandWindow) -> Vec<ElementHandle> {
 pub fn open_options(island: &IslandWindow) {
     point_at_island(island);
     tabs(island)[0].mock_single_click(PointerEventButton::Left);
+}
+
+/// Displays the panel, and returns its tab `Email`, if it has one.
+pub fn email_tab(island: &IslandWindow) -> Option<ElementHandle> {
+    point_at_island(island);
+    tabs(island)
+        .into_iter()
+        .find(|tab| tab.accessible_label().unwrap() == "Email")
+}
+
+/// Displays the panel, then selects its tab `Email`.
+pub fn open_email(island: &IslandWindow) {
+    email_tab(island)
+        .expect("the panel has the tab")
+        .mock_single_click(PointerEventButton::Left);
 }
 
 /// The combo boxes that the panel displays.

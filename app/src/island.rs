@@ -4,25 +4,26 @@ use slint::{
     ComponentHandle, PlatformError, SharedString, Timer,
     platform::{Key, WindowEvent},
 };
-use windows::{
-    Win32::{
-        Foundation::SYSTEMTIME,
-        Globalization::{GetTimeFormatEx, TIME_NOSECONDS},
-    },
-    core::{HSTRING, PCWSTR},
-};
 
-use crate::{IslandWindow, System, options};
+use crate::{
+    IslandWindow, System,
+    email::{self, DataSource, EmailDomain},
+    format, options,
+};
 
 /// Starts the application: displays the island, or returns `None` when
 /// another instance of the same version runs.
-pub fn start(system: Rc<dyn System>) -> Result<Option<IslandWindow>, PlatformError> {
+pub fn start(
+    system: Rc<dyn System>,
+    source: Rc<dyn DataSource>,
+) -> Result<Option<IslandWindow>, PlatformError> {
     if !system.take_single_instance() {
         return Ok(None);
     }
     let island = IslandWindow::new()?;
-    update_clock(&island, system.clone());
     options::start(&island, system.clone());
+    let email = email::start(&island, system.clone(), source);
+    update_time(&island, email, system.clone());
 
     let weak = island.as_weak();
     let stopping = system.clone();
@@ -68,33 +69,18 @@ fn close_list(island: &IslandWindow) {
     window.dispatch_event(WindowEvent::KeyReleased { text });
 }
 
-/// Displays the local time, then again at each second: the clock also follows
-/// a change of the time, of the time zone or of the short time format.
-fn update_clock(island: &IslandWindow, system: Rc<dyn System>) {
+/// Displays the local time and the dates of the emails, then again at each
+/// second: they also follow a change of the time, of the time zone or of the
+/// formats of Windows.
+fn update_time(island: &IslandWindow, email: Rc<EmailDomain>, system: Rc<dyn System>) {
     let time = system.local_time();
-    island.set_clock(clock(&time, &system.short_time_format()).into());
+    island.set_clock(format::short_time(&time, &system.short_time_format()).into());
+    email.display();
     let weak = island.as_weak();
     let next_second = Duration::from_millis(1000 - u64::from(time.wMilliseconds));
     Timer::single_shot(next_second, move || {
         if let Some(island) = weak.upgrade() {
-            update_clock(&island, system);
+            update_time(&island, email, system);
         }
     });
-}
-
-/// `time` in the short time format `format`, without its seconds.
-fn clock(time: &SYSTEMTIME, format: &str) -> String {
-    let mut text = [0u16; 128];
-    let length = unsafe {
-        GetTimeFormatEx(
-            // The locale of the user, which names the time markers.
-            PCWSTR::null(),
-            TIME_NOSECONDS,
-            Some(time),
-            &HSTRING::from(format),
-            Some(&mut text),
-        )
-    };
-    assert!(length > 0, "Windows formats the time with {format:?}");
-    String::from_utf16_lossy(&text[..length as usize - 1])
 }

@@ -1,0 +1,23 @@
+// The group box of the design system, in its column.
+
+import { GroupBox } from "std-widgets.slint";
+
+// A control at its default size.
+export component DefaultSize inherits HorizontalLayout {
+    alignment: start;
+}
+
+// A group box in its column, the controls it groups one below the other.
+export component ColumnGroupBox inherits GroupBox {
+    // The same sizes to share: columns of equal width, whatever the controls.
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+
+    VerticalLayout {
+        alignment: start;
+        spacing: 12px;
+
+        @children
+    }
+}

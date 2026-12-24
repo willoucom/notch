@@ -1,0 +1,154 @@
+//! The kept sign-ins, in the Credential Manager of Windows.
+
+use std::{
+    ptr, slice,
+    time::{Duration, UNIX_EPOCH},
+};
+
+use serde_json::{Value, json};
+use windows::{
+    Win32::{
+        Foundation::{ERROR_NOT_FOUND, HLOCAL, LocalFree},
+        Security::{
+            Credentials::{
+                CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW,
+                CredEnumerateW, CredFree, CredWriteW,
+            },
+            Cryptography::{CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData},
+        },
+    },
+    core::{HSTRING, PCWSTR, PWSTR, Result},
+};
+
+use crate::{
+    email::{GMAIL, KeptSignIn, SignIn},
+    windows_system::VERSION_NAME,
+};
+
+/// The kept sign-ins, without the ones whose content cannot be read.
+pub fn read_all() -> Vec<KeptSignIn> {
+    let filter = HSTRING::from(credential_name("*"));
+    let mut count = 0;
+    let mut credentials = ptr::null_mut();
+    let found = unsafe { CredEnumerateW(&filter, None, &mut count, &mut credentials) };
+    if let Err(error) = found {
+        assert!(
+            error.code() == ERROR_NOT_FOUND.to_hresult(),
+            "Windows lists the credentials: {error}"
+        );
+        return Vec::new();
+    }
+    let sign_ins = unsafe { slice::from_raw_parts(credentials, count as usize) }
+        .iter()
+        .filter_map(|credential| read(unsafe { &**credential }))
+        .collect();
+    unsafe { CredFree(credentials.cast()) };
+    sign_ins
+}
+
+/// Keeps the sign-in, in place of the one of the same address.
+pub fn write(kept: &KeptSignIn) {
+    let added = kept
+        .added
+        .duration_since(UNIX_EPOCH)
+        .expect("the clock of Windows is after 1970");
+    let content = json!({
+        "refresh_token": kept.sign_in.refresh_token,
+        "added": added.as_millis() as u64,
+    });
+    let mut content = protect(content.to_string().as_bytes());
+    let name = HSTRING::from(credential_name(&kept.sign_in.address));
+    let user = HSTRING::from(&kept.sign_in.address);
+    let credential = CREDENTIALW {
+        Type: CRED_TYPE_GENERIC,
+        // Windows only reads these two texts.
+        TargetName: PWSTR(name.as_ptr().cast_mut()),
+        UserName: PWSTR(user.as_ptr().cast_mut()),
+        CredentialBlobSize: content.len() as u32,
+        CredentialBlob: content.as_mut_ptr(),
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        ..Default::default()
+    };
+    unsafe { CredWriteW(&credential, 0) }.expect("Windows keeps the credential");
+}
+
+/// Deletes the kept sign-in of this address, whether it exists or not.
+pub fn delete(address: &str) {
+    let name = HSTRING::from(credential_name(address));
+    if let Err(error) = unsafe { CredDeleteW(&name, CRED_TYPE_GENERIC, None) } {
+        assert!(
+            error.code() == ERROR_NOT_FOUND.to_hresult(),
+            "Windows deletes the credential: {error}"
+        );
+    }
+}
+
+fn credential_name(address: &str) -> String {
+    format!("{VERSION_NAME}:{GMAIL}:{address}")
+}
+
+fn read(credential: &CREDENTIALW) -> Option<KeptSignIn> {
+    let name = unsafe { credential.TargetName.to_string() }.ok()?;
+    let address = name.strip_prefix(&credential_name(""))?;
+    // Windows gives no pointer to an empty content.
+    if credential.CredentialBlob.is_null() {
+        return None;
+    }
+    let content = unsafe {
+        slice::from_raw_parts(
+            credential.CredentialBlob,
+            credential.CredentialBlobSize as usize,
+        )
+    };
+    let content: Value = serde_json::from_slice(&unprotect(content).ok()?).ok()?;
+    Some(KeptSignIn {
+        sign_in: SignIn {
+            address: address.into(),
+            refresh_token: content["refresh_token"].as_str()?.into(),
+        },
+        added: UNIX_EPOCH.checked_add(Duration::from_millis(content["added"].as_u64()?))?,
+    })
+}
+
+/// Encrypts the content with the data protection of Windows, for the current
+/// user.
+fn protect(content: &[u8]) -> Vec<u8> {
+    let mut protected = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        CryptProtectData(
+            &blob(content),
+            PCWSTR::null(),
+            None,
+            None,
+            None,
+            0,
+            &mut protected,
+        )
+    }
+    .expect("Windows encrypts the content");
+    take(protected)
+}
+
+/// Decrypts what `protect` encrypted.
+fn unprotect(content: &[u8]) -> Result<Vec<u8>> {
+    let mut clear = CRYPT_INTEGER_BLOB::default();
+    unsafe { CryptUnprotectData(&blob(content), None, None, None, None, 0, &mut clear) }?;
+    Ok(take(clear))
+}
+
+/// The content as Windows reads it.
+fn blob(content: &[u8]) -> CRYPT_INTEGER_BLOB {
+    CRYPT_INTEGER_BLOB {
+        cbData: content.len() as u32,
+        pbData: content.as_ptr().cast_mut(),
+    }
+}
+
+/// Copies the content that Windows allocated, then frees it.
+fn take(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+    unsafe {
+        let content = slice::from_raw_parts(blob.pbData, blob.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(blob.pbData.cast())));
+        content
+    }
+}

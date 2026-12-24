@@ -2,10 +2,11 @@
 // described in `specs/structural/panel.md`.
 
 import { Palette } from "std-widgets.slint";
-import { Island, IslandSize, Panel, TabWidget, Theme } from "@design-system";
+import { Island, IslandSize, ItemColor, Panel, TabWidget, Theme } from "@design-system";
+import { DisconnectedMailbox, DisplayedEmail, EmailDisplay, EmailTab } from "email.slint";
 import { Options } from "options.slint";
 
-export { IslandSize, Palette, Theme }
+export { DisconnectedMailbox, DisplayedEmail, EmailDisplay, IslandSize, ItemColor, Palette, Theme }
 
 export component IslandWindow inherits Window {
     in property <string> clock;
@@ -68,13 +69,23 @@ export component IslandWindow inherits Window {
             }
 
             tab-widget := TabWidget {
-                tabs: [
+                // The tab `Email` is the last one: the indexes of the other
+                // ones do not depend on it.
+                tabs: EmailDisplay.mailboxes.length > 0 ? [
+                    { icon: @image-url("../../assets/options.svg") },
+                    { title: "Home" },
+                    { title: "Email", icon: @image-url("../../assets/email.svg") },
+                ] : [
                     { icon: @image-url("../../assets/options.svg") },
                     { title: "Home" },
                 ];
 
                 options := Options {
                     visible: tab-widget.current-index == 0;
+                }
+
+                EmailTab {
+                    visible: tab-widget.current-index == 2;
                 }
             }
         }

@@ -1,25 +1,9 @@
 // The options described in `specs/structural/options.md`.
 
-import { ComboBox, GroupBox, Palette, Switch } from "std-widgets.slint";
+import { ComboBox, Palette, Switch } from "std-widgets.slint";
 import { Theme } from "@design-system";
-
-// A group box in its column, with a control at its default size.
-component ColumnGroupBox inherits GroupBox {
-    // The same sizes to share: columns of equal width, whatever the controls.
-    min-width: 0px;
-    preferred-width: 0px;
-    horizontal-stretch: 1;
-
-    VerticalLayout {
-        alignment: start;
-
-        HorizontalLayout {
-            alignment: start;
-
-            @children
-        }
-    }
-}
+import { GmailGroupBox } from "email.slint";
+import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 
 // The options, as wide as their place.
 export component Options inherits VerticalLayout {
@@ -50,12 +34,14 @@ export component Options inherits VerticalLayout {
         ColumnGroupBox {
             title: "Theme";
 
-            ComboBox {
-                model: ["Auto", "Light", "Dark", "Black"];
-                current-index <=> root.theme;
-                selected => {
-                    root.choose-theme(self.current-index);
-                    root.theme-selected();
+            DefaultSize {
+                ComboBox {
+                    model: ["Auto", "Light", "Dark", "Black"];
+                    current-index <=> root.theme;
+                    selected => {
+                        root.choose-theme(self.current-index);
+                        root.theme-selected();
+                    }
                 }
             }
         }
@@ -63,13 +49,26 @@ export component Options inherits VerticalLayout {
         ColumnGroupBox {
             title: "Startup";
 
-            Switch {
-                text: "Start with Windows";
-                checked <=> root.startup;
-                toggled => {
-                    root.startup-changed();
+            DefaultSize {
+                Switch {
+                    text: "Start with Windows";
+                    checked <=> root.startup;
+                    toggled => {
+                        root.startup-changed();
+                    }
                 }
             }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        GmailGroupBox { }
+
+        // The second column, without group box.
+        Rectangle {
+            horizontal-stretch: 1;
         }
     }
 }
