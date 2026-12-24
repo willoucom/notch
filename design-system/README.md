@@ -48,6 +48,18 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 | Position | centered horizontally on the main screen, top edge on the top edge of the main screen |
 | Content | the clock, centered |
 
+### Reduced island
+
+The reduced island is the form that the island takes when it is reduced, while the panel is not displayed. While the panel is displayed, the island has the size, the corners and the content of the table above.
+
+| Property | Value |
+| --- | --- |
+| Size | 64 × 6 epx |
+| Corners | top 0, bottom 6 epx |
+| Background | `Palette.background` |
+| Position | centered horizontally on the main screen, top edge on the top edge of the main screen |
+| Content | none |
+
 ## Panel
 
 The panel is displayed in front of the island, behind the content of the island.
@@ -73,7 +85,7 @@ The notification is a floating surface, detached from the island, displayed in f
 | Corners | 8 epx |
 | Background | `Palette.background` |
 | Border | 1 epx, `Palette.border` |
-| Position | centered horizontally on the island, top edge 8 epx below the bottom edge of the island |
+| Position | centered horizontally on the island, top edge 40 epx below the top edge of the main screen, whether the island is reduced or not |
 | Padding | 16 epx, border included |
 | Content | on the left, the title above the message, both aligned to the left; on the right, the close button, centered vertically, 16 epx from the texts |
 | Close button | an icon button, its icon `assets/close.svg`, at the root of the repository, in the color of the text of the button: a cross of two diagonal strokes with round ends, 1.5 epx thick, in a square of 10 epx centered in the 20 epx of the icon |
@@ -185,8 +197,9 @@ The showcase is the island, the panel and the notification of this document, wor
 - The island displays the clock `14:00`.
 - The panel is displayed while the pointer is over the island or the panel.
 - The tab widget of the panel has five tabs, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
-- `Controls` shows one checkbox, one switch, one button, one icon button, one text field, the button `Send a notification`, then the switch `Dark theme`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
+- `Controls` shows one checkbox, one switch, one button, one icon button, one text field, the button `Send a notification`, the switch `Dark theme`, then the switch `Reduced island`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
 - The switch `Dark theme` is on when the current theme is dark, off when it is light. At start, the theme is the one of Windows, and follows it until the first click on the switch. A click on the switch changes the theme of the island, of the panel and of the notification, until the showcase is closed.
+- The switch `Reduced island` is off at start. While it is on, the island is reduced.
 - 10 seconds after a click on `Send a notification`, the notification opens, with the title `Test Cédric` and the message `merci Cédric...`. Its action opens `https://test-cedric.com/` in the default browser.
 - `Email` shows the five email items of the first table below, in this order. The action of each one opens its URL in the default browser.
 - `Calendar` shows the five event items of the second table below, in this order. The action of each one opens its URL in the default browser.
