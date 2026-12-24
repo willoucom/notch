@@ -175,6 +175,15 @@ fn notify(showcase: &Showcase, notification: &NotificationWindow) {
     .expect("the event loop runs");
 }
 
+/// Gives the notification the theme that the user chooses in the showcase:
+/// each window has its own `Palette`.
+fn share_theme(showcase: &Showcase, notification: &NotificationWindow) {
+    let notification = notification.clone_strong();
+    showcase.on_theme_changed(move |theme| {
+        notification.global::<Palette>().set_color_scheme(theme);
+    });
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The window of the island and of the panel, once it exists.
     let owner = Rc::new(Cell::new(None));
@@ -233,6 +242,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         notification.on_closed(move || {
             weak.unwrap().hide().expect("the notification has a window");
         });
+        share_theme(&showcase, &notification);
         let weak = showcase.as_weak();
         showcase.on_send_notification(move || {
             let (weak, notification) = (weak.clone(), notification.clone_strong());
@@ -253,6 +263,7 @@ mod tests {
     use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
     use slint::{
         LogicalPosition,
+        language::ColorScheme,
         platform::{PointerEventButton, WindowEvent},
     };
 
@@ -300,6 +311,32 @@ mod tests {
             .unwrap()
             .mock_single_click(PointerEventButton::Left);
         assert_eq!(sent.get(), 1);
+    }
+
+    #[test]
+    fn switch_shows_then_changes_the_theme() {
+        let showcase = showcase_on("Controls");
+        let notification = NotificationWindow::new().unwrap();
+        share_theme(&showcase, &notification);
+        let switch = ElementHandle::find_by_accessible_label(&showcase, "Dark theme")
+            .next()
+            .unwrap();
+        let themes = || {
+            (
+                showcase.global::<Palette>().get_color_scheme(),
+                notification.global::<Palette>().get_color_scheme(),
+            )
+        };
+        // Before the first click, the switch follows the current theme.
+        for (theme, on) in [(ColorScheme::Dark, true), (ColorScheme::Light, false)] {
+            showcase.global::<Palette>().set_color_scheme(theme);
+            assert_eq!(switch.accessible_checked(), Some(on));
+        }
+        for (theme, on) in [(ColorScheme::Dark, true), (ColorScheme::Light, false)] {
+            switch.mock_single_click(PointerEventButton::Left);
+            assert_eq!(switch.accessible_checked(), Some(on));
+            assert_eq!(themes(), (theme, theme));
+        }
     }
 
     /// The showcase, on a main screen 1080 epx high, the tab of this title

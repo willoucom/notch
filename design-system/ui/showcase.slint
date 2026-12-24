@@ -1,10 +1,10 @@
 // The showcase described in `README.md`: the island, the panel and the
 // notification, working as in the application.
 
-import { Button, CheckBox, LineEdit, Switch, TabWidget } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, Palette, Switch, TabWidget } from "std-widgets.slint";
 import { EmailItem, EventItem, Island, IslandSize, ItemColor, Kanban, KanbanColumn, Notification, Panel } from "design-system.slint";
 
-export { IslandSize }
+export { IslandSize, Palette }
 
 struct Email {
     subject: string,
@@ -275,6 +275,8 @@ export component Showcase inherits Window {
 
     callback panel-displayed-changed(bool);
     callback send-notification();
+    // The user changes the theme.
+    callback theme-changed(ColorScheme);
     callback open-url(url: string);
     callback quit();
 
@@ -344,6 +346,17 @@ export component Showcase inherits Window {
                                 text: "Send a notification";
                                 clicked => {
                                     root.send-notification();
+                                }
+                            }
+                        }
+
+                        DefaultSize {
+                            Switch {
+                                text: "Dark theme";
+                                checked: Palette.color-scheme == ColorScheme.dark;
+                                toggled => {
+                                    Palette.color-scheme = self.checked ? ColorScheme.dark : ColorScheme.light;
+                                    root.theme-changed(Palette.color-scheme);
                                 }
                             }
                         }
