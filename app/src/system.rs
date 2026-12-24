@@ -6,8 +6,8 @@ use crate::IslandWindow;
 
 /// What the application receives from Windows, and what it asks of Windows.
 pub trait System {
-    /// Makes this instance the only one of the application; `false` when
-    /// another instance runs.
+    /// Makes this instance the only one of its version of the application;
+    /// `false` when another instance of the same version runs.
     fn take_single_instance(&self) -> bool;
     /// The local time, in the time zone of Windows.
     fn local_time(&self) -> SYSTEMTIME;

@@ -36,14 +36,23 @@ use windows::{
 
 use crate::{IslandSize, IslandWindow, System};
 
+/// Whether this is the development version: Cargo enables the debug assertions
+/// in its `dev` profile, and not in its `release` profile.
+const DEVELOPMENT_VERSION: bool = cfg!(debug_assertions);
+
 /// Windows itself, through its API.
 pub struct WindowsSystem;
 
 impl System for WindowsSystem {
     fn take_single_instance(&self) -> bool {
+        let mutex = if DEVELOPMENT_VERSION {
+            w!("Local\\Notch-dev")
+        } else {
+            w!("Local\\Notch")
+        };
         // Never closed: Windows releases the mutex when the process ends.
-        unsafe { CreateMutexW(None, false, w!("Local\\Notch")) }
-            .expect("Windows creates or opens the mutex Local\\Notch");
+        unsafe { CreateMutexW(None, false, mutex) }
+            .expect("Windows creates or opens the mutex of this version");
         let error = unsafe { GetLastError() };
         error != ERROR_ALREADY_EXISTS
     }

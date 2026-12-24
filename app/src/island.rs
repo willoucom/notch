@@ -15,7 +15,7 @@ use windows::{
 use crate::{IslandWindow, System, options};
 
 /// Starts the application: displays the island, or returns `None` when
-/// another instance runs.
+/// another instance of the same version runs.
 pub fn start(system: Rc<dyn System>) -> Result<Option<IslandWindow>, PlatformError> {
     if !system.take_single_instance() {
         return Ok(None);

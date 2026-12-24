@@ -14,6 +14,6 @@ The island is topmost on the main screen: launched normally, it shows over what 
 - Read the exit code after `Quit`: the application has no console, and a panic (code 101) looks like a normal stop.
 - Stop the process at the end of the check.
 
-The mutex `Local\Notch` is shared by every desktop of the session: an instance on the hidden desktop and one on the user's screen exclude each other.
+The mutex of each version, `Local\Notch-dev` for the development version and `Local\Notch` for the production version, is shared by every desktop of the session: an instance on the hidden desktop and one of the same version on the user's screen exclude each other.
 
 A check of what the screen shows is done on the user's screen, with their agreement.

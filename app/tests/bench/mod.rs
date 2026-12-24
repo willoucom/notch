@@ -29,7 +29,8 @@ pub enum Stacked {
 }
 
 pub struct Bench {
-    pub another_instance_runs: Cell<bool>,
+    /// Another instance of the same version of the application runs.
+    pub same_version_runs: Cell<bool>,
     pub local_time: Cell<SYSTEMTIME>,
     short_time_format: &'static str,
     /// The order of the windows, from front to back.
@@ -49,7 +50,7 @@ impl Bench {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
         Rc::new(Self {
-            another_instance_runs: Cell::new(false),
+            same_version_runs: Cell::new(false),
             local_time: Cell::new(time(9, 5, 30)),
             short_time_format: "HH:mm",
             order: RefCell::default(),
@@ -96,7 +97,7 @@ impl Bench {
 
 impl System for Bench {
     fn take_single_instance(&self) -> bool {
-        !self.another_instance_runs.get()
+        !self.same_version_runs.get()
     }
 
     fn local_time(&self) -> SYSTEMTIME {
