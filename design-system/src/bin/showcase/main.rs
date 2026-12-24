@@ -439,7 +439,26 @@ mod tests {
         assert_eq!(island(), full);
     }
 
-    /// The showcase, on a main screen 1080 epx high, the tab of this title
+    /// The names of the tabs, in their order.
+    const TABS: [&str; 6] = [
+        "Options", "Controls", "Email", "Calendar", "Kanban", "Empty",
+    ];
+
+    /// The tabs, in their order.
+    fn tabs(showcase: &Showcase) -> Vec<ElementHandle> {
+        let mut tabs = ElementQuery::from_root(showcase)
+            .match_accessible_role(AccessibleRole::Tab)
+            .find_all();
+        tabs.sort_by_key(|tab| tab.accessible_item_index().unwrap());
+        tabs
+    }
+
+    fn click_tab(showcase: &Showcase, name: &str) {
+        let index = TABS.iter().position(|tab| *tab == name).unwrap();
+        tabs(showcase)[index].mock_single_click(PointerEventButton::Left);
+    }
+
+    /// The showcase, on a main screen 1080 epx high, the tab of this name
     /// selected.
     fn showcase_on(tab: &str) -> Showcase {
         i_slint_backend_testing::init_no_event_loop();
@@ -450,10 +469,7 @@ mod tests {
             position: LogicalPosition::new(470., 16.),
         });
         slint::platform::update_timers_and_animations();
-        ElementHandle::find_by_accessible_label(&showcase, tab)
-            .next()
-            .unwrap()
-            .mock_single_click(PointerEventButton::Left);
+        click_tab(&showcase, tab);
         showcase
     }
 
@@ -571,28 +587,103 @@ mod tests {
             position: LogicalPosition::new(470., 16.),
         });
         slint::platform::update_timers_and_animations();
-        let mut tabs: Vec<_> = ElementQuery::from_root(&showcase)
-            .match_accessible_role(AccessibleRole::Tab)
-            .find_all()
-            .iter()
-            .map(|tab| {
-                (
-                    tab.accessible_item_index().unwrap(),
-                    tab.accessible_label().unwrap().to_string(),
-                    tab.accessible_item_selected().unwrap(),
-                )
-            })
-            .collect();
-        tabs.sort();
-        let expected = [
-            "Options", "Controls", "Email", "Calendar", "Kanban", "Empty",
-        ];
-        assert_eq!(tabs.len(), expected.len());
-        for ((_, title, selected), expected) in tabs.iter().zip(expected) {
-            assert_eq!(title, expected);
-            assert_eq!(*selected, expected == "Controls", "{title}");
+        let tabs = tabs(&showcase);
+        assert_eq!(tabs.len(), TABS.len());
+        for (tab, name) in tabs.iter().zip(TABS) {
+            // `Options` has no title.
+            let title = if name == "Options" { "" } else { name };
+            assert_eq!(tab.accessible_label().unwrap(), title);
+            assert_eq!(
+                tab.accessible_item_selected(),
+                Some(name == "Controls"),
+                "{name}"
+            );
         }
         assert_eq!(elements(&showcase, "Showcase::inputs").len(), 1);
+    }
+
+    #[test]
+    fn tabs_have_the_sizes_of_the_design_system() {
+        let showcase = showcase_on("Email");
+        let mut icons = elements(&showcase, "TabItem::tab-icon").into_iter();
+        let mut titles = elements(&showcase, "TabItem::title-text").into_iter();
+        // The left edge of the panel, inside its padding.
+        let mut next_left = 16.;
+        for (tab, name) in tabs(&showcase).iter().zip(TABS) {
+            let [left, top, right, bottom] = edges(tab);
+            assert_close(left, next_left);
+            assert_close(top, 24. + 12.);
+            assert_close(bottom - top, 32.);
+            let mut content_right = left + 12.;
+            let has_icon = !["Controls", "Empty"].contains(&name);
+            if has_icon {
+                let [icon_left, icon_top, icon_right, icon_bottom] = edges(&icons.next().unwrap());
+                assert_close(icon_left, content_right);
+                assert_close(icon_right - icon_left, 16.);
+                assert_close(icon_top, top + 8.);
+                assert_close(icon_bottom, bottom - 8.);
+                content_right = icon_right;
+            }
+            if name != "Options" {
+                let [title_left, title_top, title_right, title_bottom] =
+                    edges(&titles.next().unwrap());
+                assert_close(title_left, content_right + if has_icon { 8. } else { 0. });
+                assert_close(title_top - top, bottom - title_bottom);
+                content_right = title_right;
+            }
+            assert_close(right, content_right + 12.);
+            next_left = right + 4.;
+        }
+        assert!(icons.next().is_none() && titles.next().is_none());
+
+        let [left, top, right, _] = edges(&elements(&showcase, "TabWidget::content")[0]);
+        assert_close(left, 16.);
+        assert_close(top, 24. + 12. + 32. + 12.);
+        assert_close(right, 940. - 16.);
+        assert_close(edges(&elements(&showcase, "EmailItem::area")[0])[1], top);
+    }
+
+    #[test]
+    fn click_anywhere_on_a_tab_selects_it_alone() {
+        let showcase = showcase_on("Controls");
+        let selected = || -> Vec<bool> {
+            tabs(&showcase)
+                .iter()
+                .map(|tab| tab.accessible_item_selected().unwrap())
+                .collect()
+        };
+        // Near the left edge, then near the right one.
+        for right_side in [false, true] {
+            for (i, tab) in tabs(&showcase).iter().enumerate() {
+                let [left, top, right, _] = edges(tab);
+                let x = if right_side { right - 2. } else { left + 2. };
+                let position = LogicalPosition::new(x, top + 16.);
+                let button = PointerEventButton::Left;
+                for event in [
+                    WindowEvent::PointerMoved { position },
+                    WindowEvent::PointerPressed { position, button },
+                    WindowEvent::PointerReleased { position, button },
+                ] {
+                    showcase.window().dispatch_event(event);
+                }
+                let expected: Vec<_> = (0..TABS.len()).map(|index| index == i).collect();
+                assert_eq!(selected(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn tab_widget_has_the_height_of_its_highest_content_whichever_tab_is_selected() {
+        let showcase = showcase_on("Kanban");
+        // The two kanbans are the highest content.
+        let [_, _, _, kanbans_bottom] = edges(&elements(&showcase, "Kanban::layout")[1]);
+        for name in TABS {
+            click_tab(&showcase, name);
+            let [_, _, _, bottom] = edges(&elements(&showcase, "TabWidget::content")[0]);
+            assert_close(bottom, kanbans_bottom);
+            let [_, _, _, panel_bottom] = edges(&elements(&showcase, "Panel::area")[0]);
+            assert_close(panel_bottom, bottom + 16.);
+        }
     }
 
     /// Checks that the tab shows these group boxes, from the left column to

@@ -25,6 +25,12 @@ export enum ItemColor {
     violet,
 }
 
+// A tab of the tab widget: an icon, a title or both.
+export struct Tab {
+    icon: image,
+    title: string,
+}
+
 // A ticket of the kanban.
 export struct Ticket {
     title: string,
@@ -43,7 +49,7 @@ export struct KanbanColumn {
 
 // The Body style, of the message of the notification, of the email item, its
 // subject excepted, of the event item, its title excepted, and of the kanban,
-// its titles excepted.
+// its titles excepted. The titles of the tabs take it in their own color.
 component Body inherits Text {
     font-family: "Segoe UI Variable Text";
     font-weight: 400;
@@ -128,6 +134,92 @@ export component Panel inherits Rectangle {
                 root.icon-button-clicked();
             }
         }
+    }
+}
+
+// A tab of the tab widget.
+component TabItem inherits Rectangle {
+    in property <Tab> tab;
+    in property <bool> selected;
+
+    callback clicked <=> area.clicked;
+
+    property <brush> tab-color: root.selected ? Palette.accent-foreground : Palette.foreground;
+
+    accessible-role: AccessibleRole.tab;
+    accessible-label: root.tab.title;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    height: 32px;
+    border-radius: 16px;
+    background: root.selected ? Palette.accent-background
+        : area.has-hover ? Palette.foreground.with-alpha(10%) : transparent;
+
+    area := TouchArea { }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        if root.tab.icon.width > 0: VerticalLayout {
+            alignment: center;
+
+            tab-icon := Image {
+                width: 16px;
+                height: 16px;
+                source: root.tab.icon;
+                colorize: root.tab-color;
+            }
+        }
+
+        if root.tab.title != "": VerticalLayout {
+            alignment: center;
+
+            title-text := Body {
+                accessible-role: none;
+                color: root.tab-color;
+                text: root.tab.title;
+            }
+        }
+    }
+}
+
+// The tab widget, as wide as its place. Its children are the contents of its
+// tabs, each one visible only while its tab is selected: all of them, visible
+// or not, give the tab widget its height.
+export component TabWidget inherits VerticalLayout {
+    in property <[Tab]> tabs;
+    // The index of the selected tab.
+    in-out property <int> current-index;
+
+    spacing: 12px;
+
+    HorizontalLayout {
+        accessible-role: tab-list;
+        accessible-item-count: root.tabs.length;
+        alignment: start;
+        spacing: 4px;
+
+        for tab[index] in root.tabs: TabItem {
+            accessible-item-index: index;
+            tab: tab;
+            selected: index == root.current-index;
+            clicked => {
+                root.current-index = index;
+            }
+        }
+    }
+
+    content := Rectangle {
+        accessible-role: tab-panel;
+        accessible-label: root.tabs[root.current-index].title;
+
+        @children
     }
 }
 

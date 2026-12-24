@@ -1,8 +1,8 @@
 // The showcase described in `README.md`: the island, the panel and the
 // notification, working as in the application.
 
-import { Button, CheckBox, GroupBox, LineEdit, Palette, Switch, TabWidget } from "std-widgets.slint";
-import { EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, Theme } from "design-system.slint";
+import { Button, CheckBox, GroupBox, LineEdit, Palette, Switch } from "std-widgets.slint";
+import { EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, TabWidget, Theme } from "design-system.slint";
 
 export { Palette, Theme }
 
@@ -327,175 +327,169 @@ export component Showcase inherits Window {
                 root.update-panel();
             }
 
-            TabWidget {
+            tab-widget := TabWidget {
+                tabs: [
+                    { icon: @image-url("../../assets/options.svg") },
+                    { title: "Controls" },
+                    { title: "Email", icon: @image-url("../../assets/email.svg") },
+                    { title: "Calendar", icon: @image-url("../../assets/calendar.svg") },
+                    { title: "Kanban", icon: @image-url("../../assets/kanban.svg") },
+                    { title: "Empty" },
+                ];
                 // `Controls`.
                 current-index: 1;
 
-                Tab {
-                    title: "Options";
-                    VerticalLayout {
-                        alignment: start;
+                VerticalLayout {
+                    visible: tab-widget.current-index == 0;
+                    alignment: start;
 
-                        HorizontalLayout {
-                            spacing: 16px;
-
-                            showcase := ColumnGroupBox {
-                                title: "Showcase";
-
-                                DefaultSize {
-                                    dark-theme := Switch {
-                                        text: "Dark theme";
-                                        checked: Palette.color-scheme == ColorScheme.dark;
-                                        toggled => {
-                                            Palette.color-scheme = self.checked ? ColorScheme.dark : ColorScheme.light;
-                                            Theme.black = false;
-                                            root.theme-changed(Palette.color-scheme, Theme.black);
-                                        }
-                                    }
-                                }
-
-                                DefaultSize {
-                                    Switch {
-                                        text: "Black theme";
-                                        checked <=> Theme.black;
-                                        toggled => {
-                                            Palette.color-scheme = ColorScheme.dark;
-                                            // A click on the switch `Dark theme` ends
-                                            // its binding to the current theme.
-                                            dark-theme.checked = true;
-                                            root.theme-changed(Palette.color-scheme, Theme.black);
-                                        }
-                                    }
-                                }
-
-                                DefaultSize {
-                                    Switch {
-                                        text: "Reduced island";
-                                        checked <=> root.island-reduced;
-                                    }
-                                }
-                            }
-
-                            // The second column, without group box.
-                            Rectangle {
-                                horizontal-stretch: 1;
-                            }
-                        }
-                    }
-                }
-
-                Tab {
-                    title: "Controls";
-                    VerticalLayout {
-                        alignment: start;
-
-                        HorizontalLayout {
-                            spacing: 16px;
-
-                            inputs := ColumnGroupBox {
-                                title: "Inputs";
-
-                                DefaultSize {
-                                    CheckBox {
-                                        text: "Label";
-                                    }
-                                }
-
-                                DefaultSize {
-                                    Switch {
-                                        text: "Label";
-                                    }
-                                }
-
-                                DefaultSize {
-                                    LineEdit { }
-                                }
-                            }
-
-                            buttons := ColumnGroupBox {
-                                title: "Buttons";
-
-                                DefaultSize {
-                                    Button {
-                                        text: "Label";
-                                    }
-                                }
-
-                                DefaultSize {
-                                    Button {
-                                        icon: @image-url("../../assets/notch.svg");
-                                    }
-                                }
-
-                                DefaultSize {
-                                    Button {
-                                        text: "Send a notification";
-                                        clicked => {
-                                            root.send-notification();
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Tab {
-                    title: "Email";
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: 8px;
-
-                        for email in root.emails: EmailItem {
-                            subject: email.subject;
-                            date: email.date;
-                            sender: email.sender;
-                            mailbox: email.mailbox;
-                            item-color: email.item-color;
-                            action-run => {
-                                root.open-url(email.url);
-                            }
-                        }
-                    }
-                }
-
-                Tab {
-                    title: "Calendar";
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: 8px;
-
-                        for event in root.events: EventItem {
-                            title: event.title;
-                            time-left: event.time-left;
-                            calendar: event.calendar;
-                            item-color: event.item-color;
-                            action-run => {
-                                root.open-url(event.url);
-                            }
-                        }
-                    }
-                }
-
-                Tab {
-                    title: "Kanban";
-                    VerticalLayout {
-                        alignment: start;
+                    HorizontalLayout {
                         spacing: 16px;
 
-                        for kanban in root.kanbans: Kanban {
-                            title: kanban.title;
-                            columns: kanban.columns;
-                            main-screen-height: root.main-screen-height;
-                            action-run(url) => {
-                                root.open-url(url);
+                        showcase := ColumnGroupBox {
+                            title: "Showcase";
+
+                            DefaultSize {
+                                dark-theme := Switch {
+                                    text: "Dark theme";
+                                    checked: Palette.color-scheme == ColorScheme.dark;
+                                    toggled => {
+                                        Palette.color-scheme = self.checked ? ColorScheme.dark : ColorScheme.light;
+                                        Theme.black = false;
+                                        root.theme-changed(Palette.color-scheme, Theme.black);
+                                    }
+                                }
+                            }
+
+                            DefaultSize {
+                                Switch {
+                                    text: "Black theme";
+                                    checked <=> Theme.black;
+                                    toggled => {
+                                        Palette.color-scheme = ColorScheme.dark;
+                                        // A click on the switch `Dark theme` ends
+                                        // its binding to the current theme.
+                                        dark-theme.checked = true;
+                                        root.theme-changed(Palette.color-scheme, Theme.black);
+                                    }
+                                }
+                            }
+
+                            DefaultSize {
+                                Switch {
+                                    text: "Reduced island";
+                                    checked <=> root.island-reduced;
+                                }
+                            }
+                        }
+
+                        // The second column, without group box.
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    visible: tab-widget.current-index == 1;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 16px;
+
+                        inputs := ColumnGroupBox {
+                            title: "Inputs";
+
+                            DefaultSize {
+                                CheckBox {
+                                    text: "Label";
+                                }
+                            }
+
+                            DefaultSize {
+                                Switch {
+                                    text: "Label";
+                                }
+                            }
+
+                            DefaultSize {
+                                LineEdit { }
+                            }
+                        }
+
+                        buttons := ColumnGroupBox {
+                            title: "Buttons";
+
+                            DefaultSize {
+                                Button {
+                                    text: "Label";
+                                }
+                            }
+
+                            DefaultSize {
+                                Button {
+                                    icon: @image-url("../../assets/notch.svg");
+                                }
+                            }
+
+                            DefaultSize {
+                                Button {
+                                    text: "Send a notification";
+                                    clicked => {
+                                        root.send-notification();
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                Tab {
-                    title: "Empty";
+                VerticalLayout {
+                    visible: tab-widget.current-index == 2;
+                    alignment: start;
+                    spacing: 8px;
+
+                    for email in root.emails: EmailItem {
+                        subject: email.subject;
+                        date: email.date;
+                        sender: email.sender;
+                        mailbox: email.mailbox;
+                        item-color: email.item-color;
+                        action-run => {
+                            root.open-url(email.url);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    visible: tab-widget.current-index == 3;
+                    alignment: start;
+                    spacing: 8px;
+
+                    for event in root.events: EventItem {
+                        title: event.title;
+                        time-left: event.time-left;
+                        calendar: event.calendar;
+                        item-color: event.item-color;
+                        action-run => {
+                            root.open-url(event.url);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    visible: tab-widget.current-index == 4;
+                    alignment: start;
+                    spacing: 16px;
+
+                    for kanban in root.kanbans: Kanban {
+                        title: kanban.title;
+                        columns: kanban.columns;
+                        main-screen-height: root.main-screen-height;
+                        action-run(url) => {
+                            root.open-url(url);
+                        }
+                    }
                 }
             }
         }
