@@ -114,18 +114,21 @@ The notification is a floating surface, detached from the island, displayed in f
 
 ## Email item
 
-The email item is the summary of a received email, displayed in a tab of the panel.
+The email item is the summary of a received email, displayed in a tab of the panel. The email items of a tab are in one or several grids of two columns, one below the other.
 
 | Property | Value |
 | --- | --- |
-| Width | the width of the content of the tab |
+| Width | the width of its column |
 | Height | 56 epx |
 | Background | none |
 | Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the item colors |
 | Padding | top and bottom: 8 epx; left: 8 epx from the bar; right: 8 epx |
 | First line | on the left, the subject, aligned to the left; on the right, the date, aligned to the right, displayed in full. The subject takes the width that the date leaves, 8 epx from it |
 | Second line | two places of equal width, 8 epx apart: on the left, the name of the sender, aligned to the left; on the right, the mailbox that received the email, aligned to the right |
-| Spacing | 8 epx between two email items, one below the other |
+| Columns | two columns of equal width, 8 epx apart, which share the width of the content of the tab, even when the grid has a single email item |
+| Order | from left to right, then from top to bottom |
+| Rows | 8 epx between two rows |
+| Spacing | 8 epx between two grids, one below the other |
 
 - The email item displays the texts and the item color it is given.
 - A click anywhere on the email item, its bar included, runs the action of the email item, and does nothing else.
@@ -272,7 +275,7 @@ The showcase is the island, the panel and the notification of this document, wor
   - `Black`: black.
 - The switch `Reduced island` is off at start. While it is on, the island is reduced.
 - 10 seconds after a click on `Send a notification`, the notification opens, with the title `Test Cédric` and the message `merci Cédric...`. Its action opens `https://test-cedric.com/` in the default browser.
-- `Email` shows the five email items of the first table below, in this order. The action of each one opens its URL in the default browser.
+- `Email` shows the five email items of the first table below, in this order, in a single grid. The action of each one opens its URL in the default browser.
 - `Calendar` shows the five event items of the second table below, in this order. The action of each one opens its URL in the default browser.
 - `Kanban` shows two kanbans, `My tickets` then `Tickets of the team`, with the columns and the tickets of the third table below, in this order. The empty text of every column is `No ticket`.
 - `Empty` shows nothing.
