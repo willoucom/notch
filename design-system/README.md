@@ -17,7 +17,7 @@ The colors of the `Palette` of the Fluent style of Slint, in the current theme, 
 | Color | Use |
 | --- | --- |
 | Surface color | the background of the island, of the panel and of the notification |
-| `Palette.foreground` | every text outside the controls |
+| `Palette.foreground` | every text outside the controls; the icon of a counter of the island |
 | `Palette.border` | the border of the notification |
 | `Palette.accent-background` | the background of the selected tab |
 | `Palette.accent-foreground` | the icon and the title of the selected tab |
@@ -49,17 +49,33 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 | Style | Weight | Use |
 | --- | --- | --- |
 | Body strong | Semibold | every text outside the controls, except the ones in Body |
-| Body | Regular | the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item; the count and the empty text of a column of the kanban; the number and the board of a ticket of the kanban |
+| Body | Regular | the number of a counter of the island; the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item; the count and the empty text of a column of the kanban; the number and the board of a ticket of the kanban |
 
 ## Island
 
 | Property | Value |
 | --- | --- |
-| Size | 200 × 24 epx |
+| Width | the width of the clock, plus twice the width that the counters take on the wider side of the clock, their spacing included, plus the padding; at least 200 epx |
+| Height | 24 epx |
 | Corners | top 0, bottom 8 epx |
 | Background | the surface color |
 | Position | centered horizontally on the main screen, top edge on the top edge of the main screen |
-| Content | the clock, centered |
+| Padding | left and right: 8 epx |
+| Content | the clock, centered; its counters on both sides of the clock, in one row, 12 epx between two neighbors, the clock included |
+
+### Counter
+
+A counter is an icon with a number on its right. The island has any number of counters, or none.
+
+| Property | Value |
+| --- | --- |
+| Icon | 16 × 16 epx, centered vertically, drawn in `Palette.foreground` |
+| Number | 4 epx to the right of the icon, centered vertically, never cut |
+
+- The island displays the icons and the numbers it is given.
+- A number greater than 99 is displayed as `99+`.
+- A counter whose number is 0 is not displayed and takes no place in the row.
+- The displayed counters alternate between the two sides of the clock, in the order they are given: the first one on the right, the second one on the left, the third one on the right, and so on. On each side, each new counter is placed farther from the clock than the previous ones.
 
 ### Reduced island
 
@@ -256,7 +272,7 @@ The group box groups controls under a title, displayed in a tab of the panel. Th
 
 The showcase is the island, the panel and the notification of this document, working as in the application:
 
-- The island displays the clock `14:00`.
+- The island displays the clock `14:00` and four counters, given in this order: the icon `assets/email.svg` with the number 3, `assets/calendar.svg` with 12, `assets/kanban.svg` with 120, then `assets/email.svg` again with 7.
 - The panel is displayed while the pointer is over the island or the panel.
 - The tab widget of the panel has six tabs, `Options`, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
 - Every tab has its name as title, except `Options`, which has an icon and no title. Four tabs have an icon, at the root of the repository, drawn with strokes 1.5 epx thick with round ends, in a square of 16 epx:
