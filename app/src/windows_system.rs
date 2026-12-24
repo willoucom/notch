@@ -71,8 +71,13 @@ impl System for WindowsSystem {
     }
 
     fn settings_file(&self) -> PathBuf {
-        let folder = env::var_os("APPDATA").expect("Windows sets APPDATA");
-        PathBuf::from(folder).join("Notch").join("settings.json")
+        let app_data = env::var_os("APPDATA").expect("Windows sets APPDATA");
+        let folder = if DEVELOPMENT_VERSION {
+            "Notch-dev"
+        } else {
+            "Notch"
+        };
+        PathBuf::from(app_data).join(folder).join("settings.json")
     }
 
     fn place(&self, island: &IslandWindow) {
