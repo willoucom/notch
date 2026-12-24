@@ -264,7 +264,7 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
     use slint::{
         LogicalPosition,
         language::ColorScheme,
@@ -327,7 +327,7 @@ mod tests {
     /// Clicks on the switches of these labels, and checks the theme that
     /// follows each click.
     fn assert_themes(clicks: &[(&str, ShowcaseTheme)]) {
-        let showcase = showcase_on("Controls");
+        let showcase = showcase_on("Options");
         let notification = NotificationWindow::new().unwrap();
         share_theme(&showcase, &notification);
         let switch = |label| {
@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn switch_reduces_the_island_while_the_panel_is_not_displayed() {
-        let showcase = showcase_on("Controls");
+        let showcase = showcase_on("Options");
         let point_at = |y| {
             showcase.window().dispatch_event(WindowEvent::PointerMoved {
                 position: LogicalPosition::new(470., y),
@@ -559,6 +559,128 @@ mod tests {
         assert!(
             (actual - expected).abs() < 0.01,
             "{actual} instead of {expected}"
+        );
+    }
+
+    #[test]
+    fn controls_is_selected_at_start_among_the_six_tabs() {
+        i_slint_backend_testing::init_no_event_loop();
+        let showcase = Showcase::new().unwrap();
+        showcase.show().unwrap();
+        showcase.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(470., 16.),
+        });
+        slint::platform::update_timers_and_animations();
+        let mut tabs: Vec<_> = ElementQuery::from_root(&showcase)
+            .match_accessible_role(AccessibleRole::Tab)
+            .find_all()
+            .iter()
+            .map(|tab| {
+                (
+                    tab.accessible_item_index().unwrap(),
+                    tab.accessible_label().unwrap().to_string(),
+                    tab.accessible_item_selected().unwrap(),
+                )
+            })
+            .collect();
+        tabs.sort();
+        let expected = [
+            "Options", "Controls", "Email", "Calendar", "Kanban", "Empty",
+        ];
+        assert_eq!(tabs.len(), expected.len());
+        for ((_, title, selected), expected) in tabs.iter().zip(expected) {
+            assert_eq!(title, expected);
+            assert_eq!(*selected, expected == "Controls", "{title}");
+        }
+        assert_eq!(elements(&showcase, "Showcase::inputs").len(), 1);
+    }
+
+    /// Checks that the tab shows these group boxes, from the left column to
+    /// the right one, each with its title and the types and the texts of its
+    /// controls, from top to bottom.
+    fn assert_group_boxes(tab: &str, expected: &[(&str, &[(&str, &str)])]) {
+        let showcase = showcase_on(tab);
+        let mut group_boxes: Vec<_> =
+            ElementHandle::find_by_element_type_name(&showcase, "GroupBox").collect();
+        group_boxes.sort_by(|a, b| edges(a)[0].total_cmp(&edges(b)[0]));
+        assert_eq!(group_boxes.len(), expected.len());
+        let controls: Vec<_> = ["Button", "CheckBox", "LineEdit", "Switch"]
+            .iter()
+            .flat_map(|name| {
+                ElementHandle::find_by_element_type_name(&showcase, name)
+                    .map(move |control| (*name, control))
+            })
+            .collect();
+        assert_eq!(
+            controls.len(),
+            expected.iter().map(|(_, names)| names.len()).sum::<usize>()
+        );
+        let column_width = (908. - 16.) / 2.;
+        let [_, first_top, _, first_bottom] = edges(&group_boxes[0]);
+        for (i, (group_box, (title, names))) in group_boxes.iter().zip(expected).enumerate() {
+            assert_eq!(group_box.accessible_label().unwrap(), *title);
+            let [left, top, right, bottom] = edges(group_box);
+            assert_close(left, 16. + i as f32 * (column_width + 16.));
+            assert_close(right, left + column_width);
+            assert_close(top, first_top);
+            assert_close(bottom, first_bottom);
+
+            let mut column: Vec<_> = controls
+                .iter()
+                .filter(|(_, control)| (edges(control)[0] - left).abs() < 0.01)
+                .collect();
+            column.sort_by(|(_, a), (_, b)| edges(a)[1].total_cmp(&edges(b)[1]));
+            let found: Vec<_> = column
+                .iter()
+                .map(|(name, control)| (*name, control.accessible_label().unwrap_or_default()))
+                .collect();
+            let names: Vec<_> = names
+                .iter()
+                .map(|&(name, text)| (name, text.into()))
+                .collect();
+            assert_eq!(found, names);
+            for (_, control) in &column {
+                assert_eq!(control.accessible_enabled(), Some(true));
+            }
+            for pair in column.windows(2) {
+                assert_close(edges(&pair[1].1)[1], edges(&pair[0].1)[3] + 12.);
+            }
+        }
+    }
+
+    #[test]
+    fn options_shows_its_group_box_in_the_left_column() {
+        assert_group_boxes(
+            "Options",
+            &[(
+                "Showcase",
+                &[
+                    ("Switch", "Dark theme"),
+                    ("Switch", "Black theme"),
+                    ("Switch", "Reduced island"),
+                ],
+            )],
+        );
+    }
+
+    #[test]
+    fn controls_shows_its_group_boxes_in_two_columns() {
+        assert_group_boxes(
+            "Controls",
+            &[
+                (
+                    "Inputs",
+                    &[("CheckBox", "Label"), ("Switch", "Label"), ("LineEdit", "")],
+                ),
+                (
+                    "Buttons",
+                    &[
+                        ("Button", "Label"),
+                        ("Button", ""),
+                        ("Button", "Send a notification"),
+                    ],
+                ),
+            ],
         );
     }
 
