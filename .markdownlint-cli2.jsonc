@@ -4,7 +4,9 @@
     // Every rule, with its default settings...
     "default": true,
     // ...except the line length (REL AC29).
-    "MD013": false
+    "MD013": false,
+    // Each feature of a domain spec has the same headings.
+    "MD024": { "siblings_only": true }
   },
   // The files .gitignore excludes (builds, worktrees) are not checked, so a
   // computer checks the same files as the CI run (REL AC30).
