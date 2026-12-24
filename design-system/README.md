@@ -42,7 +42,7 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 
 | Property | Value |
 | --- | --- |
-| Size | 200 × 32 epx |
+| Size | 200 × 24 epx |
 | Corners | top 0, bottom 8 epx |
 | Background | `Palette.background` |
 | Position | centered horizontally on the main screen, top edge on the top edge of the main screen |
@@ -85,7 +85,7 @@ The notification is a floating surface, detached from the island, displayed in f
 | Corners | 8 epx |
 | Background | `Palette.background` |
 | Border | 1 epx, `Palette.border` |
-| Position | centered horizontally on the island, top edge 40 epx below the top edge of the main screen, whether the island is reduced or not |
+| Position | centered horizontally on the island, top edge 32 epx below the top edge of the main screen, whether the island is reduced or not |
 | Padding | 16 epx, border included |
 | Content | on the left, the title above the message, both aligned to the left; on the right, the close button, centered vertically, 16 epx from the texts |
 | Close button | an icon button, its icon `assets/close.svg`, at the root of the repository, in the color of the text of the button: a cross of two diagonal strokes with round ends, 1.5 epx thick, in a square of 10 epx centered in the 20 epx of the icon |
