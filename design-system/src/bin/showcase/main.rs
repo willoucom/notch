@@ -240,6 +240,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .winit_window()
             .await
             .expect("the window is a winit window");
+        // The island and the panel draw their own corners.
+        window.set_corner_preference(CornerPreference::DoNotRound);
         window.set_skip_taskbar(true);
         prevent_frame_drawing(&window);
         set_region(&window, &showcase);
