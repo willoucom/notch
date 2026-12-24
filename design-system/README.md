@@ -5,8 +5,8 @@ The appearance of the elements of the application, drawn with [Slint](https://sl
 ## Theme
 
 - There are three themes: light, dark and black.
-- The theme, light or dark, and the accent are the ones that the Fluent style of Slint takes from Windows: the app mode and the accent color chosen in the personalization settings.
-- The black theme is never taken from Windows: it is displayed only when it is chosen in its place.
+- The accent is the one that the Fluent style of Slint takes from Windows: the accent color chosen in the personalization settings.
+- The theme is the one that the user chooses among the three. While none is chosen, it is the one that the Fluent style of Slint takes from Windows, light or dark: the app mode chosen in the personalization settings.
 - The black theme is the dark theme, except the background of the island, of the panel and of the notification.
 - Nothing is animated, except the controls and the notification.
 
@@ -197,6 +197,7 @@ The controls are the standard widgets of Slint, with the appearance that its Flu
 | Button | `Button` | a text |
 | Icon button | `Button` | an icon, no text |
 | Text field | `LineEdit` | none |
+| Combo box | `ComboBox` | the title of each item of its list, the selected item |
 | Tab widget | the one of the `design-system` crate | an icon, a title or both per tab, the content of each tab |
 | Context menu | `ContextMenuArea`, `Menu` and `MenuItem` | opened by a right click, a title per item, no icon |
 | Scroll view | `ScrollView` | a vertical scroll bar, displayed only when the content is higher than the scroll view; no horizontal scroll bar |
@@ -260,14 +261,15 @@ The showcase is the island, the panel and the notification of this document, wor
   - `Email`: `assets/email.svg`, a closed envelope;
   - `Calendar`: `assets/calendar.svg`, a page of a calendar, with its two rings;
   - `Kanban`: `assets/kanban.svg`, three columns of different heights, their top edges aligned.
-- `Options` shows one group box, `Showcase`, which contains the switch `Dark theme`, the switch `Black theme`, then the switch `Reduced island`, all enabled.
+- `Options` shows one group box, `Showcase`, which contains one combo box, then the switch `Reduced island`, both enabled.
 - `Controls` shows two group boxes, `Inputs` on the left and `Buttons` on the right, all their controls enabled:
-  - `Inputs` contains one checkbox, one switch, then one text field. The text of the checkbox and of the switch is `Label`. These controls change nothing else in the showcase.
+  - `Inputs` contains one checkbox, one switch, one text field, then one combo box. The text of the checkbox and of the switch is `Label`. The items of the combo box are `Item 1`, `Item 2` and `Item 3`; `Item 1` is selected at start. These controls change nothing else in the showcase.
   - `Buttons` contains one button, one icon button, then the button `Send a notification`. The text of the first button is `Label`. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
-- The switch `Dark theme` is on when the current theme is dark or black, off when it is light. The switch `Black theme` is on when the current theme is black, off otherwise.
-- At start, the theme is the one of Windows, and follows it until the first click on one of these two switches. A click on one of them changes the theme of the island, of the panel and of the notification, until the showcase is closed:
-  - `Dark theme` turned on: dark; turned off: light;
-  - `Black theme` turned on: black; turned off: dark.
+- The items of the combo box of `Options` are `Auto`, `Light`, `Dark` and `Black`; `Auto` is selected at start. The selected item gives the theme of the island, of the panel and of the notification, until the showcase is closed:
+  - `Auto`: the one of Windows, light or dark, which it follows;
+  - `Light`: light;
+  - `Dark`: dark;
+  - `Black`: black.
 - The switch `Reduced island` is off at start. While it is on, the island is reduced.
 - 10 seconds after a click on `Send a notification`, the notification opens, with the title `Test Cédric` and the message `merci Cédric...`. Its action opens `https://test-cedric.com/` in the default browser.
 - `Email` shows the five email items of the first table below, in this order. The action of each one opens its URL in the default browser.
