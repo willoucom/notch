@@ -27,7 +27,7 @@ The island displays the clock at the top of the main screen of Windows, from the
 
 ## Display
 
-- **A1.** While Displayed, the island shall be the island of the design system, with its clock. Verification: T1.
+- **A1.** While Displayed, the island shall be the island of the design system. Verification: Review.
 - **A2.** While Displayed, when the user right-clicks the island, the island shall open the context menu of the design system, with one item: `Quit`. Verification: T3.
 
 ## Tests
@@ -36,7 +36,7 @@ The test bench sets the data received, and stands in for the context menu and fo
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
-| T1 | C1, F1, A1 | Local time 2 March 2026 09:05:30; short time format `HH:mm` | Start the application | The island is Displayed; the clock displays `09:05` |
+| T1 | C1, F1 | Local time 2 March 2026 09:05:30; short time format `HH:mm` | Start the application | The island is Displayed; the clock displays `09:05` |
 | T2 | F2 | Island Displayed; context menu closed; local time 2 March 2026 09:05:59; short time format `HH:mm` | The local time reaches 09:06:00 | The clock displays `09:06` |
 | T3 | A2 | Island Displayed | The user right-clicks the island | The context menu is open, with the single item `Quit` |
 | T4 | C2, F6 | Island Displayed; context menu open | The user selects `Quit` | The island is none and the application stops |
