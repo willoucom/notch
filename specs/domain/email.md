@@ -1,10 +1,11 @@
 # Email
 
-The email domain displays the latest unread emails of the mailboxes of the user, and a notification when a new email arrives. It relies on the [application](../structural/app.md), on the [island](../structural/island.md), on the [panel](../structural/panel.md), on the [options](../structural/options.md) and on the [design system](../../design-system/README.md).
+The email domain displays the latest unread emails of the mailboxes of the user, the number of their unread emails, and a notification when a new email arrives. It relies on the [application](../structural/app.md), on the [island](../structural/island.md), on the [panel](../structural/panel.md), on the [options](../structural/options.md) and on the [design system](../../design-system/README.md).
 
 ## Use cases
 
 - The user sees their latest unread emails, all mailboxes together.
+- The user sees how many unread emails they have, all mailboxes together.
 - The user is notified when a new email arrives.
 - The user opens an email in the webmail of its mailbox.
 - The user adds and removes mailboxes.
@@ -13,7 +14,7 @@ The email domain displays the latest unread emails of the mailboxes of the user,
 
 | Data source | Data provided, in the terms of the domain |
 | --- | --- |
-| Gmail | The sign-ins and the emails of the mailboxes of Google accounts |
+| Gmail | The sign-ins, the emails and the unread counts of the mailboxes of Google accounts |
 
 ## Feature: Mailbox
 
@@ -117,7 +118,7 @@ The known emails are the ones that the last successful check of each Connected m
 
 #### Rules
 
-A check asks the data source for the emails of every Connected mailbox.
+A check asks the data source for the emails and the unread count of every Connected mailbox. The check of a mailbox succeeds when the data source provides both; otherwise it fails.
 
 - **F9.** When the application starts, the email domain shall run a check. Verification: T13.
 - **F10.** When 60 seconds have passed since the last check, the email domain shall run a check. Verification: T14.
@@ -243,3 +244,48 @@ The tests of this feature follow the rules of the tests of the feature Email, an
 | L5 | C9 | Notification none; known email E10, still unread | 60 seconds pass since the last check | The notification is none |
 | L6 | C9 | Notification none; known email E1; E1 read in the webmail since the last check; the next check of `ada@example.com` provides E3 | 60 seconds pass since the last check | The notification is none; the tab `Email` contains E3 |
 | L7 | C9 | `ada@example.com` Disconnected; notification none; E7 arrived in the mailbox since the last check | The data source provides an accepted sign-in for `ada@example.com` | The notification is none; the tab `Email` contains E7 |
+
+## Feature: Counter
+
+### Definition
+
+The counter gives the number of unread emails of the Connected mailboxes, all mailboxes together. The feature covers the calculation of this number and its display in the island.
+
+### Life cycle
+
+The total is the sum of the unread counts of the Connected mailboxes. The unread count of each one is the one that its last successful check since it became Connected provided, or 0 without such a check.
+
+- **C11.** While none, when the total becomes greater than 0, the counter shall be Displayed. Verification: T33, T39, L8.
+- **C12.** While Displayed, when the total becomes 0, the counter shall be none. Verification: T35.
+
+### Function
+
+#### Data received
+
+| Data | Origin | Possible values |
+| --- | --- | --- |
+| Unread count of a mailbox | The data source, at each check | The number of all the unread messages of the inbox, an integer equal to or greater than 0 |
+
+### Display
+
+- **A15.** While the counter is Displayed, the email domain shall add to the island one counter of the design system, with the icon `assets/email.svg`, at the root of the repository, and with the total as number. Verification: T33, T34, T36, T37, T38.
+
+### Tests
+
+The tests of this feature follow the rules of the tests of the feature Mailbox. They give the unread counts of the mailboxes, without their emails, and observe only the counter, in the island.
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| T33 | C11, A15 | Kept sign-ins of `ada@example.com` and `bob@example.com`; unread counts: 12 for `ada@example.com`, 7 for `bob@example.com` | Start the application | The counter is Displayed, with an icon and the number 19 |
+| T34 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the unread count of `ada@example.com` is now 5 | 60 seconds pass since the last check | The counter is Displayed, with the number 9 |
+| T35 | C12 | Application started; `ada@example.com` Connected; unread count provided by the last check: 1; the unread count is now 0 | 60 seconds pass since the last check | The counter is none |
+| T36 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com` | The data source provides a refusal of the kept sign-in of `ada@example.com` | The counter is Displayed, with the number 4 |
+| T37 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com` | The user clicks `Remove ada@example.com` | The counter is Displayed, with the number 4 |
+| T38 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the data source does not answer for `ada@example.com`; the unread count of `bob@example.com` is now 6 | 60 seconds pass since the last check | The counter is Displayed, with the number 9 |
+| T39 | C11 | Application started; `ada@example.com` Disconnected; unread count provided by the last successful check, before the refusal: 3; the data source does not answer the checks | The data source provides an accepted sign-in for `ada@example.com` | The counter is none |
+
+### Edge cases
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| L8 | C11 | Kept sign-in of `ada@example.com`; unread count: 0 | Start the application | The counter is none |
