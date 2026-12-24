@@ -9,7 +9,7 @@ use std::{
 use reqwest::{Url, blocking::Client};
 use serde_json::Value;
 
-use super::{DataSource, Email, Event, LATEST, SignIn};
+use super::{Check, DataSource, Email, Event, LATEST, SignIn};
 use crate::oauth::{Provider, RenewalError, http_client};
 
 /// The name of this data source in the names of the credentials.
@@ -58,14 +58,18 @@ impl DataSource for Gmail {
             .into()
     }
 
-    fn check(&self, sign_in: &SignIn) {
+    fn check(&self, sign_in: &SignIn, check: Check) {
         let sign_in = sign_in.clone();
         thread::spawn(move || {
             let http = http_client();
             match GOOGLE.renew(&http, &sign_in.refresh_token) {
                 Ok(access_token) => {
                     if let Some(emails) = emails(&http, &access_token, &sign_in.address) {
-                        provide(Event::Checked { sign_in, emails });
+                        provide(Event::Checked {
+                            sign_in,
+                            check,
+                            emails,
+                        });
                     }
                 }
                 Err(RenewalError::Refused) => provide(Event::Refused(sign_in)),

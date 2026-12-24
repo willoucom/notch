@@ -14,12 +14,12 @@ use std::{
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use notch::{
-    IslandWindow, Palette, System, Theme,
-    email::{DataSource, Email, Event, KeptSignIn, SignIn},
+    IslandWindow, NotificationWindow, Palette, System, Theme,
+    email::{Check, DataSource, Email, Event, KeptSignIn, SignIn},
     start,
 };
 use slint::{
-    Color, ComponentHandle, LogicalPosition,
+    Color, ComponentHandle, LogicalPosition, PlatformError, Weak,
     language::ColorScheme,
     platform::{PointerEventButton, WindowEvent, update_timers_and_animations},
 };
@@ -32,6 +32,7 @@ use windows::Win32::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stacked {
     Island,
+    Notification,
     /// A topmost window of another application, by its name.
     Topmost(&'static str),
 }
@@ -62,6 +63,9 @@ pub struct Bench {
     pub emails: RefCell<Vec<(&'static str, Email)>>,
     /// The data source answers the checks.
     pub source_answers: Cell<bool>,
+    /// The only mailbox whose checks the data source answers, if there is one.
+    pub only_mailbox: Cell<Option<&'static str>>,
+    notification: RefCell<Weak<NotificationWindow>>,
     provided: RefCell<Option<Provided>>,
     resumed: RefCell<Option<Box<dyn Fn()>>>,
     network_returned: RefCell<Option<Box<dyn Fn()>>>,
@@ -90,6 +94,8 @@ impl Bench {
             opened: RefCell::default(),
             emails: RefCell::default(),
             source_answers: Cell::new(true),
+            only_mailbox: Cell::new(None),
+            notification: RefCell::default(),
             provided: RefCell::default(),
             resumed: RefCell::default(),
             network_returned: RefCell::default(),
@@ -111,6 +117,12 @@ impl Bench {
     /// Starts the application; `None` when it stops at once.
     pub fn start(self: &Rc<Self>) -> Option<IslandWindow> {
         start(self.clone(), self.clone()).expect("the application starts")
+    }
+
+    /// The window of the notification, displayed or not.
+    pub fn notification(&self) -> NotificationWindow {
+        let notification = self.notification.borrow();
+        notification.upgrade().expect("the application is started")
     }
 
     /// The topmost window `window` of another application comes to the
@@ -228,6 +240,18 @@ impl System for Bench {
         self.to_front(Stacked::Island);
     }
 
+    fn create_notification(&self, _: &IslandWindow) -> Result<NotificationWindow, PlatformError> {
+        let notification = NotificationWindow::new()?;
+        self.notification.replace(notification.as_weak());
+        Ok(notification)
+    }
+
+    fn place_notification(&self, _: &IslandWindow, _: &NotificationWindow) {}
+
+    fn bring_notification_to_front(&self, _: &NotificationWindow) {
+        self.to_front(Stacked::Notification);
+    }
+
     fn watch_foreground(&self, came: Box<dyn Fn()>) {
         self.foreground_came.replace(Some(came));
     }
@@ -257,8 +281,12 @@ impl DataSource for Bench {
         format!("{SIGN_IN_PAGE}{}", address.unwrap_or_default())
     }
 
-    fn check(&self, sign_in: &SignIn) {
-        if !self.source_answers.get() {
+    fn check(&self, sign_in: &SignIn, check: Check) {
+        let answers = match self.only_mailbox.get() {
+            Some(mailbox) => mailbox == sign_in.address,
+            None => self.source_answers.get(),
+        };
+        if !answers {
             return;
         }
         let emails = self
@@ -274,6 +302,7 @@ impl DataSource for Bench {
             .as_ref()
             .expect("the application watches the data source")(Event::Checked {
             sign_in,
+            check,
             emails,
         });
     }
@@ -312,8 +341,18 @@ pub fn set_app_mode(app_mode: ColorScheme) {
 
 /// The theme in which the island and the panel are displayed.
 pub fn theme(island: &IslandWindow) -> &'static str {
-    let palette = island.global::<Palette>().get_background().color();
-    let surface = island.global::<Theme>().get_surface_color().color();
+    theme_of(island.global(), island.global())
+}
+
+/// The theme in which the notification is displayed.
+pub fn notification_theme(notification: &NotificationWindow) -> &'static str {
+    theme_of(notification.global(), notification.global())
+}
+
+/// The theme that these colors of a window display.
+fn theme_of(palette: Palette, added: Theme) -> &'static str {
+    let palette = palette.get_background().color();
+    let surface = added.get_surface_color().color();
     let (light, dark, black) = (
         Color::from_rgb_u8(0xFA, 0xFA, 0xFA),
         Color::from_rgb_u8(0x1C, 0x1C, 0x1C),

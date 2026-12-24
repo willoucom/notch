@@ -8,8 +8,8 @@ fn main() {
             "design-system".into(),
             design_system::SLINT.into(),
         )]))
-        // The test bench finds the elements of the island and of the panel
-        // with it.
+        // The test bench finds the elements of the island, of the panel and
+        // of the notification with it.
         .with_debug_info(true);
     slint_build::compile_with_config("ui/island.slint", config).expect("the island compiles");
 }

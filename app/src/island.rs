@@ -21,8 +21,10 @@ pub fn start(
         return Ok(None);
     }
     let island = IslandWindow::new()?;
-    options::start(&island, system.clone());
-    let email = email::start(&island, system.clone(), source);
+    let notification = system.create_notification(&island)?;
+    options::start(&island, &notification, system.clone());
+    let weak_notification = notification.as_weak();
+    let email = email::start(&island, notification, system.clone(), source);
     update_time(&island, email, system.clone());
 
     let weak = island.as_weak();
@@ -52,6 +54,11 @@ pub fn start(
     system.watch_foreground(Box::new(move || {
         if let Some(island) = weak.upgrade() {
             watching.bring_to_front(&island);
+        }
+        if let Some(notification) = weak_notification.upgrade()
+            && notification.window().is_visible()
+        {
+            watching.bring_notification_to_front(&notification);
         }
     }));
 

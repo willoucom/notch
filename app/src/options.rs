@@ -3,7 +3,7 @@ use std::{fs, io, path::Path, rc::Rc};
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
-use crate::{IslandWindow, System};
+use crate::{IslandWindow, NotificationWindow, Palette, System, Theme};
 
 /// The values of the key `theme` of the settings file, in the order of the
 /// items of the combo box.
@@ -14,16 +14,22 @@ const AUTO: usize = 0;
 
 /// Gives the application the theme and the automatic start of the settings
 /// file, then keeps in this file the ones that the user chooses.
-pub fn start(island: &IslandWindow, system: Rc<dyn System>) {
+pub fn start(island: &IslandWindow, notification: &NotificationWindow, system: Rc<dyn System>) {
     let file = system.settings_file();
     let settings = read_settings(&file);
     island.invoke_choose_theme(theme(&settings).unwrap_or(AUTO) as i32);
+    share_theme(island, notification);
     island.set_startup(settings["startup"].as_bool().unwrap_or(true));
     update_startup_entry(island, &*system);
 
     let weak = island.as_weak();
+    let weak_notification = notification.as_weak();
     let theme_file = file.clone();
-    island.on_theme_selected(move || save(&weak.unwrap(), &theme_file));
+    island.on_theme_selected(move || {
+        let island = weak.unwrap();
+        share_theme(&island, &weak_notification.unwrap());
+        save(&island, &theme_file);
+    });
 
     let weak = island.as_weak();
     island.on_startup_changed(move || {
@@ -31,6 +37,17 @@ pub fn start(island: &IslandWindow, system: Rc<dyn System>) {
         save(&island, &file);
         update_startup_entry(&island, &*system);
     });
+}
+
+/// Gives the notification the theme of the island and of the panel: each window
+/// has its own `Palette` and its own `Theme`.
+fn share_theme(island: &IslandWindow, notification: &NotificationWindow) {
+    notification
+        .global::<Palette>()
+        .set_color_scheme(island.global::<Palette>().get_color_scheme());
+    notification
+        .global::<Theme>()
+        .set_black(island.global::<Theme>().get_black());
 }
 
 /// The content of the settings file, or `Null` when it gives no JSON.

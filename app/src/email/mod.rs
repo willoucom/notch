@@ -3,10 +3,11 @@
 mod gmail;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     cmp::Reverse,
+    mem,
     rc::Rc,
-    time::{Duration, SystemTime},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use slint::{
@@ -14,7 +15,8 @@ use slint::{
 };
 
 use crate::{
-    DisconnectedMailbox, DisplayedEmail, EmailDisplay, IslandWindow, ItemColor, System, format,
+    DisconnectedMailbox, DisplayedEmail, EmailDisplay, IslandWindow, ItemColor, NotificationWindow,
+    System, format,
 };
 
 pub use gmail::{Gmail, NAME as GMAIL};
@@ -59,14 +61,34 @@ pub struct Email {
     pub link: String,
 }
 
+impl Email {
+    /// The name of the sender, or their address when there is none.
+    fn sender(&self) -> &str {
+        self.sender_name.as_ref().unwrap_or(&self.sender_address)
+    }
+}
+
+/// A check of the mailboxes.
+#[derive(Clone, Copy, Debug)]
+pub struct Check {
+    /// Its place among the checks: their results can arrive in another order.
+    number: u64,
+    /// The local time at which the email domain runs it, to the second.
+    time: SystemTime,
+}
+
 /// What the data source provides.
 pub enum Event {
     /// The user accepts on the sign-in page.
     Accepted(SignIn),
     /// The user declines on the sign-in page.
     Declined,
-    /// The check of the mailbox of this sign-in succeeds.
-    Checked { sign_in: SignIn, emails: Vec<Email> },
+    /// This check of the mailbox of this sign-in succeeds.
+    Checked {
+        sign_in: SignIn,
+        check: Check,
+        emails: Vec<Email>,
+    },
     /// During a check, this sign-in has expired or is revoked.
     Refused(SignIn),
 }
@@ -77,9 +99,9 @@ pub trait DataSource {
     /// The URL of a new sign-in page, for the account of this address, or for
     /// the one that the user chooses.
     fn sign_in_page(&self, address: Option<&str>) -> String;
-    /// Asks for the emails of the mailbox of this sign-in. A check that fails
-    /// provides no event.
-    fn check(&self, sign_in: &SignIn);
+    /// Asks for the emails of the mailbox of this sign-in, for this check. A
+    /// check that fails provides no event.
+    fn check(&self, sign_in: &SignIn, check: Check);
 }
 
 struct Mailbox {
@@ -89,20 +111,51 @@ struct Mailbox {
     /// What the last successful check provided, since the mailbox became
     /// Connected.
     emails: Vec<Email>,
+    /// The last successful check since the mailbox became Connected.
+    last_check: Option<Check>,
 }
 
 pub struct EmailDomain {
     island: Weak<IslandWindow>,
+    notification: NotificationWindow,
     system: Rc<dyn System>,
     source: Rc<dyn DataSource>,
     /// In the order of their addition.
     mailboxes: RefCell<Vec<Mailbox>>,
     next_check: Timer,
+    /// The number of the checks that the email domain has run.
+    checks: Cell<u64>,
+    /// The announced email, while the notification is Displayed.
+    announced: RefCell<Option<Email>>,
+}
+
+impl Mailbox {
+    /// Takes the emails that this check provides as the known ones, and returns
+    /// the most recent of the new ones. The result of a check older than the
+    /// last successful one changes nothing.
+    fn receive(&mut self, check: Check, emails: Vec<Email>) -> Option<Email> {
+        if !self.connected
+            || self
+                .last_check
+                .is_some_and(|last| check.number < last.number)
+        {
+            return None;
+        }
+        let known = mem::replace(&mut self.emails, emails);
+        let last_check = self.last_check.replace(check)?;
+        self.emails
+            .iter()
+            .filter(|email| email.received >= last_check.time)
+            .filter(|email| known.iter().all(|known| known.link != email.link))
+            .max_by_key(|email| email.received)
+            .cloned()
+    }
 }
 
 /// Displays the mailboxes of the kept sign-ins, then runs the first check.
 pub fn start(
     island: &IslandWindow,
+    notification: NotificationWindow,
     system: Rc<dyn System>,
     source: Rc<dyn DataSource>,
 ) -> Rc<EmailDomain> {
@@ -113,15 +166,19 @@ pub fn start(
             kept,
             connected: true,
             emails: Vec::new(),
+            last_check: None,
         })
         .collect();
     mailboxes.sort_by_key(|mailbox| mailbox.kept.added);
     let domain = Rc::new(EmailDomain {
         island: island.as_weak(),
+        notification,
         system,
         source,
         mailboxes: RefCell::new(mailboxes),
         next_check: Timer::default(),
+        checks: Cell::default(),
+        announced: RefCell::default(),
     });
     domain.watch(island);
     domain.display();
@@ -158,6 +215,19 @@ impl EmailDomain {
         };
         self.system.watch_resume(Box::new(check.clone()));
         self.system.watch_network(Box::new(check));
+
+        let weak = Rc::downgrade(self);
+        self.notification.on_action_run(move || {
+            if let Some(domain) = weak.upgrade() {
+                domain.open_announced_email();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.notification.on_closed(move || {
+            if let Some(domain) = weak.upgrade() {
+                domain.end_notification();
+            }
+        });
     }
 
     fn open_sign_in_page(&self, address: Option<&str>) {
@@ -175,6 +245,11 @@ impl EmailDomain {
                     domain.check();
                 }
             });
+        let check = Check {
+            number: self.checks.get(),
+            time: to_the_second(self.system.now()),
+        };
+        self.checks.set(check.number + 1);
         // Collected first: the data source can answer at once, which changes
         // the mailboxes.
         let sign_ins: Vec<_> = self
@@ -185,7 +260,7 @@ impl EmailDomain {
             .map(|mailbox| mailbox.kept.sign_in.clone())
             .collect();
         for sign_in in &sign_ins {
-            self.source.check(sign_in);
+            self.source.check(sign_in, check);
         }
     }
 
@@ -193,8 +268,17 @@ impl EmailDomain {
         match event {
             Event::Accepted(sign_in) => self.accept(sign_in),
             Event::Declined => {}
-            Event::Checked { sign_in, emails } => {
-                self.update(&sign_in, |mailbox| mailbox.emails = emails);
+            Event::Checked {
+                sign_in,
+                check,
+                emails,
+            } => {
+                let new = self
+                    .update(&sign_in, |mailbox| mailbox.receive(check, emails))
+                    .flatten();
+                if let Some(email) = new {
+                    self.announce(email);
+                }
             }
             Event::Refused(sign_in) => {
                 self.update(&sign_in, |mailbox| mailbox.connected = false);
@@ -215,6 +299,7 @@ impl EmailDomain {
                 if becomes_connected {
                     mailbox.connected = true;
                     mailbox.emails.clear();
+                    mailbox.last_check = None;
                 }
                 becomes_connected
             }
@@ -228,6 +313,7 @@ impl EmailDomain {
                     kept,
                     connected: true,
                     emails: Vec::new(),
+                    last_check: None,
                 });
                 // The clock of Windows can have been set back.
                 mailboxes.sort_by_key(|mailbox| mailbox.kept.added);
@@ -252,16 +338,56 @@ impl EmailDomain {
     /// Changes the mailbox with the result of its check. A mailbox removed, or
     /// signed in again, since the start of the check has another sign-in: the
     /// result no longer concerns it.
-    fn update(&self, sign_in: &SignIn, change: impl FnOnce(&mut Mailbox)) {
-        if let Some(mailbox) = self
+    fn update<T>(&self, sign_in: &SignIn, change: impl FnOnce(&mut Mailbox) -> T) -> Option<T> {
+        let result = self
             .mailboxes
             .borrow_mut()
             .iter_mut()
             .find(|mailbox| mailbox.kept.sign_in == *sign_in)
-        {
-            change(mailbox);
-        }
+            .map(change);
         self.display();
+        result
+    }
+
+    /// Displays the notification with this new email, unless it already
+    /// announces an email at least as recent.
+    fn announce(&self, email: Email) {
+        let announced = self.announced.borrow().as_ref().map(|email| email.received);
+        if announced.is_some_and(|received| email.received <= received) {
+            return;
+        }
+        if announced.is_none() {
+            let Some(island) = self.island.upgrade() else {
+                return;
+            };
+            self.system.place_notification(&island, &self.notification);
+            self.notification
+                .show()
+                .expect("the notification has a window");
+            self.system.bring_notification_to_front(&self.notification);
+        }
+        self.notification
+            .invoke_notify(email.sender().into(), (&email.subject).into());
+        self.announced.replace(Some(email));
+    }
+
+    fn open_announced_email(&self) {
+        let link = self
+            .announced
+            .borrow()
+            .as_ref()
+            .map(|email| email.link.clone());
+        if let Some(link) = link {
+            self.system.open_in_browser(&link);
+        }
+    }
+
+    /// The closing of the notification has ended.
+    fn end_notification(&self) {
+        self.announced.take();
+        self.notification
+            .hide()
+            .expect("the notification has a window");
     }
 
     /// Displays the mailboxes and the latest emails, at the current local time
@@ -310,11 +436,7 @@ impl EmailDomain {
             .map(|(email, address, item_color)| DisplayedEmail {
                 subject: (&email.subject).into(),
                 date: self.date(email).into(),
-                sender: email
-                    .sender_name
-                    .as_ref()
-                    .unwrap_or(&email.sender_address)
-                    .into(),
+                sender: email.sender().into(),
                 mailbox: address.into(),
                 item_color,
                 link: (&email.link).into(),
@@ -338,6 +460,14 @@ impl EmailDomain {
             format::short_date(&received, &self.system.short_date_format())
         }
     }
+}
+
+/// This time, without the fraction of its second.
+fn to_the_second(time: SystemTime) -> SystemTime {
+    let since_1970 = time
+        .duration_since(UNIX_EPOCH)
+        .expect("the time is after 1970");
+    UNIX_EPOCH + Duration::from_secs(since_1970.as_secs())
 }
 
 /// Whether the model does not hold these rows. An equal model is kept: a new

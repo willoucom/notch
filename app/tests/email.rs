@@ -5,9 +5,10 @@ mod bench;
 use std::{rc::Rc, time::Duration};
 
 use bench::{
-    Bench, SIGN_IN_PAGE, email_tab, labels, moment, open_email, open_options, panel, time,
+    Bench, SIGN_IN_PAGE, Stacked, email_tab, labels, moment, notification_theme, open_email,
+    open_options, panel, time,
 };
-use i_slint_backend_testing::{AccessibleRole, ElementHandle, mock_elapsed_time};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use notch::{
     EmailDisplay, IslandWindow, ItemColor,
     email::{Email, Event, KeptSignIn, SignIn},
@@ -63,7 +64,7 @@ fn kept(bench: &Bench, address: &str) -> Vec<SignIn> {
         .collect()
 }
 
-/// The emails E1 to E6 of the fixed data, by their number, with the address of
+/// The emails E1 to E10 of the fixed data, by their number, with the address of
 /// their mailbox.
 fn email(number: u16) -> (&'static str, Email) {
     let (mailbox, subject, name, address, received) = match number {
@@ -108,6 +109,28 @@ fn email(number: u16) -> (&'static str, Email) {
             Some("Tennis club"),
             "club@example.com",
             (2, 26, 12, 0, 0),
+        ),
+        7 => (
+            ADA,
+            "Contract",
+            Some("Paul Martin"),
+            "paul@example.com",
+            (3, 2, 9, 59, 20),
+        ),
+        8 => (
+            ADA,
+            "Meeting",
+            Some("Marie Dupont"),
+            "marie@example.com",
+            (3, 2, 9, 59, 30),
+        ),
+        9 => (BOB, "Delivery", None, "shop@example.com", (3, 2, 9, 59, 40)),
+        10 => (
+            ADA,
+            "Receipt",
+            Some("Tennis club"),
+            "club@example.com",
+            (3, 2, 9, 59, 0),
         ),
         _ => panic!("no email has the number {number}"),
     };
@@ -625,4 +648,231 @@ fn l3_an_email_read_in_the_webmail_is_no_longer_displayed() {
     pass_60_seconds();
 
     assert!(email_items(&island).is_empty());
+}
+
+/// The application started at 09:59:00, `ADA` and `BOB` Connected and their
+/// first check succeeded, with the emails of these numbers; then the local time
+/// is 10:00:00.
+fn started_with(numbers: &[u16]) -> (Rc<Bench>, IslandWindow) {
+    let bench = bench_with(&[ADA, BOB]);
+    let island = start_at_09_59(&bench, numbers);
+    (bench, island)
+}
+
+fn start_at_09_59(bench: &Rc<Bench>, numbers: &[u16]) -> IslandWindow {
+    bench.local_time.set(time(9, 59, 0));
+    set_emails(bench, numbers);
+    let island = bench.start().unwrap();
+    assert_eq!(notification(bench), None);
+    bench.local_time.set(time(10, 0, 0));
+    island
+}
+
+/// The application started, then the notification Displayed by a check of the
+/// mailbox of the email of this number, the announced one.
+fn started_announcing(number: u16) -> (Rc<Bench>, IslandWindow) {
+    let (bench, island) = started_with(&[]);
+    provide_by_check(&bench, number);
+    assert!(notification(&bench).is_some());
+    (bench, island)
+}
+
+/// A check of the mailbox of the email of this number provides this email. No
+/// time passes: the notification does not close.
+fn provide_by_check(bench: &Bench, number: u16) {
+    set_emails(bench, &[number]);
+    bench.only_mailbox.set(Some(email(number).0));
+    bench.resume_from_sleep();
+}
+
+/// The title and the message of the notification, while it is Displayed.
+fn notification(bench: &Bench) -> Option<(String, String)> {
+    let notification = bench.notification();
+    if !notification.window().is_visible() {
+        return None;
+    }
+    let texts = ElementQuery::from_root(&notification)
+        .match_accessible_role(AccessibleRole::Text)
+        .find_all();
+    let [title, message] = labels(&texts).try_into().unwrap();
+    Some((title, message))
+}
+
+fn announcing(title: &str, message: &str) -> Option<(String, String)> {
+    Some((title.into(), message.into()))
+}
+
+/// Clicks this element of the notification.
+fn click_notification(bench: &Bench, element: &str) {
+    let id = format!("Notification::{element}");
+    ElementHandle::find_by_element_id(&bench.notification(), &id)
+        .next()
+        .expect("the notification has the element")
+        .mock_single_click(PointerEventButton::Left);
+}
+
+#[test]
+fn t23_a_new_email_displays_the_notification() {
+    let (bench, _island) = started_with(&[]);
+    set_emails(&bench, &[7]);
+
+    pass_60_seconds();
+
+    assert_eq!(notification(&bench), announcing("Paul Martin", "Contract"));
+}
+
+#[test]
+fn t24_the_notification_displays_the_address_of_a_sender_without_name() {
+    let (bench, _island) = started_with(&[]);
+    set_emails(&bench, &[9]);
+
+    pass_60_seconds();
+
+    assert_eq!(
+        notification(&bench),
+        announcing("shop@example.com", "Delivery")
+    );
+}
+
+#[test]
+fn t25_the_close_button_closes_the_notification() {
+    let (bench, _island) = started_announcing(7);
+
+    click_notification(&bench, "close-button");
+    mock_elapsed_time(Duration::from_millis(150));
+
+    assert_eq!(notification(&bench), None);
+    assert!(bench.opened.borrow().is_empty());
+}
+
+#[test]
+fn t26_a_click_on_the_notification_opens_the_announced_email() {
+    let (bench, _island) = started_announcing(7);
+
+    click_notification(&bench, "area");
+
+    assert_eq!(*bench.opened.borrow(), ["https://example.com/7"]);
+}
+
+#[test]
+fn t27_the_notification_announces_the_most_recent_new_email() {
+    let (bench, _island) = started_with(&[]);
+    set_emails(&bench, &[7, 8]);
+
+    pass_60_seconds();
+
+    assert_eq!(notification(&bench), announcing("Marie Dupont", "Meeting"));
+}
+
+#[test]
+fn t28_a_more_recent_new_email_replaces_the_announced_one() {
+    let (bench, _island) = started_announcing(7);
+
+    provide_by_check(&bench, 9);
+
+    assert_eq!(
+        notification(&bench),
+        announcing("shop@example.com", "Delivery")
+    );
+}
+
+#[test]
+fn t29_an_older_new_email_does_not_replace_the_announced_one() {
+    let (bench, island) = started_announcing(9);
+
+    provide_by_check(&bench, 7);
+
+    // The check has provided the email.
+    assert_eq!(subjects(&island), ["Delivery", "Contract"]);
+    assert_eq!(
+        notification(&bench),
+        announcing("shop@example.com", "Delivery")
+    );
+}
+
+#[test]
+fn t30_the_emails_of_the_first_check_are_not_announced() {
+    let bench = bench_with(&[ADA, BOB]);
+    set_emails(&bench, &[1, 2]);
+
+    let _island = bench.start().unwrap();
+
+    assert_eq!(notification(&bench), None);
+}
+
+#[test]
+fn t31_the_notification_is_in_the_chosen_theme() {
+    let bench = bench_with(&[ADA, BOB]);
+    bench.write_settings(r#"{"theme": "black"}"#);
+    let _island = start_at_09_59(&bench, &[]);
+    set_emails(&bench, &[7]);
+
+    pass_60_seconds();
+
+    assert!(notification(&bench).is_some());
+    assert_eq!(notification_theme(&bench.notification()), "black");
+}
+
+#[test]
+fn t32_the_notification_stays_in_front_of_the_foreground_window() {
+    let (bench, _island) = started_announcing(7);
+    bench.order.replace(vec![
+        Stacked::Notification,
+        Stacked::Island,
+        Stacked::Topmost("W"),
+    ]);
+
+    bench.bring_to_foreground("W");
+
+    assert_eq!(
+        *bench.order.borrow(),
+        [
+            Stacked::Notification,
+            Stacked::Island,
+            Stacked::Topmost("W")
+        ]
+    );
+}
+
+#[test]
+fn l4_an_email_received_at_the_time_of_the_last_check_is_new() {
+    let (bench, _island) = started_with(&[]);
+    set_emails(&bench, &[10]);
+
+    pass_60_seconds();
+
+    assert_eq!(notification(&bench), announcing("Tennis club", "Receipt"));
+}
+
+#[test]
+fn l5_a_known_email_is_not_new() {
+    let (bench, _island) = started_with(&[10]);
+
+    pass_60_seconds();
+
+    assert_eq!(notification(&bench), None);
+}
+
+#[test]
+fn l6_an_email_older_than_the_last_check_is_not_new() {
+    let (bench, island) = started_with(&[1]);
+    set_emails(&bench, &[3]);
+
+    pass_60_seconds();
+
+    assert_eq!(notification(&bench), None);
+    assert_eq!(subjects(&island), ["Minutes"]);
+}
+
+#[test]
+fn l7_the_emails_of_the_first_check_after_a_sign_in_are_not_announced() {
+    let (bench, island) = started_with(&[]);
+    bench.provide(Event::Refused(sign_in(ADA)));
+    assert_eq!(mailboxes(&island), [disconnected(ADA), connected(BOB)]);
+    set_emails(&bench, &[7]);
+
+    bench.provide(Event::Accepted(new_sign_in(ADA)));
+
+    assert_eq!(notification(&bench), None);
+    assert_eq!(subjects(&island), ["Contract"]);
 }

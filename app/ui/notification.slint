@@ -1,0 +1,24 @@
+// The window of the notification that the email domain, described in
+// `specs/domain/email.md`, displays.
+
+import { Notification } from "@design-system";
+
+export component NotificationWindow inherits Window {
+    out property <length> notification-width: notification.width;
+
+    callback action-run <=> notification.action-run;
+    callback closed <=> notification.closed;
+
+    public function notify(title: string, message: string) {
+        notification.notify(title, message);
+    }
+
+    title: "Notch";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: notification.width;
+    height: notification.height;
+
+    notification := Notification { }
+}

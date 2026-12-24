@@ -1,8 +1,9 @@
 use std::{path::PathBuf, time::SystemTime};
 
+use slint::PlatformError;
 use windows::Win32::Foundation::SYSTEMTIME;
 
-use crate::{IslandWindow, email::KeptSignIn};
+use crate::{IslandWindow, NotificationWindow, email::KeptSignIn};
 
 /// What the application receives from Windows, and what it asks of Windows.
 pub trait System {
@@ -42,6 +43,17 @@ pub trait System {
     fn set_region(&self, island: &IslandWindow, panel_displayed: bool);
     /// Puts the island in front of the other windows.
     fn bring_to_front(&self, island: &IslandWindow);
+    /// Creates the window of the notification, not displayed, which stays in
+    /// front of the island, out of the taskbar and of Alt+Tab, and which does
+    /// not take the focus when it is displayed.
+    fn create_notification(
+        &self,
+        island: &IslandWindow,
+    ) -> Result<NotificationWindow, PlatformError>;
+    /// Places the notification below the island.
+    fn place_notification(&self, island: &IslandWindow, notification: &NotificationWindow);
+    /// Puts the notification in front of the other windows.
+    fn bring_notification_to_front(&self, notification: &NotificationWindow);
     /// Calls `came` each time a window of another application comes to the
     /// foreground.
     fn watch_foreground(&self, came: Box<dyn Fn()>);

@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     env,
     ffi::{OsString, c_void},
     path::PathBuf,
@@ -10,14 +10,14 @@ use std::{
 };
 
 use slint::{
-    ComponentHandle, PhysicalPosition, Timer,
+    ComponentHandle, PhysicalPosition, PlatformError, Timer,
     winit_030::{
         EventResult, WinitWindowAccessor,
         winit::{
             event::WindowEvent,
-            platform::windows::{CornerPreference, WindowExtWindows},
+            platform::windows::{CornerPreference, WindowAttributesExtWindows, WindowExtWindows},
             raw_window_handle::{HasWindowHandle, RawWindowHandle},
-            window::Window,
+            window::{Window, WindowAttributes},
         },
     },
 };
@@ -45,17 +45,18 @@ use windows::{
             Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
                 DEVICE_NOTIFY_CALLBACK, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
-                GetWindowLongPtrW, HWND_TOPMOST, PBT_APMRESUMEAUTOMATIC, SW_SHOWNORMAL,
-                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-                SetWindowLongPtrW, SetWindowPos, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
-                WM_NCACTIVATE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+                GWLP_HWNDPARENT, GetWindowLongPtrW, HWND_TOPMOST, PBT_APMRESUMEAUTOMATIC,
+                STYLESTRUCT, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINEVENT_OUTOFCONTEXT,
+                WINEVENT_SKIPOWNPROCESS, WM_NCACTIVATE, WM_STYLECHANGING, WS_CAPTION,
+                WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
             },
         },
     },
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{IslandSize, IslandWindow, System, credentials, email::KeptSignIn};
+use crate::{IslandSize, IslandWindow, NotificationWindow, System, credentials, email::KeptSignIn};
 
 /// Whether this is the development version: Cargo enables the debug assertions
 /// in its `dev` profile, and not in its `release` profile.
@@ -63,7 +64,7 @@ const DEVELOPMENT_VERSION: bool = cfg!(debug_assertions);
 
 /// The name that tells this version from the other one: the one of its folder
 /// of settings, of its startup entry, of its credentials and of the class of its
-/// window.
+/// windows.
 pub const VERSION_NAME: &str = if DEVELOPMENT_VERSION {
     "Notch-dev"
 } else {
@@ -72,6 +73,25 @@ pub const VERSION_NAME: &str = if DEVELOPMENT_VERSION {
 
 /// The registry key of the startup entries of the user.
 const STARTUP_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+
+/// The distance between the top edge of the main screen and the notification,
+/// in epx.
+const NOTIFICATION_TOP: f32 = 32.;
+
+/// The attributes with which the application creates each of its windows.
+pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
+    // The installer finds the production version with it.
+    let attributes = attributes.with_class_name(VERSION_NAME);
+    if CREATING_NOTIFICATION.get() {
+        // It does not take the focus when it is displayed, and the notification
+        // draws its own corners.
+        attributes
+            .with_active(false)
+            .with_corner_preference(CornerPreference::DoNotRound)
+    } else {
+        attributes
+    }
+}
 
 /// Windows itself, through its API.
 pub struct WindowsSystem;
@@ -225,23 +245,55 @@ impl System for WindowsSystem {
     }
 
     fn bring_to_front(&self, island: &IslandWindow) {
-        // Before Windows has created the window, there is nothing to bring to
-        // the front.
-        let Some(hwnd) = island.window().with_winit_window(hwnd) else {
-            return;
-        };
-        unsafe {
-            SetWindowPos(
-                hwnd,
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )
-        }
-        .expect("Windows puts the island in front");
+        put_in_front(island.window());
+    }
+
+    fn create_notification(
+        &self,
+        island: &IslandWindow,
+    ) -> Result<NotificationWindow, PlatformError> {
+        CREATING_NOTIFICATION.set(true);
+        let notification = NotificationWindow::new();
+        CREATING_NOTIFICATION.set(false);
+        let notification = notification?;
+        let (weak, weak_island) = (notification.as_weak(), island.as_weak());
+        slint::spawn_local(async move {
+            let (notification, island) = (weak.unwrap(), weak_island.unwrap());
+            let owner = island
+                .window()
+                .winit_window()
+                .await
+                .expect("the window is a winit window");
+            let window = notification
+                .window()
+                .winit_window()
+                .await
+                .expect("the window is a winit window");
+            // Windows keeps an owned window in front of its owner.
+            unsafe { SetWindowLongPtrW(hwnd(&window), GWLP_HWNDPARENT, hwnd(&owner).0 as isize) };
+            keep_tool_window(hwnd(&window));
+            prevent_frame_drawing(hwnd(&window));
+        })
+        .expect("the event loop is available");
+        Ok(notification)
+    }
+
+    fn place_notification(&self, island: &IslandWindow, notification: &NotificationWindow) {
+        // The island is centered in its window, whose top edge is the one of
+        // the main screen.
+        let origin = island.window().position();
+        let scale = island.window().scale_factor();
+        let width = island.window().size().width as f32;
+        let left = (width - notification.get_notification_width() * scale) / 2.;
+        let top = NOTIFICATION_TOP * scale;
+        notification.window().set_position(PhysicalPosition::new(
+            origin.x + left.round() as i32,
+            origin.y + top.round() as i32,
+        ));
+    }
+
+    fn bring_notification_to_front(&self, notification: &NotificationWindow) {
+        put_in_front(notification.window());
     }
 
     fn watch_foreground(&self, came: Box<dyn Fn()>) {
@@ -306,6 +358,9 @@ impl System for WindowsSystem {
 }
 
 thread_local! {
+    /// Whether the window under creation is the one of the notification: the
+    /// attributes do not tell which window they are for.
+    static CREATING_NOTIFICATION: Cell<bool> = const { Cell::new(false) };
     /// The callback of `watch_foreground`: a hook of Windows carries no data.
     static FOREGROUND_CAME: Callback = const { RefCell::new(None) };
     /// The callback of `watch_resume`, which Windows does not call from the
@@ -386,6 +441,31 @@ fn hide_from_alt_tab(hwnd: HWND) {
         let style = style & !(WS_EX_APPWINDOW.0 as isize) | WS_EX_TOOLWINDOW.0 as isize;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
     }
+}
+
+/// Makes the window a tool window, and keeps it one: winit writes its own
+/// styles each time it displays or hides the window.
+fn keep_tool_window(hwnd: HWND) {
+    unsafe extern "system" fn handle_message(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        if message == WM_STYLECHANGING && wparam.0 as i32 == GWL_EXSTYLE.0 {
+            // Windows takes the styles that the window leaves there.
+            let styles = unsafe { &mut *(lparam.0 as *mut STYLESTRUCT) };
+            styles.styleNew = styles.styleNew & !WS_EX_APPWINDOW.0 | WS_EX_TOOLWINDOW.0;
+        }
+        unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+    }
+    assert!(
+        unsafe { SetWindowSubclass(hwnd, Some(handle_message), 0, 0) }.as_bool(),
+        "Windows lets the window handle its messages"
+    );
+    hide_from_alt_tab(hwnd);
 }
 
 /// Prevents Windows from drawing the frame of the window: winit covers the
@@ -486,6 +566,27 @@ fn set_window_region(window: &Window, island: &IslandWindow, panel_displayed: bo
         unsafe { SetWindowRgn(hwnd(window), region, true) } != 0,
         "Windows sets the window region"
     );
+}
+
+/// Puts the window in front of the other ones, without giving it the focus.
+fn put_in_front(window: &slint::Window) {
+    // Before Windows has created the window, there is nothing to bring to the
+    // front.
+    let Some(hwnd) = window.with_winit_window(hwnd) else {
+        return;
+    };
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    }
+    .expect("Windows puts the window in front");
 }
 
 fn hwnd(window: &Window) -> HWND {
