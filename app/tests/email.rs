@@ -650,28 +650,29 @@ fn l3_an_email_read_in_the_webmail_is_no_longer_displayed() {
     assert!(email_items(&island).is_empty());
 }
 
-/// The application started at 09:59:00, `ADA` and `BOB` Connected and their
-/// first check succeeded, with the emails of these numbers; then the local time
-/// is 10:00:00.
-fn started_with(numbers: &[u16]) -> (Rc<Bench>, IslandWindow) {
+/// The application started, `ADA` and `BOB` Connected and their last check
+/// succeeded, without known email; the notification is none.
+fn started() -> (Rc<Bench>, IslandWindow) {
     let bench = bench_with(&[ADA, BOB]);
-    let island = start_at_09_59(&bench, numbers);
+    let island = bench.start().unwrap();
+    assert_eq!(notification(&bench), None);
     (bench, island)
 }
 
-fn start_at_09_59(bench: &Rc<Bench>, numbers: &[u16]) -> IslandWindow {
-    bench.local_time.set(time(9, 59, 0));
-    set_emails(bench, numbers);
-    let island = bench.start().unwrap();
-    assert_eq!(notification(bench), None);
-    bench.local_time.set(time(10, 0, 0));
-    island
+/// The application started, with the email of this number known; the
+/// notification that announced it is closed.
+fn started_knowing(number: u16) -> (Rc<Bench>, IslandWindow) {
+    let (bench, island) = started_announcing(number);
+    bench.only_mailbox.set(None);
+    close_notification(&bench);
+    assert_eq!(notification(&bench), None);
+    (bench, island)
 }
 
 /// The application started, then the notification Displayed by a check of the
 /// mailbox of the email of this number, the announced one.
 fn started_announcing(number: u16) -> (Rc<Bench>, IslandWindow) {
-    let (bench, island) = started_with(&[]);
+    let (bench, island) = started();
     provide_by_check(&bench, number);
     assert!(notification(&bench).is_some());
     (bench, island)
@@ -711,9 +712,15 @@ fn click_notification(bench: &Bench, element: &str) {
         .mock_single_click(PointerEventButton::Left);
 }
 
+/// Clicks the close button of the notification, until the closing ends.
+fn close_notification(bench: &Bench) {
+    click_notification(bench, "close-button");
+    mock_elapsed_time(Duration::from_millis(150));
+}
+
 #[test]
 fn t23_a_new_email_displays_the_notification() {
-    let (bench, _island) = started_with(&[]);
+    let (bench, _island) = started();
     set_emails(&bench, &[7]);
 
     pass_60_seconds();
@@ -723,7 +730,7 @@ fn t23_a_new_email_displays_the_notification() {
 
 #[test]
 fn t24_the_notification_displays_the_address_of_a_sender_without_name() {
-    let (bench, _island) = started_with(&[]);
+    let (bench, _island) = started();
     set_emails(&bench, &[9]);
 
     pass_60_seconds();
@@ -738,8 +745,7 @@ fn t24_the_notification_displays_the_address_of_a_sender_without_name() {
 fn t25_the_close_button_closes_the_notification() {
     let (bench, _island) = started_announcing(7);
 
-    click_notification(&bench, "close-button");
-    mock_elapsed_time(Duration::from_millis(150));
+    close_notification(&bench);
 
     assert_eq!(notification(&bench), None);
     assert!(bench.opened.borrow().is_empty());
@@ -756,7 +762,7 @@ fn t26_a_click_on_the_notification_opens_the_announced_email() {
 
 #[test]
 fn t27_the_notification_announces_the_most_recent_new_email() {
-    let (bench, _island) = started_with(&[]);
+    let (bench, _island) = started();
     set_emails(&bench, &[7, 8]);
 
     pass_60_seconds();
@@ -791,20 +797,21 @@ fn t29_an_older_new_email_does_not_replace_the_announced_one() {
 }
 
 #[test]
-fn t30_the_emails_of_the_first_check_are_not_announced() {
+fn t30_the_most_recent_email_is_announced_when_the_application_starts() {
     let bench = bench_with(&[ADA, BOB]);
     set_emails(&bench, &[1, 2]);
 
     let _island = bench.start().unwrap();
 
-    assert_eq!(notification(&bench), None);
+    assert_eq!(notification(&bench), announcing("Marie Dupont", "Lunch"));
 }
 
 #[test]
 fn t31_the_notification_is_in_the_chosen_theme() {
     let bench = bench_with(&[ADA, BOB]);
     bench.write_settings(r#"{"theme": "black"}"#);
-    let _island = start_at_09_59(&bench, &[]);
+    let _island = bench.start().unwrap();
+    assert_eq!(notification(&bench), None);
     set_emails(&bench, &[7]);
 
     pass_60_seconds();
@@ -835,45 +842,45 @@ fn t32_the_notification_stays_in_front_of_the_foreground_window() {
 }
 
 #[test]
-fn l4_an_email_received_at_the_time_of_the_last_check_is_new() {
-    let (bench, _island) = started_with(&[]);
-    set_emails(&bench, &[10]);
-
-    pass_60_seconds();
-
-    assert_eq!(notification(&bench), announcing("Tennis club", "Receipt"));
-}
-
-#[test]
-fn l5_a_known_email_is_not_new() {
-    let (bench, _island) = started_with(&[10]);
-
-    pass_60_seconds();
-
-    assert_eq!(notification(&bench), None);
-}
-
-#[test]
-fn l6_an_email_older_than_the_last_check_is_not_new() {
-    let (bench, island) = started_with(&[1]);
+fn l4_an_email_set_back_to_unread_is_new() {
+    let (bench, _island) = started();
     set_emails(&bench, &[3]);
 
     pass_60_seconds();
 
+    assert_eq!(notification(&bench), announcing("Paul Martin", "Minutes"));
+}
+
+#[test]
+fn l5_a_known_email_is_not_new() {
+    let (bench, _island) = started_knowing(10);
+
+    pass_60_seconds();
+
     assert_eq!(notification(&bench), None);
+}
+
+#[test]
+fn l6_an_email_older_than_the_known_one_is_new() {
+    let (bench, island) = started_knowing(1);
+    set_emails(&bench, &[3]);
+
+    pass_60_seconds();
+
+    assert_eq!(notification(&bench), announcing("Paul Martin", "Minutes"));
     assert_eq!(subjects(&island), ["Minutes"]);
 }
 
 #[test]
-fn l7_the_emails_of_the_first_check_after_a_sign_in_are_not_announced() {
-    let (bench, island) = started_with(&[]);
+fn l7_the_emails_of_the_first_check_after_a_sign_in_are_announced() {
+    let (bench, island) = started();
     bench.provide(Event::Refused(sign_in(ADA)));
     assert_eq!(mailboxes(&island), [disconnected(ADA), connected(BOB)]);
     set_emails(&bench, &[7]);
 
     bench.provide(Event::Accepted(new_sign_in(ADA)));
 
-    assert_eq!(notification(&bench), None);
+    assert_eq!(notification(&bench), announcing("Paul Martin", "Contract"));
     assert_eq!(subjects(&island), ["Contract"]);
 }
 

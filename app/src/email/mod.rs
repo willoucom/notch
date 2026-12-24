@@ -7,7 +7,7 @@ use std::{
     cmp::Reverse,
     mem,
     rc::Rc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime},
 };
 
 use slint::{
@@ -68,14 +68,10 @@ impl Email {
     }
 }
 
-/// A check of the mailboxes.
-#[derive(Clone, Copy, Debug)]
-pub struct Check {
-    /// Its place among the checks: their results can arrive in another order.
-    number: u64,
-    /// The local time at which the email domain runs it, to the second.
-    time: SystemTime,
-}
+/// A check of the mailboxes, by its place among the checks: their results can
+/// arrive in another order.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct Check(u64);
 
 /// What the data source provides.
 pub enum Event {
@@ -139,19 +135,14 @@ impl Mailbox {
     /// unread count, and returns the most recent of the new ones. The result of
     /// a check older than the last successful one changes nothing.
     fn receive(&mut self, check: Check, emails: Vec<Email>, unread_count: u32) -> Option<Email> {
-        if !self.connected
-            || self
-                .last_check
-                .is_some_and(|last| check.number < last.number)
-        {
+        if !self.connected || self.last_check.is_some_and(|last| check < last) {
             return None;
         }
+        self.last_check = Some(check);
         self.unread_count = unread_count;
         let known = mem::replace(&mut self.emails, emails);
-        let last_check = self.last_check.replace(check)?;
         self.emails
             .iter()
-            .filter(|email| email.received >= last_check.time)
             .filter(|email| known.iter().all(|known| known.link != email.link))
             .max_by_key(|email| email.received)
             .cloned()
@@ -252,11 +243,8 @@ impl EmailDomain {
                     domain.check();
                 }
             });
-        let check = Check {
-            number: self.checks.get(),
-            time: to_the_second(self.system.now()),
-        };
-        self.checks.set(check.number + 1);
+        let check = Check(self.checks.get());
+        self.checks.set(check.0 + 1);
         // Collected first: the data source can answer at once, which changes
         // the mailboxes.
         let sign_ins: Vec<_> = self
@@ -479,14 +467,6 @@ impl EmailDomain {
             format::short_date(&received, &self.system.short_date_format())
         }
     }
-}
-
-/// This time, without the fraction of its second.
-fn to_the_second(time: SystemTime) -> SystemTime {
-    let since_1970 = time
-        .duration_since(UNIX_EPOCH)
-        .expect("the time is after 1970");
-    UNIX_EPOCH + Duration::from_secs(since_1970.as_secs())
 }
 
 /// Whether the model does not hold these rows. An equal model is kept: a new
