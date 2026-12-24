@@ -12,6 +12,11 @@ export global IslandSize {
 export global Theme {
     // The black theme: the `Palette` must be the one of the dark theme.
     in-out property <bool> black;
+    // True in the dark theme and in the black theme. The color scheme of the
+    // `Palette` is unknown while it follows Windows: only its colors tell
+    // which theme it takes.
+    out property <bool> dark: root.palette-background.to-hsv().value < 0.5;
+    property <color> palette-background: Palette.background;
     // The background of the island, of the panel and of the notification.
     out property <brush> surface-color: root.black ? #000000 : Palette.background;
 }
@@ -227,22 +232,20 @@ export component TabWidget inherits VerticalLayout {
 component ItemBar inherits Rectangle {
     in property <ItemColor> item-color;
 
-    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-
     pure function bar-color() -> color {
         if (root.item-color == ItemColor.blue) {
-            return root.dark ? #4C97EE : #3695DE;
+            return Theme.dark ? #4C97EE : #3695DE;
         }
         if (root.item-color == ItemColor.red) {
-            return root.dark ? #D11505 : #CA0E03;
+            return Theme.dark ? #D11505 : #CA0E03;
         }
         if (root.item-color == ItemColor.green) {
-            return root.dark ? #157757 : #077151;
+            return Theme.dark ? #157757 : #077151;
         }
         if (root.item-color == ItemColor.yellow) {
-            return root.dark ? #B69004 : #B28A20;
+            return Theme.dark ? #B69004 : #B28A20;
         }
-        return root.dark ? #9C30DF : #6B05B9;
+        return Theme.dark ? #9C30DF : #6B05B9;
     }
 
     width: 4px;

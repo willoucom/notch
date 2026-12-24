@@ -1,7 +1,7 @@
 // The showcase described in `README.md`: the island, the panel and the
 // notification, working as in the application.
 
-import { Button, CheckBox, GroupBox, LineEdit, Palette, Switch } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, GroupBox, LineEdit, Palette, Switch } from "std-widgets.slint";
 import { EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, TabWidget, Theme } from "design-system.slint";
 
 export { Palette, Theme }
@@ -85,6 +85,10 @@ export component Showcase inherits Window {
     // Kept until the pointer has left both the island and the panel: the
     // panel stays displayed while the pointer moves from one to the other.
     out property <bool> panel-displayed;
+    // Whether the pointer is over the window. While the list of a combo box is
+    // open, only it tells that the pointer is over the panel: the list keeps
+    // the pointer for itself.
+    in property <bool> pointer-inside;
     out property <length> island-width: island.surface-width;
     out property <length> island-height: island.surface-height;
 
@@ -307,8 +311,14 @@ export component Showcase inherits Window {
         root.panel-displayed-changed();
     }
 
+    changed pointer-inside => {
+        root.update-panel();
+    }
+
     function update-panel() {
-        self.panel-displayed = island-area.has-hover || panel.has-hover;
+        // The displayed panel fills the window.
+        self.panel-displayed = island-area.has-hover || panel.has-hover
+            || (self.panel-displayed && self.pointer-inside);
     }
 
     // The whole window: the panel, its child, receives the pointer only
@@ -350,26 +360,14 @@ export component Showcase inherits Window {
                             title: "Showcase";
 
                             DefaultSize {
-                                dark-theme := Switch {
-                                    text: "Dark theme";
-                                    checked: Palette.color-scheme == ColorScheme.dark;
-                                    toggled => {
-                                        Palette.color-scheme = self.checked ? ColorScheme.dark : ColorScheme.light;
-                                        Theme.black = false;
-                                        root.theme-changed(Palette.color-scheme, Theme.black);
-                                    }
-                                }
-                            }
-
-                            DefaultSize {
-                                Switch {
-                                    text: "Black theme";
-                                    checked <=> Theme.black;
-                                    toggled => {
-                                        Palette.color-scheme = ColorScheme.dark;
-                                        // A click on the switch `Dark theme` ends
-                                        // its binding to the current theme.
-                                        dark-theme.checked = true;
+                                ComboBox {
+                                    model: ["Auto", "Light", "Dark", "Black"];
+                                    selected => {
+                                        // While its color scheme is unknown, the `Palette`
+                                        // takes the one of the app mode of Windows.
+                                        Palette.color-scheme = self.current-index == 0 ? ColorScheme.unknown
+                                            : self.current-index == 1 ? ColorScheme.light : ColorScheme.dark;
+                                        Theme.black = self.current-index == 3;
                                         root.theme-changed(Palette.color-scheme, Theme.black);
                                     }
                                 }
@@ -414,6 +412,12 @@ export component Showcase inherits Window {
 
                             DefaultSize {
                                 LineEdit { }
+                            }
+
+                            DefaultSize {
+                                ComboBox {
+                                    model: ["Item 1", "Item 2", "Item 3"];
+                                }
                             }
                         }
 

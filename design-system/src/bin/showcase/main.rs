@@ -6,7 +6,8 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use slint::{
-    PhysicalPosition, Timer,
+    PhysicalPosition, SharedString, Timer,
+    platform::Key,
     winit_030::{
         EventResult, WinitWindowAccessor,
         winit::{
@@ -118,21 +119,24 @@ fn set_region(window: &Window, showcase: &Showcase) {
 
 /// Tells Slint each time the pointer leaves the window: Slint ignores it while
 /// it believes a button pressed, and the context menu can keep for itself the
-/// release of the right button that opened it.
-fn watch_pointer_exit(showcase: &Showcase) {
+/// release of the right button that opened it. Tells the showcase too, whether
+/// the pointer enters or leaves.
+fn watch_pointer(showcase: &Showcase) {
     let weak = showcase.as_weak();
-    let pointer_inside = Rc::new(Cell::new(false));
     showcase.window().on_winit_window_event(move |_, event| {
+        let Some(showcase) = weak.upgrade() else {
+            return EventResult::Propagate;
+        };
         match event {
-            WindowEvent::CursorEntered { .. } => pointer_inside.set(true),
+            WindowEvent::CursorEntered { .. } => showcase.set_pointer_inside(true),
             WindowEvent::CursorLeft { .. } => {
-                pointer_inside.set(false);
-                let (weak, pointer_inside) = (weak.clone(), pointer_inside.clone());
+                showcase.set_pointer_inside(false);
+                let weak = weak.clone();
                 // Once the event is over: Slint first handles the last move
                 // of the pointer, which it holds back.
                 Timer::single_shot(Duration::ZERO, move || {
                     if let Some(showcase) = weak.upgrade()
-                        && !pointer_inside.get()
+                        && !showcase.get_pointer_inside()
                     {
                         showcase
                             .window()
@@ -144,6 +148,15 @@ fn watch_pointer_exit(showcase: &Showcase) {
         }
         EventResult::Propagate
     });
+}
+
+/// Closes the list of the combo box: Slint keeps it open, and in front, when
+/// the panel is no longer displayed. Without an open list, this does nothing.
+fn close_list(showcase: &Showcase) {
+    let text = SharedString::from(Key::Escape);
+    let window = showcase.window();
+    window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
 }
 
 /// Displays the notification below the island.
@@ -211,6 +224,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let weak = showcase.as_weak();
     showcase.on_panel_displayed_changed(move || {
         let showcase = weak.unwrap();
+        if !showcase.get_panel_displayed() {
+            close_list(&showcase);
+        }
         showcase
             .window()
             .with_winit_window(|window| set_region(window, &showcase))
@@ -227,7 +243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         window.set_skip_taskbar(true);
         prevent_frame_drawing(&window);
         set_region(&window, &showcase);
-        watch_pointer_exit(&showcase);
+        watch_pointer(&showcase);
         let screen = window.primary_monitor().expect("Windows has a main screen");
         let screen_height = screen
             .size()
@@ -317,39 +333,30 @@ mod tests {
         assert_eq!(sent.get(), 1);
     }
 
-    /// A theme: its color scheme, then whether it is black.
-    type ShowcaseTheme = (ColorScheme, bool);
+    /// The theme that these colors display.
+    fn theme(palette: Palette, added: Theme) -> &'static str {
+        let color = |value| slint::Color::from_rgb_u8(value, value, value);
+        let (light, dark, black) = (color(0xFA), color(0x1C), color(0));
+        let background = palette.get_background().color();
+        let surface = added.get_surface_color().color();
+        if (background, surface) == (light, light) {
+            "light"
+        } else if (background, surface) == (dark, dark) {
+            "dark"
+        } else if (background, surface) == (dark, black) {
+            "black"
+        } else {
+            panic!("no theme has the colors {background:?} and {surface:?}");
+        }
+    }
 
-    const LIGHT: ShowcaseTheme = (ColorScheme::Light, false);
-    const DARK: ShowcaseTheme = (ColorScheme::Dark, false);
-    const BLACK: ShowcaseTheme = (ColorScheme::Dark, true);
-
-    /// Clicks on the switches of these labels, and checks the theme that
-    /// follows each click.
-    fn assert_themes(clicks: &[(&str, ShowcaseTheme)]) {
+    #[test]
+    fn combo_box_of_the_options_gives_the_theme() {
         let showcase = showcase_on("Options");
         let notification = NotificationWindow::new().unwrap();
         share_theme(&showcase, &notification);
-        let switch = |label| {
-            ElementHandle::find_by_accessible_label(&showcase, label)
-                .next()
-                .unwrap()
-        };
-        let assert_switches = |(color_scheme, black)| {
-            assert_eq!(
-                switch("Dark theme").accessible_checked(),
-                Some(color_scheme == ColorScheme::Dark)
-            );
-            assert_eq!(switch("Black theme").accessible_checked(), Some(black));
-        };
-        // Before the first click, the switches follow the current theme.
-        for theme in [DARK, LIGHT] {
-            showcase.global::<Palette>().set_color_scheme(theme.0);
-            assert_switches(theme);
-        }
-        for &(label, theme) in clicks {
-            switch(label).mock_single_click(PointerEventButton::Left);
-            assert_switches(theme);
+        let assert_theme = |app_mode, expected| {
+            set_app_mode(app_mode);
             for (palette, added) in [
                 (showcase.global::<Palette>(), showcase.global::<Theme>()),
                 (
@@ -357,39 +364,29 @@ mod tests {
                     notification.global::<Theme>(),
                 ),
             ] {
-                assert_eq!((palette.get_color_scheme(), added.get_black()), theme);
-                let surface_color = if theme == BLACK {
-                    slint::Color::from_rgb_u8(0, 0, 0).into()
-                } else {
-                    palette.get_background()
-                };
-                assert_eq!(added.get_surface_color(), surface_color);
+                assert_eq!(theme(palette, added), expected);
             }
+        };
+        // Before the first choice, the theme follows the app mode.
+        assert_theme(ColorScheme::Dark, "dark");
+        assert_theme(ColorScheme::Light, "light");
+
+        // The index of the item, its title, then its theme in the light app
+        // mode and in the dark one.
+        for (index, title, in_light, in_dark) in [
+            (3, "Black", "black", "black"),
+            (1, "Light", "light", "light"),
+            (2, "Dark", "dark", "dark"),
+            (3, "Black", "black", "black"),
+            (0, "Auto", "light", "dark"),
+        ] {
+            let combo_box = combo_box(&showcase);
+            combo_box.mock_single_click(PointerEventButton::Left);
+            click_at(&showcase, item_center(&showcase, index));
+            assert_eq!(combo_box.accessible_value().unwrap(), title);
+            assert_theme(ColorScheme::Light, in_light);
+            assert_theme(ColorScheme::Dark, in_dark);
         }
-    }
-
-    #[test]
-    fn switches_change_the_theme_from_a_first_click_on_dark_theme() {
-        assert_themes(&[
-            ("Dark theme", DARK),
-            ("Dark theme", LIGHT),
-            ("Black theme", BLACK),
-            ("Black theme", DARK),
-            ("Black theme", BLACK),
-            ("Dark theme", LIGHT),
-        ]);
-    }
-
-    #[test]
-    fn switches_change_the_theme_from_a_first_click_on_black_theme() {
-        assert_themes(&[
-            ("Black theme", BLACK),
-            ("Dark theme", LIGHT),
-            ("Dark theme", DARK),
-            ("Black theme", BLACK),
-            ("Black theme", DARK),
-            ("Dark theme", LIGHT),
-        ]);
     }
 
     #[test]
@@ -402,6 +399,7 @@ mod tests {
             slint::platform::update_timers_and_animations();
         };
         let leave = || {
+            showcase.set_pointer_inside(false);
             showcase.window().dispatch_event(WindowEvent::PointerExited);
             slint::platform::update_timers_and_animations();
         };
@@ -465,6 +463,7 @@ mod tests {
         let showcase = Showcase::new().unwrap();
         showcase.set_main_screen_height(1080.);
         showcase.show().unwrap();
+        showcase.set_pointer_inside(true);
         showcase.window().dispatch_event(WindowEvent::PointerMoved {
             position: LogicalPosition::new(470., 16.),
         });
@@ -516,6 +515,26 @@ mod tests {
                 assert!((bounds(end).1 - (right - 8.)).abs() < 0.01);
             }
             assert!((senders[i].size().width - mailboxes[i].size().width).abs() < 0.01);
+        }
+    }
+
+    /// The app mode of the personalization settings of Windows, as Slint
+    /// receives it.
+    fn set_app_mode(app_mode: ColorScheme) {
+        i_slint_core::with_existing_context(|context| context.set_color_scheme(app_mode))
+            .expect("the testing backend is started");
+        slint::platform::update_timers_and_animations();
+    }
+
+    #[test]
+    fn item_colors_follow_the_app_mode_while_no_theme_is_chosen() {
+        let showcase = showcase_on("Email");
+        showcase
+            .global::<Palette>()
+            .set_color_scheme(ColorScheme::Unknown);
+        for (app_mode, dark) in [(ColorScheme::Dark, true), (ColorScheme::Light, false)] {
+            set_app_mode(app_mode);
+            assert_eq!(showcase.global::<Theme>().get_dark(), dark);
         }
     }
 
@@ -695,7 +714,7 @@ mod tests {
             ElementHandle::find_by_element_type_name(&showcase, "GroupBox").collect();
         group_boxes.sort_by(|a, b| edges(a)[0].total_cmp(&edges(b)[0]));
         assert_eq!(group_boxes.len(), expected.len());
-        let controls: Vec<_> = ["Button", "CheckBox", "LineEdit", "Switch"]
+        let controls: Vec<_> = ["Button", "CheckBox", "ComboBox", "LineEdit", "Switch"]
             .iter()
             .flat_map(|name| {
                 ElementHandle::find_by_element_type_name(&showcase, name)
@@ -745,11 +764,7 @@ mod tests {
             "Options",
             &[(
                 "Showcase",
-                &[
-                    ("Switch", "Dark theme"),
-                    ("Switch", "Black theme"),
-                    ("Switch", "Reduced island"),
-                ],
+                &[("ComboBox", ""), ("Switch", "Reduced island")],
             )],
         );
     }
@@ -761,7 +776,12 @@ mod tests {
             &[
                 (
                     "Inputs",
-                    &[("CheckBox", "Label"), ("Switch", "Label"), ("LineEdit", "")],
+                    &[
+                        ("CheckBox", "Label"),
+                        ("Switch", "Label"),
+                        ("LineEdit", ""),
+                        ("ComboBox", ""),
+                    ],
                 ),
                 (
                     "Buttons",
@@ -773,6 +793,106 @@ mod tests {
                 ),
             ],
         );
+    }
+
+    /// The combo box of the selected tab.
+    fn combo_box(showcase: &Showcase) -> ElementHandle {
+        ElementHandle::find_by_element_type_name(showcase, "ComboBox")
+            .next()
+            .unwrap()
+    }
+
+    /// The items of the open list of the combo box.
+    fn list_items(showcase: &Showcase) -> Vec<ElementHandle> {
+        ElementHandle::find_by_element_type_name(showcase, "ListItem").collect()
+    }
+
+    /// The center of the item of the open list, in the window. The list is
+    /// 4 epx above the combo box, moved up when it is lower than the panel
+    /// allows; its items, 40 epx high, are inside its padding of 4 epx.
+    fn item_center(showcase: &Showcase, index: usize) -> LogicalPosition {
+        let [left, top, right, _] = edges(&combo_box(showcase));
+        let [_, _, _, panel_bottom] = edges(&elements(showcase, "Panel::area")[0]);
+        let list_height = list_items(showcase).len() as f32 * 40. + 8.;
+        let list_top = (top - 4.).min(panel_bottom - list_height);
+        LogicalPosition::new(
+            (left + right) / 2.,
+            list_top + 4. + 40. * index as f32 + 20.,
+        )
+    }
+
+    fn click_at(showcase: &Showcase, position: LogicalPosition) {
+        let button = PointerEventButton::Left;
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            showcase.window().dispatch_event(event);
+        }
+    }
+
+    fn labels(elements: &[ElementHandle]) -> Vec<String> {
+        elements
+            .iter()
+            .map(|element| element.accessible_label().unwrap().into())
+            .collect()
+    }
+
+    /// Checks the items of the combo box of the tab, and that the first one is
+    /// selected at start.
+    fn assert_combo_box(tab: &str, items: &[&str]) {
+        let showcase = showcase_on(tab);
+        let combo_box = combo_box(&showcase);
+        assert_eq!(combo_box.accessible_value().unwrap(), items[0]);
+        combo_box.mock_single_click(PointerEventButton::Left);
+        assert_eq!(labels(&list_items(&showcase)), items);
+    }
+
+    #[test]
+    fn combo_box_of_the_options_has_the_themes_as_items() {
+        assert_combo_box("Options", &["Auto", "Light", "Dark", "Black"]);
+    }
+
+    #[test]
+    fn combo_box_of_the_controls_has_three_items() {
+        assert_combo_box("Controls", &["Item 1", "Item 2", "Item 3"]);
+    }
+
+    #[test]
+    fn panel_stays_displayed_with_the_list_until_the_pointer_leaves_it() {
+        let showcase = showcase_on("Controls");
+        let weak = showcase.as_weak();
+        showcase.on_panel_displayed_changed(move || {
+            let showcase = weak.unwrap();
+            if !showcase.get_panel_displayed() {
+                close_list(&showcase);
+            }
+        });
+        combo_box(&showcase).mock_single_click(PointerEventButton::Left);
+        // Over an item of the list, then over the panel, outside the list.
+        for position in [item_center(&showcase, 1), LogicalPosition::new(900., 60.)] {
+            showcase
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            slint::platform::update_timers_and_animations();
+            assert!(
+                showcase.get_panel_displayed(),
+                "panel closed at {position:?}"
+            );
+            assert_eq!(list_items(&showcase).len(), 3);
+        }
+
+        showcase.window().dispatch_event(WindowEvent::PointerExited);
+        showcase.set_pointer_inside(false);
+        slint::platform::update_timers_and_animations();
+        assert!(!showcase.get_panel_displayed());
+        showcase.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(470., 16.),
+        });
+        slint::platform::update_timers_and_animations();
+        assert!(showcase.get_panel_displayed());
+        assert!(list_items(&showcase).is_empty());
     }
 
     #[test]

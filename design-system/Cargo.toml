@@ -21,4 +21,6 @@ windows = { version = "0.101.0", features = [
 slint-build = "1.19.1"
 
 [dev-dependencies]
+# The tests set the app mode of Windows with it.
+i-slint-core = { version = "1.19.1", default-features = false }
 i-slint-backend-testing = "1.19.1"
