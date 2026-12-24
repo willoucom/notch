@@ -41,11 +41,14 @@ pub struct Bench {
     pub stopped: Cell<bool>,
     /// The path of the file that stands in for the settings file.
     pub settings_file: PathBuf,
+    /// The startup entry is present.
+    pub startup_entry: Cell<bool>,
 }
 
 impl Bench {
     /// No other instance; local time 2 March 2026 09:05:30; short time format
-    /// `HH:mm`; settings file and its folder absent; app mode light.
+    /// `HH:mm`; settings file and its folder absent; startup entry absent; app
+    /// mode light.
     pub fn new() -> Rc<Self> {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
@@ -58,6 +61,7 @@ impl Bench {
             panel_in_region: Cell::new(false),
             stopped: Cell::new(false),
             settings_file: absent_settings_file(),
+            startup_entry: Cell::new(false),
         })
     }
 
@@ -67,11 +71,10 @@ impl Bench {
         fs::write(&self.settings_file, content).unwrap();
     }
 
-    /// The value of the key `theme` of the settings file.
-    pub fn saved_theme(&self) -> String {
+    /// The content of the settings file.
+    pub fn saved_settings(&self) -> serde_json::Value {
         let content = fs::read(&self.settings_file).unwrap();
-        let settings: serde_json::Value = serde_json::from_slice(&content).unwrap();
-        settings["theme"].as_str().unwrap().into()
+        serde_json::from_slice(&content).unwrap()
     }
 
     /// Starts the application; `None` when it stops at once.
@@ -110,6 +113,14 @@ impl System for Bench {
 
     fn settings_file(&self) -> PathBuf {
         self.settings_file.clone()
+    }
+
+    fn write_startup_entry(&self) {
+        self.startup_entry.set(true);
+    }
+
+    fn delete_startup_entry(&self) {
+        self.startup_entry.set(false);
     }
 
     fn place(&self, _: &IslandWindow) {
@@ -257,6 +268,24 @@ pub fn open_options(island: &IslandWindow) {
 /// The combo boxes that the panel displays.
 pub fn combo_boxes(island: &IslandWindow) -> Vec<ElementHandle> {
     ElementHandle::find_by_element_type_name(island, "ComboBox").collect()
+}
+
+/// The switches that the panel displays.
+pub fn switches(island: &IslandWindow) -> Vec<ElementHandle> {
+    ElementQuery::from_root(island)
+        .match_accessible_role(AccessibleRole::Switch)
+        .find_all()
+}
+
+/// Whether the switch is on.
+pub fn switch_is_on(island: &IslandWindow) -> bool {
+    switches(island)[0].accessible_checked().unwrap()
+}
+
+/// Turns the switch on or off.
+pub fn click_switch(island: &IslandWindow) {
+    switches(island)[0].mock_single_click(PointerEventButton::Left);
+    update_timers_and_animations();
 }
 
 /// The items of the open list of the combo box.

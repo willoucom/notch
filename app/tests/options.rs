@@ -5,8 +5,8 @@ mod bench;
 use std::{fs, os::windows::fs::OpenOptionsExt};
 
 use bench::{
-    Bench, combo_boxes, labels, list_items, open_list, open_options, panel, select_item,
-    selected_item, set_app_mode, theme,
+    Bench, click_switch, combo_boxes, labels, list_items, open_list, open_options, panel,
+    select_item, selected_item, set_app_mode, switch_is_on, switches, theme,
 };
 use i_slint_backend_testing::AccessibleRole;
 use slint::language::ColorScheme;
@@ -16,7 +16,12 @@ const FILE_SHARE_READ: u32 = 1;
 
 /// Starts the application on this settings file and this app mode, and checks
 /// the selected item and the theme.
-fn assert_start(settings: &str, app_mode: ColorScheme, item: &str, displayed: &str) {
+fn assert_start(
+    settings: &str,
+    app_mode: ColorScheme,
+    item: &str,
+    displayed: &str,
+) -> notch::IslandWindow {
     let bench = Bench::new();
     bench.write_settings(settings);
     set_app_mode(app_mode);
@@ -26,12 +31,13 @@ fn assert_start(settings: &str, app_mode: ColorScheme, item: &str, displayed: &s
     assert_eq!(theme(&island), displayed);
     open_options(&island);
     assert_eq!(selected_item(&island), item);
+    island
 }
 
 #[test]
-fn t1_the_options_are_a_combo_box_of_four_themes() {
+fn t1_the_options_are_the_group_boxes_of_the_theme_and_of_the_startup() {
     let bench = Bench::new();
-    bench.write_settings(r#"{"theme": "auto"}"#);
+    bench.write_settings(r#"{"theme": "auto", "startup": true}"#);
     set_app_mode(ColorScheme::Dark);
 
     let island = bench.start().unwrap();
@@ -43,13 +49,19 @@ fn t1_the_options_are_a_combo_box_of_four_themes() {
         .query_descendants()
         .match_accessible_role(AccessibleRole::Groupbox)
         .find_all();
-    assert_eq!(labels(&group_boxes), ["Theme"]);
+    assert_eq!(labels(&group_boxes), ["Theme", "Startup"]);
     let in_group_box = group_boxes[0]
         .query_descendants()
         .match_accessible_role(AccessibleRole::Combobox)
         .find_all();
     assert_eq!(in_group_box.len(), 1);
     assert_eq!(combo_boxes(&island).len(), 1);
+    let in_group_box = group_boxes[1]
+        .query_descendants()
+        .match_accessible_role(AccessibleRole::Switch)
+        .find_all();
+    assert_eq!(labels(&in_group_box), ["Start with Windows"]);
+    assert_eq!(switches(&island).len(), 1);
     assert_eq!(selected_item(&island), "Auto");
     open_list(&island);
     assert_eq!(
@@ -81,7 +93,7 @@ fn t4_the_black_theme_of_the_settings_file_is_displayed() {
 #[test]
 fn t5_the_selected_theme_is_displayed_and_saved() {
     let bench = Bench::new();
-    bench.write_settings(r#"{"theme": "auto"}"#);
+    bench.write_settings(r#"{"theme": "auto", "startup": false}"#);
     let island = bench.start().unwrap();
     assert_eq!(theme(&island), "light");
     open_options(&island);
@@ -90,7 +102,9 @@ fn t5_the_selected_theme_is_displayed_and_saved() {
 
     assert_eq!(selected_item(&island), "Black");
     assert_eq!(theme(&island), "black");
-    assert_eq!(bench.saved_theme(), "black");
+    let settings = bench.saved_settings();
+    assert_eq!(settings["theme"], "black");
+    assert_eq!(settings["startup"], false);
 }
 
 #[test]
@@ -118,7 +132,67 @@ fn t7_a_chosen_theme_does_not_follow_the_app_mode() {
 }
 
 #[test]
-fn l1_an_absent_settings_file_gives_auto() {
+fn t8_the_automatic_start_of_the_settings_file_writes_the_startup_entry() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "auto", "startup": true}"#);
+    assert!(!bench.startup_entry.get());
+
+    let island = bench.start().unwrap();
+
+    open_options(&island);
+    assert!(switch_is_on(&island));
+    assert!(bench.startup_entry.get());
+}
+
+#[test]
+fn t9_no_automatic_start_in_the_settings_file_deletes_the_startup_entry() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "auto", "startup": false}"#);
+    bench.startup_entry.set(true);
+
+    let island = bench.start().unwrap();
+
+    open_options(&island);
+    assert!(!switch_is_on(&island));
+    assert!(!bench.startup_entry.get());
+}
+
+#[test]
+fn t10_the_switch_turned_off_is_saved_and_deletes_the_startup_entry() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "dark", "startup": true}"#);
+    let island = bench.start().unwrap();
+    assert!(bench.startup_entry.get());
+    open_options(&island);
+
+    click_switch(&island);
+
+    assert!(!switch_is_on(&island));
+    assert!(!bench.startup_entry.get());
+    let settings = bench.saved_settings();
+    assert_eq!(settings["theme"], "dark");
+    assert_eq!(settings["startup"], false);
+}
+
+#[test]
+fn t11_the_switch_turned_on_is_saved_and_writes_the_startup_entry() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "dark", "startup": false}"#);
+    let island = bench.start().unwrap();
+    assert!(!bench.startup_entry.get());
+    open_options(&island);
+
+    click_switch(&island);
+
+    assert!(switch_is_on(&island));
+    assert!(bench.startup_entry.get());
+    let settings = bench.saved_settings();
+    assert_eq!(settings["theme"], "dark");
+    assert_eq!(settings["startup"], true);
+}
+
+#[test]
+fn l1_an_absent_settings_file_gives_auto_and_the_automatic_start() {
     let bench = Bench::new();
     assert!(!bench.settings_file.exists());
     set_app_mode(ColorScheme::Dark);
@@ -128,13 +202,14 @@ fn l1_an_absent_settings_file_gives_auto() {
     assert_eq!(theme(&island), "dark");
     open_options(&island);
     assert_eq!(selected_item(&island), "Auto");
+    assert!(switch_is_on(&island));
 }
 
 #[test]
-fn l2_a_settings_file_that_cannot_be_read_gives_auto() {
+fn l2_a_settings_file_that_cannot_be_read_gives_auto_and_the_automatic_start() {
     let bench = Bench::new();
-    // Its content gives another theme than Auto.
-    bench.write_settings(r#"{"theme": "light"}"#);
+    // Its content gives other options than the ones expected.
+    bench.write_settings(r#"{"theme": "light", "startup": false}"#);
     // While this handle is open, Windows refuses any other one.
     let _handle = fs::OpenOptions::new()
         .read(true)
@@ -149,11 +224,13 @@ fn l2_a_settings_file_that_cannot_be_read_gives_auto() {
     assert_eq!(theme(&island), "dark");
     open_options(&island);
     assert_eq!(selected_item(&island), "Auto");
+    assert!(switch_is_on(&island));
 }
 
 #[test]
-fn l3_a_settings_file_that_is_not_json_gives_auto() {
-    assert_start(r#"{"theme":"#, ColorScheme::Dark, "Auto", "dark");
+fn l3_a_settings_file_that_is_not_json_gives_auto_and_the_automatic_start() {
+    let island = assert_start(r#"{"theme":"#, ColorScheme::Dark, "Auto", "dark");
+    assert!(switch_is_on(&island));
 }
 
 #[test]
@@ -171,7 +248,7 @@ fn l5_the_settings_file_is_created_with_its_folder() {
     select_item(&island, "Dark");
 
     assert!(bench.settings_file.exists());
-    assert_eq!(bench.saved_theme(), "dark");
+    assert_eq!(bench.saved_settings()["theme"], "dark");
 }
 
 #[test]
@@ -191,9 +268,42 @@ fn l6_the_theme_is_kept_when_the_settings_file_cannot_be_written() {
 
     select_item(&island, "Dark");
 
-    assert_eq!(bench.saved_theme(), "light");
+    assert_eq!(bench.saved_settings()["theme"], "light");
     assert_eq!(selected_item(&island), "Dark");
     assert_eq!(theme(&island), "dark");
+    // No message: the texts are the same as before.
+    assert_eq!(displayed_texts(&island), texts);
+}
+
+#[test]
+fn l7_an_automatic_start_that_is_not_a_boolean_gives_on() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "dark", "startup": "no"}"#);
+
+    let island = bench.start().unwrap();
+
+    open_options(&island);
+    assert!(switch_is_on(&island));
+}
+
+#[test]
+fn l8_the_automatic_start_is_kept_when_the_settings_file_cannot_be_written() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "light", "startup": true}"#);
+    // While this handle is open, Windows only lets the file be read.
+    let _handle = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&bench.settings_file)
+        .unwrap();
+    let island = bench.start().unwrap();
+    open_options(&island);
+    let texts = displayed_texts(&island);
+
+    click_switch(&island);
+
+    assert_eq!(bench.saved_settings()["startup"], true);
+    assert!(!switch_is_on(&island));
     // No message: the texts are the same as before.
     assert_eq!(displayed_texts(&island), texts);
 }

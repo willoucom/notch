@@ -1,4 +1,4 @@
-use std::{cell::RefCell, env, path::PathBuf, time::Duration};
+use std::{cell::RefCell, env, ffi::OsString, path::PathBuf, time::Duration};
 
 use slint::{
     ComponentHandle, PhysicalPosition, Timer,
@@ -15,11 +15,16 @@ use slint::{
 use windows::{
     Win32::{
         Foundation::{
-            ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, SYSTEMTIME, WPARAM,
+            ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HWND, LPARAM, LRESULT,
+            SYSTEMTIME, WPARAM,
         },
         Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME},
         Graphics::Gdi::{CreateRectRgn, SetWindowRgn},
-        System::{SystemInformation::GetLocalTime, Threading::CreateMutexW},
+        System::{
+            Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW},
+            SystemInformation::GetLocalTime,
+            Threading::CreateMutexW,
+        },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook},
             Shell::{DefSubclassProc, SetWindowSubclass},
@@ -31,7 +36,7 @@ use windows::{
             },
         },
     },
-    core::{PCWSTR, w},
+    core::{HSTRING, PCWSTR, w},
 };
 
 use crate::{IslandSize, IslandWindow, System};
@@ -39,6 +44,17 @@ use crate::{IslandSize, IslandWindow, System};
 /// Whether this is the development version: Cargo enables the debug assertions
 /// in its `dev` profile, and not in its `release` profile.
 const DEVELOPMENT_VERSION: bool = cfg!(debug_assertions);
+
+/// The name that tells this version from the other one: the one of its folder
+/// of settings and of its startup entry.
+const VERSION_NAME: &str = if DEVELOPMENT_VERSION {
+    "Notch-dev"
+} else {
+    "Notch"
+};
+
+/// The registry key of the startup entries of the user.
+const STARTUP_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
 /// Windows itself, through its API.
 pub struct WindowsSystem;
@@ -72,12 +88,40 @@ impl System for WindowsSystem {
 
     fn settings_file(&self) -> PathBuf {
         let app_data = env::var_os("APPDATA").expect("Windows sets APPDATA");
-        let folder = if DEVELOPMENT_VERSION {
-            "Notch-dev"
-        } else {
-            "Notch"
+        PathBuf::from(app_data)
+            .join(VERSION_NAME)
+            .join("settings.json")
+    }
+
+    fn write_startup_entry(&self) {
+        let executable = env::current_exe().expect("Windows gives the path of the executable");
+        let mut command = OsString::from("\"");
+        command.push(executable);
+        command.push("\"");
+        let command = HSTRING::from(command);
+        // With the final zero, which a string of the registry holds.
+        let size = (command.len() + 1) * size_of::<u16>();
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                STARTUP_KEY,
+                &HSTRING::from(VERSION_NAME),
+                REG_SZ.0,
+                Some(command.as_ptr().cast()),
+                size as u32,
+            )
+        }
+        .ok()
+        .expect("Windows writes the startup entry");
+    }
+
+    fn delete_startup_entry(&self) {
+        let error = unsafe {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, STARTUP_KEY, &HSTRING::from(VERSION_NAME))
         };
-        PathBuf::from(app_data).join(folder).join("settings.json")
+        if error != ERROR_FILE_NOT_FOUND {
+            error.ok().expect("Windows deletes the startup entry");
+        }
     }
 
     fn place(&self, island: &IslandWindow) {

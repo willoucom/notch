@@ -22,7 +22,7 @@ pub fn start(system: Rc<dyn System>) -> Result<Option<IslandWindow>, PlatformErr
     }
     let island = IslandWindow::new()?;
     update_clock(&island, system.clone());
-    options::start(&island, &*system);
+    options::start(&island, system.clone());
 
     let weak = island.as_weak();
     let stopping = system.clone();

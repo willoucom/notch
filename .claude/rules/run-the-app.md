@@ -16,4 +16,6 @@ The island is topmost on the main screen: launched normally, it shows over what 
 
 The mutex of each version, `Local\Notch-dev` for the development version and `Local\Notch` for the production version, is shared by every desktop of the session: an instance on the hidden desktop and one of the same version on the user's screen exclude each other.
 
+Each start writes the startup entry of its version, or deletes it when the automatic start is off: after a check of the development version, delete the value `Notch-dev` of `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, unless it was there before.
+
 A check of what the screen shows is done on the user's screen, with their agreement.

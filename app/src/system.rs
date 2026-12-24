@@ -15,6 +15,11 @@ pub trait System {
     fn short_time_format(&self) -> String;
     /// The path of the settings file, whether it exists or not.
     fn settings_file(&self) -> PathBuf;
+    /// Writes the startup entry, with which Windows starts the application
+    /// when the user opens their session.
+    fn write_startup_entry(&self);
+    /// Deletes the startup entry, whether it exists or not.
+    fn delete_startup_entry(&self);
     /// Places the island at the top of the main screen, out of the taskbar
     /// and of Alt+Tab.
     fn place(&self, island: &IslandWindow);

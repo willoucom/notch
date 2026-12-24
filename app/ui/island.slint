@@ -16,9 +16,12 @@ export component IslandWindow inherits Window {
     // open, only it tells that the pointer is over the panel: the list keeps
     // the pointer for itself.
     in property <bool> pointer-inside;
+    out property <int> theme <=> options.theme;
+    in-out property <bool> startup <=> options.startup;
 
     callback panel-displayed-changed(bool);
     callback theme-selected <=> options.theme-selected;
+    callback startup-changed <=> options.startup-changed;
     callback quit();
 
     public function choose-theme(index: int) {
