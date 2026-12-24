@@ -36,7 +36,7 @@ const NOTIFICATION_DELAY: Duration = Duration::from_secs(10);
 
 /// The distance between the top edge of the main screen and the notification,
 /// in epx.
-const NOTIFICATION_TOP: f32 = 40.;
+const NOTIFICATION_TOP: f32 = 32.;
 
 /// The handle of the window for Windows.
 fn hwnd(window: &Window) -> isize {
@@ -360,7 +360,7 @@ mod tests {
                 elements(&showcase, "Island::clock-text").len(),
             )
         };
-        let (full, reduced) = ((200., 32., 1), (64., 6., 0));
+        let (full, reduced) = ((200., 24., 1), (64., 6., 0));
         let switch = ElementHandle::find_by_accessible_label(&showcase, "Reduced island")
             .next()
             .unwrap();
