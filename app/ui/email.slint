@@ -25,6 +25,8 @@ export global EmailDisplay {
     in property <[DisconnectedMailbox]> disconnected-mailboxes;
     // The Displayed emails, from the most recent to the oldest.
     in property <[DisplayedEmail]> emails;
+    // The sum of the unread counts of the Connected mailboxes.
+    in property <int> unread-total;
 
     callback add-mailbox();
     callback remove-mailbox(address: string);

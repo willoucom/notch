@@ -64,11 +64,14 @@ impl DataSource for Gmail {
             let http = http_client();
             match GOOGLE.renew(&http, &sign_in.refresh_token) {
                 Ok(access_token) => {
-                    if let Some(emails) = emails(&http, &access_token, &sign_in.address) {
+                    if let Some(emails) = emails(&http, &access_token, &sign_in.address)
+                        && let Some(unread_count) = unread_count(&http, &access_token)
+                    {
                         provide(Event::Checked {
                             sign_in,
                             check,
                             emails,
+                            unread_count,
                         });
                     }
                 }
@@ -138,6 +141,13 @@ fn emails(http: &Client, access_token: &str, address: &str) -> Option<Vec<Email>
             email(&message, id, address)
         })
         .collect()
+}
+
+/// The number of all the unread messages of the inbox, or `None` when Gmail does
+/// not give it.
+fn unread_count(http: &Client, access_token: &str) -> Option<u32> {
+    let inbox = get(http, access_token, "labels/INBOX", &[])?;
+    inbox["messagesUnread"].as_u64()?.try_into().ok()
 }
 
 /// The answer of the API of Gmail, or `None` when the request fails.

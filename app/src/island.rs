@@ -50,6 +50,13 @@ pub fn start(
     });
 
     let weak = island.as_weak();
+    let resizing = system.clone();
+    island.on_island_width_changed(move || {
+        let island = weak.unwrap();
+        resizing.set_region(&island, island.get_panel_displayed());
+    });
+
+    let weak = island.as_weak();
     let watching = system.clone();
     system.watch_foreground(Box::new(move || {
         if let Some(island) = weak.upgrade() {

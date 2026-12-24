@@ -5,8 +5,8 @@ mod bench;
 use std::{rc::Rc, time::Duration};
 
 use bench::{
-    Bench, SIGN_IN_PAGE, Stacked, email_tab, labels, moment, notification_theme, open_email,
-    open_options, panel, time,
+    Bench, SIGN_IN_PAGE, Stacked, counters, email_tab, labels, moment, notification_theme,
+    open_email, open_options, panel, time,
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use notch::{
@@ -875,4 +875,101 @@ fn l7_the_emails_of_the_first_check_after_a_sign_in_are_not_announced() {
 
     assert_eq!(notification(&bench), None);
     assert_eq!(subjects(&island), ["Contract"]);
+}
+
+/// The application started, `ADA` and `BOB` Connected, with the unread counts 3
+/// and 4 provided by the last check.
+fn started_with_unread_counts() -> (Rc<Bench>, IslandWindow) {
+    let bench = bench_with(&[ADA, BOB]);
+    bench.unread_counts.replace(vec![(ADA, 3), (BOB, 4)]);
+    let island = bench.start().unwrap();
+    assert_eq!(counters(&island), ["7"]);
+    (bench, island)
+}
+
+#[test]
+fn t33_the_counter_displays_the_total_when_the_application_starts() {
+    let bench = bench_with(&[ADA, BOB]);
+    bench.unread_counts.replace(vec![(ADA, 12), (BOB, 7)]);
+
+    let island = bench.start().unwrap();
+
+    assert_eq!(counters(&island), ["19"]);
+}
+
+#[test]
+fn t34_a_check_changes_the_number_of_the_counter() {
+    let (bench, island) = started_with_unread_counts();
+    bench.unread_counts.replace(vec![(ADA, 5), (BOB, 4)]);
+
+    pass_60_seconds();
+
+    assert_eq!(counters(&island), ["9"]);
+}
+
+#[test]
+fn t35_the_counter_is_none_when_the_total_becomes_0() {
+    let bench = bench_with(&[ADA]);
+    bench.unread_counts.replace(vec![(ADA, 1)]);
+    let island = bench.start().unwrap();
+    assert_eq!(counters(&island), ["1"]);
+    bench.unread_counts.replace(vec![(ADA, 0)]);
+
+    pass_60_seconds();
+
+    assert!(counters(&island).is_empty());
+}
+
+#[test]
+fn t36_a_disconnected_mailbox_does_not_count() {
+    let (bench, island) = started_with_unread_counts();
+
+    bench.provide(Event::Refused(sign_in(ADA)));
+
+    assert_eq!(counters(&island), ["4"]);
+}
+
+#[test]
+fn t37_a_removed_mailbox_does_not_count() {
+    let (_bench, island) = started_with_unread_counts();
+
+    click_button(&island, "Remove ada@example.com");
+
+    assert_eq!(counters(&island), ["4"]);
+}
+
+#[test]
+fn t38_the_unread_count_is_kept_when_the_check_fails() {
+    let (bench, island) = started_with_unread_counts();
+    bench.only_mailbox.set(Some(BOB));
+    bench.unread_counts.replace(vec![(ADA, 3), (BOB, 6)]);
+
+    pass_60_seconds();
+
+    assert_eq!(counters(&island), ["9"]);
+}
+
+#[test]
+fn t39_the_unread_count_known_before_the_refusal_does_not_count_again() {
+    let bench = bench_with(&[ADA]);
+    bench.unread_counts.replace(vec![(ADA, 3)]);
+    let island = bench.start().unwrap();
+    assert_eq!(counters(&island), ["3"]);
+    bench.provide(Event::Refused(sign_in(ADA)));
+    assert_eq!(mailboxes(&island), [disconnected(ADA)]);
+    bench.source_answers.set(false);
+
+    bench.provide(Event::Accepted(new_sign_in(ADA)));
+
+    assert!(counters(&island).is_empty());
+}
+
+#[test]
+fn l8_the_counter_is_none_without_unread_email() {
+    let bench = bench_with(&[ADA]);
+    bench.unread_counts.replace(vec![(ADA, 0)]);
+
+    let island = bench.start().unwrap();
+
+    assert!(counters(&island).is_empty());
 }

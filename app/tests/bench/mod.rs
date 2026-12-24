@@ -61,6 +61,9 @@ pub struct Bench {
     pub opened: RefCell<Vec<String>>,
     /// The emails that the data source has, with the address of their mailbox.
     pub emails: RefCell<Vec<(&'static str, Email)>>,
+    /// The unread counts that the data source has, with the address of their
+    /// mailbox; 0 for the other mailboxes.
+    pub unread_counts: RefCell<Vec<(&'static str, u32)>>,
     /// The data source answers the checks.
     pub source_answers: Cell<bool>,
     /// The only mailbox whose checks the data source answers, if there is one.
@@ -75,7 +78,8 @@ impl Bench {
     /// No other instance; local time 2 March 2026 09:05:30; short time format
     /// `HH:mm`; short date format `dd/MM/yyyy`; settings file and its folder
     /// absent; startup entry absent; app mode light; no kept sign-in; a data
-    /// source without email, which answers the checks.
+    /// source without email, whose unread counts are 0, which answers the
+    /// checks.
     pub fn new() -> Rc<Self> {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
@@ -93,6 +97,7 @@ impl Bench {
             kept_sign_ins: RefCell::default(),
             opened: RefCell::default(),
             emails: RefCell::default(),
+            unread_counts: RefCell::default(),
             source_answers: Cell::new(true),
             only_mailbox: Cell::new(None),
             notification: RefCell::default(),
@@ -296,6 +301,12 @@ impl DataSource for Bench {
             .filter(|(mailbox, _)| *mailbox == sign_in.address)
             .map(|(_, email)| email.clone())
             .collect();
+        let unread_count = self
+            .unread_counts
+            .borrow()
+            .iter()
+            .find(|(mailbox, _)| *mailbox == sign_in.address)
+            .map_or(0, |(_, count)| *count);
         let sign_in = sign_in.clone();
         let provided = self.provided.borrow();
         provided
@@ -304,6 +315,7 @@ impl DataSource for Bench {
             sign_in,
             check,
             emails,
+            unread_count,
         });
     }
 }
@@ -383,12 +395,19 @@ pub fn time(hour: u16, minute: u16, second: u16) -> SYSTEMTIME {
     }
 }
 
-/// The texts that the island displays: its clock.
+/// The text of the clock that the island displays.
 pub fn clock(island: &IslandWindow) -> Vec<String> {
-    let texts = ElementQuery::from_root(island)
-        .match_accessible_role(AccessibleRole::Text)
-        .find_all();
+    let texts: Vec<_> = ElementHandle::find_by_element_id(island, "Island::clock-text").collect();
     labels(&texts)
+}
+
+/// The numbers of the counters that the island displays, each one with an icon.
+pub fn counters(island: &IslandWindow) -> Vec<String> {
+    let icons = ElementHandle::find_by_element_id(island, "CounterItem::counter-icon");
+    let numbers: Vec<_> =
+        ElementHandle::find_by_element_id(island, "CounterItem::number-text").collect();
+    assert_eq!(icons.count(), numbers.len());
+    labels(&numbers)
 }
 
 pub fn right_click(island: &IslandWindow) {

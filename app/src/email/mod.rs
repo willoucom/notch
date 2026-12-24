@@ -88,6 +88,8 @@ pub enum Event {
         sign_in: SignIn,
         check: Check,
         emails: Vec<Email>,
+        /// The number of all the unread messages of the inbox.
+        unread_count: u32,
     },
     /// During a check, this sign-in has expired or is revoked.
     Refused(SignIn),
@@ -99,8 +101,8 @@ pub trait DataSource {
     /// The URL of a new sign-in page, for the account of this address, or for
     /// the one that the user chooses.
     fn sign_in_page(&self, address: Option<&str>) -> String;
-    /// Asks for the emails of the mailbox of this sign-in, for this check. A
-    /// check that fails provides no event.
+    /// Asks for the emails and the unread count of the mailbox of this sign-in,
+    /// for this check. A check that fails without a refusal provides no event.
     fn check(&self, sign_in: &SignIn, check: Check);
 }
 
@@ -111,6 +113,9 @@ struct Mailbox {
     /// What the last successful check provided, since the mailbox became
     /// Connected.
     emails: Vec<Email>,
+    /// The one that the last successful check provided, since the mailbox
+    /// became Connected, or 0.
+    unread_count: u32,
     /// The last successful check since the mailbox became Connected.
     last_check: Option<Check>,
 }
@@ -130,10 +135,10 @@ pub struct EmailDomain {
 }
 
 impl Mailbox {
-    /// Takes the emails that this check provides as the known ones, and returns
-    /// the most recent of the new ones. The result of a check older than the
-    /// last successful one changes nothing.
-    fn receive(&mut self, check: Check, emails: Vec<Email>) -> Option<Email> {
+    /// Takes the emails that this check provides as the known ones, with the
+    /// unread count, and returns the most recent of the new ones. The result of
+    /// a check older than the last successful one changes nothing.
+    fn receive(&mut self, check: Check, emails: Vec<Email>, unread_count: u32) -> Option<Email> {
         if !self.connected
             || self
                 .last_check
@@ -141,6 +146,7 @@ impl Mailbox {
         {
             return None;
         }
+        self.unread_count = unread_count;
         let known = mem::replace(&mut self.emails, emails);
         let last_check = self.last_check.replace(check)?;
         self.emails
@@ -166,6 +172,7 @@ pub fn start(
             kept,
             connected: true,
             emails: Vec::new(),
+            unread_count: 0,
             last_check: None,
         })
         .collect();
@@ -235,8 +242,8 @@ impl EmailDomain {
         self.system.open_in_browser(&page);
     }
 
-    /// Asks the data source for the emails of every Connected mailbox, then
-    /// again after the interval.
+    /// Asks the data source for the emails and the unread count of every
+    /// Connected mailbox, then again after the interval.
     fn check(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.next_check
@@ -272,9 +279,12 @@ impl EmailDomain {
                 sign_in,
                 check,
                 emails,
+                unread_count,
             } => {
                 let new = self
-                    .update(&sign_in, |mailbox| mailbox.receive(check, emails))
+                    .update(&sign_in, |mailbox| {
+                        mailbox.receive(check, emails, unread_count)
+                    })
                     .flatten();
                 if let Some(email) = new {
                     self.announce(email);
@@ -299,6 +309,7 @@ impl EmailDomain {
                 if becomes_connected {
                     mailbox.connected = true;
                     mailbox.emails.clear();
+                    mailbox.unread_count = 0;
                     mailbox.last_check = None;
                 }
                 becomes_connected
@@ -313,6 +324,7 @@ impl EmailDomain {
                     kept,
                     connected: true,
                     emails: Vec::new(),
+                    unread_count: 0,
                     last_check: None,
                 });
                 // The clock of Windows can have been set back.
@@ -390,8 +402,8 @@ impl EmailDomain {
             .expect("the notification has a window");
     }
 
-    /// Displays the mailboxes and the latest emails, at the current local time
-    /// and in the current formats of Windows.
+    /// Displays the mailboxes, the total of their unread counts and the latest
+    /// emails, at the current local time and in the current formats of Windows.
     pub fn display(&self) {
         let Some(island) = self.island.upgrade() else {
             return;
@@ -418,6 +430,13 @@ impl EmailDomain {
         if differs(&display.get_disconnected_mailboxes(), &disconnected) {
             display.set_disconnected_mailboxes(ModelRc::new(VecModel::from(disconnected)));
         }
+
+        let unread_total: u32 = mailboxes
+            .iter()
+            .filter(|mailbox| mailbox.connected)
+            .map(|mailbox| mailbox.unread_count)
+            .sum();
+        display.set_unread_total(unread_total as i32);
 
         let mut known: Vec<_> = colored()
             .filter(|(mailbox, _)| mailbox.connected)

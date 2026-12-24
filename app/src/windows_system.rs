@@ -56,7 +56,7 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{IslandSize, IslandWindow, NotificationWindow, System, credentials, email::KeptSignIn};
+use crate::{IslandWindow, NotificationWindow, System, credentials, email::KeptSignIn};
 
 /// Whether this is the development version: Cargo enables the debug assertions
 /// in its `dev` profile, and not in its `release` profile.
@@ -238,10 +238,11 @@ impl System for WindowsSystem {
     }
 
     fn set_region(&self, island: &IslandWindow, panel_displayed: bool) {
+        // Before Windows has created the window, there is no region to set:
+        // `place` sets it once the window exists.
         island
             .window()
-            .with_winit_window(|window| set_window_region(window, island, panel_displayed))
-            .expect("the window is a winit window");
+            .with_winit_window(|window| set_window_region(window, island, panel_displayed));
     }
 
     fn bring_to_front(&self, island: &IslandWindow) {
@@ -547,17 +548,17 @@ fn watch_pointer(island: &IslandWindow) {
 /// the whole window otherwise.
 fn set_window_region(window: &Window, island: &IslandWindow, panel_displayed: bool) {
     let region = (!panel_displayed).then(|| {
-        let size = island.global::<IslandSize>();
+        let island_width = island.get_island_width();
         let scale = window.scale_factor() as f32;
         let physical = |length: f32| (length * scale).round() as i32;
         let width = island.window().size().to_logical(scale).width;
-        let left = (width - size.get_width()) / 2.;
+        let left = (width - island_width) / 2.;
         unsafe {
             CreateRectRgn(
                 physical(left),
                 0,
-                physical(left + size.get_width()),
-                physical(size.get_height()),
+                physical(left + island_width),
+                physical(island.get_island_height()),
             )
         }
     });
