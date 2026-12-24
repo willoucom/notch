@@ -37,7 +37,7 @@ The options are the settings of the application that the user chooses, and the s
 
 ## Display
 
-- **A1.** The options shall be two group boxes of the design system, in this order: `Theme`, which contains one combo box; `Startup`, which contains one switch, with the text `Start with Windows`. Verification: T1.
+- **A1.** The options shall be group boxes of the design system, in this order: `Theme`, which contains one combo box; `Startup`, which contains one switch, with the text `Start with Windows`; the group boxes that the specs of the domains add. Verification: T1.
 - **A2.** The combo box shall have four items, in this order: `Auto`, `Light`, `Dark`, `Black`. Verification: T1.
 - **A3.** The combo box shall have the item of the chosen theme selected. Verification: T1, T2, T3, T4, T5.
 - **A4.** The switch shall have the state of the automatic start: on or off. Verification: T8, T9, T10, T11.
@@ -48,7 +48,7 @@ The test bench sets the data received, and stands in for the settings file and f
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
-| T1 | D2, F1, F5, A1, A2, A3 | Settings file `{"theme": "auto", "startup": true}`; app mode dark | Start the application | The options are the group box `Theme`, with one combo box, whose items are `Auto`, `Light`, `Dark`, `Black`, then the group box `Startup`, with one switch, whose text is `Start with Windows`; `Auto` is selected; the island and the panel are in the dark theme |
+| T1 | D2, F1, F5, A1, A2, A3 | Settings file `{"theme": "auto", "startup": true}`; app mode dark | Start the application | The first two group boxes of the options are the group box `Theme`, with one combo box, whose items are `Auto`, `Light`, `Dark`, `Black`, then the group box `Startup`, with one switch, whose text is `Start with Windows`; `Auto` is selected; the island and the panel are in the dark theme |
 | T2 | D2, F1, F6, A3 | Settings file `{"theme": "light"}`; app mode dark | Start the application | `Light` is selected; the island and the panel are in the light theme |
 | T3 | D2, F1, F6, A3 | Settings file `{"theme": "dark"}`; app mode light | Start the application | `Dark` is selected; the island and the panel are in the dark theme |
 | T4 | D2, F1, F6, A3 | Settings file `{"theme": "black"}`; app mode light | Start the application | `Black` is selected; the island and the panel are in the black theme |
