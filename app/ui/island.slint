@@ -1,18 +1,29 @@
 // The island described in `specs/structural/island.md`, with the panel
 // described in `specs/structural/panel.md`.
 
-import { Island, IslandSize, Panel, TabWidget } from "@design-system";
+import { Palette } from "std-widgets.slint";
+import { Island, IslandSize, Panel, TabWidget, Theme } from "@design-system";
+import { Options } from "options.slint";
 
-export { IslandSize }
+export { IslandSize, Palette, Theme }
 
 export component IslandWindow inherits Window {
     in property <string> clock;
     // Kept until the pointer has left both the island and the panel: the
     // panel stays displayed while the pointer moves from one to the other.
     out property <bool> panel-displayed;
+    // Whether the pointer is over the window. While the list of a combo box is
+    // open, only it tells that the pointer is over the panel: the list keeps
+    // the pointer for itself.
+    in property <bool> pointer-inside;
 
     callback panel-displayed-changed(bool);
+    callback theme-selected <=> options.theme-selected;
     callback quit();
+
+    public function choose-theme(index: int) {
+        options.choose-theme(index);
+    }
 
     title: "Notch";
     no-frame: true;
@@ -25,8 +36,14 @@ export component IslandWindow inherits Window {
         root.panel-displayed-changed(self.panel-displayed);
     }
 
+    changed pointer-inside => {
+        root.update-panel();
+    }
+
     function update-panel() {
-        self.panel-displayed = island-area.has-hover || panel.has-hover;
+        // The displayed panel fills the window.
+        self.panel-displayed = island-area.has-hover || panel.has-hover
+            || (self.panel-displayed && self.pointer-inside);
     }
 
     // The whole window: the panel, its child, receives the pointer only
@@ -43,8 +60,17 @@ export component IslandWindow inherits Window {
                 root.update-panel();
             }
 
-            TabWidget {
-                tabs: [{ title: "Home" }];
+            tab-widget := TabWidget {
+                tabs: [
+                    { icon: @image-url("../../assets/options.svg") },
+                    { title: "Home" },
+                ];
+                // `Home`.
+                current-index: 1;
+
+                options := Options {
+                    visible: tab-widget.current-index == 0;
+                }
             }
         }
     }

@@ -1,8 +1,4 @@
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-    time::Duration,
-};
+use std::{cell::RefCell, env, path::PathBuf, time::Duration};
 
 use slint::{
     ComponentHandle, PhysicalPosition, Timer,
@@ -65,6 +61,11 @@ impl System for WindowsSystem {
         String::from_utf16_lossy(&format[..length as usize - 1])
     }
 
+    fn settings_file(&self) -> PathBuf {
+        let folder = env::var_os("APPDATA").expect("Windows sets APPDATA");
+        PathBuf::from(folder).join("Notch").join("settings.json")
+    }
+
     fn place(&self, island: &IslandWindow) {
         let weak = island.as_weak();
         slint::spawn_local(async move {
@@ -80,7 +81,7 @@ impl System for WindowsSystem {
             hide_from_alt_tab(hwnd(&window));
             prevent_frame_drawing(hwnd(&window));
             set_window_region(&window, &island, false);
-            watch_pointer_exit(&island);
+            watch_pointer(&island);
             let screen = window.primary_monitor().expect("Windows has a main screen");
             let width = island.window().size().width as i32;
             let x = screen.position().x + (screen.size().width as i32 - width) / 2;
@@ -218,21 +219,24 @@ fn prevent_frame_drawing(hwnd: HWND) {
 
 /// Tells Slint each time the pointer leaves the window: Slint ignores it while
 /// it believes a button pressed, and the context menu can keep for itself the
-/// release of the right button that opened it.
-fn watch_pointer_exit(island: &IslandWindow) {
+/// release of the right button that opened it. Tells the island too, whether
+/// the pointer enters or leaves.
+fn watch_pointer(island: &IslandWindow) {
     let weak = island.as_weak();
-    let pointer_inside = Rc::new(Cell::new(false));
     island.window().on_winit_window_event(move |_, event| {
+        let Some(island) = weak.upgrade() else {
+            return EventResult::Propagate;
+        };
         match event {
-            WindowEvent::CursorEntered { .. } => pointer_inside.set(true),
+            WindowEvent::CursorEntered { .. } => island.set_pointer_inside(true),
             WindowEvent::CursorLeft { .. } => {
-                pointer_inside.set(false);
-                let (weak, pointer_inside) = (weak.clone(), pointer_inside.clone());
+                island.set_pointer_inside(false);
+                let weak = weak.clone();
                 // Once the event is over: Slint first handles the last move
                 // of the pointer, which it holds back.
                 Timer::single_shot(Duration::ZERO, move || {
                     if let Some(island) = weak.upgrade()
-                        && !pointer_inside.get()
+                        && !island.get_pointer_inside()
                     {
                         island
                             .window()

@@ -1,0 +1,59 @@
+// The options described in `specs/structural/options.md`.
+
+import { ComboBox, GroupBox, Palette } from "std-widgets.slint";
+import { Theme } from "@design-system";
+
+// The options, as wide as their place.
+export component Options inherits VerticalLayout {
+    // The index of the chosen theme among the items of the combo box.
+    property <int> theme;
+
+    // The user selects the item of this index.
+    callback theme-selected(index: int);
+
+    public function choose-theme(index: int) {
+        root.theme = index;
+        // While its color scheme is unknown, the `Palette` takes the one of
+        // the app mode of Windows.
+        Palette.color-scheme = index == 0 ? ColorScheme.unknown
+            : index == 1 ? ColorScheme.light : ColorScheme.dark;
+        Theme.black = index == 3;
+    }
+
+    alignment: start;
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        GroupBox {
+            title: "Theme";
+            // The same sizes to share with the second column.
+            min-width: 0px;
+            preferred-width: 0px;
+            horizontal-stretch: 1;
+
+            VerticalLayout {
+                alignment: start;
+
+                // The combo box at its default size.
+                HorizontalLayout {
+                    alignment: start;
+
+                    ComboBox {
+                        model: ["Auto", "Light", "Dark", "Black"];
+                        current-index <=> root.theme;
+                        selected => {
+                            root.choose-theme(self.current-index);
+                            root.theme-selected(self.current-index);
+                        }
+                    }
+                }
+            }
+        }
+
+        // The second column, without group box.
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+}

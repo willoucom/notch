@@ -2728,6 +2728,8 @@ version = "0.1.0"
 dependencies = [
  "design-system",
  "i-slint-backend-testing",
+ "i-slint-core",
+ "serde_json",
  "slint",
  "slint-build",
  "windows 0.101.0",

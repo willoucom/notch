@@ -9,7 +9,7 @@ use windows::{
     core::{HSTRING, PCWSTR},
 };
 
-use crate::{IslandWindow, System};
+use crate::{IslandWindow, System, options};
 
 /// Starts the application: displays the island, or returns `None` when
 /// another instance runs.
@@ -19,6 +19,7 @@ pub fn start(system: Rc<dyn System>) -> Result<Option<IslandWindow>, PlatformErr
     }
     let island = IslandWindow::new()?;
     update_clock(&island, system.clone());
+    options::start(&island, &*system);
 
     let weak = island.as_weak();
     let stopping = system.clone();

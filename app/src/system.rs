@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use windows::Win32::Foundation::SYSTEMTIME;
 
 use crate::IslandWindow;
@@ -11,6 +13,8 @@ pub trait System {
     fn local_time(&self) -> SYSTEMTIME;
     /// The short time format of Windows, such as `HH:mm`.
     fn short_time_format(&self) -> String;
+    /// The path of the settings file, whether it exists or not.
+    fn settings_file(&self) -> PathBuf;
     /// Places the island at the top of the main screen, out of the taskbar
     /// and of Alt+Tab.
     fn place(&self, island: &IslandWindow);
