@@ -19,6 +19,8 @@ The colors of the `Palette` of the Fluent style of Slint, in the current theme, 
 | Surface color | the background of the island, of the panel and of the notification |
 | `Palette.foreground` | every text outside the controls |
 | `Palette.border` | the border of the notification |
+| `Palette.accent-background` | the background of the selected tab |
+| `Palette.accent-foreground` | the icon and the title of the selected tab |
 
 ### Surface color
 
@@ -186,7 +188,7 @@ The kanban is a group of tickets sorted into three columns, displayed in a tab o
 
 ## Controls
 
-The controls are the standard widgets of Slint, with the appearance that its Fluent style gives them, except the context menu, which is a menu of Windows.
+The controls are the standard widgets of Slint, with the appearance that its Fluent style gives them, except the context menu, which is a menu of Windows, and the tab widget, which is a component of the `design-system` crate.
 
 | Control | Component | Settings |
 | --- | --- | --- |
@@ -195,12 +197,44 @@ The controls are the standard widgets of Slint, with the appearance that its Flu
 | Button | `Button` | a text |
 | Icon button | `Button` | an icon, no text |
 | Text field | `LineEdit` | none |
-| Tab widget | `TabWidget` and `Tab` | a title per tab, the content of each tab |
+| Tab widget | the one of the `design-system` crate | an icon, a title or both per tab, the content of each tab |
 | Context menu | `ContextMenuArea`, `Menu` and `MenuItem` | opened by a right click, a title per item, no icon |
 | Scroll view | `ScrollView` | a vertical scroll bar, displayed only when the content is higher than the scroll view; no horizontal scroll bar |
 | Group box | `GroupBox` | a title, the controls it groups |
 
-All controls have the default size, except the scroll view, which has the size of its place, and the group box.
+All controls have the default size, except the scroll view, which has the size of its place, the tab widget and the group box.
+
+### Tab widget
+
+The tab widget displays its tabs in a row, each one as a pill, above the content of the selected tab.
+
+| Property | Value |
+| --- | --- |
+| Width | the width of its place |
+| Tabs | at the top, in a row aligned to the left, 4 epx apart |
+| Content | 12 epx below the tabs, the content of the selected tab, over the whole width |
+| Height | the tabs, the 12 epx below them, and the height of the highest content of its tabs, whichever tab is selected |
+
+Each tab:
+
+| Property | Value |
+| --- | --- |
+| Height | 32 epx |
+| Width | the width of its icon and of its title, padding included |
+| Corners | 16 epx |
+| Padding | left and right: 12 epx |
+| Content | the icon, the title, or the icon on the left of the title, 8 epx apart; centered vertically |
+| Icon | 16 × 16 epx, drawn in the color of the tab |
+| Title | Segoe UI Variable Text, Regular, 14 epx, on one line, in the color of the tab |
+
+| State of the tab | Background | Color |
+| --- | --- | --- |
+| Selected, under the pointer or not | `Palette.accent-background` | `Palette.accent-foreground` |
+| Not selected, under the pointer | `Palette.foreground` at the opacity 10 % | `Palette.foreground` |
+| Not selected, not under the pointer | none | `Palette.foreground` |
+
+- One tab is always selected. A click anywhere on a tab selects it.
+- The tabs do not take the keyboard focus.
 
 ### Group box
 
@@ -221,6 +255,11 @@ The showcase is the island, the panel and the notification of this document, wor
 - The island displays the clock `14:00`.
 - The panel is displayed while the pointer is over the island or the panel.
 - The tab widget of the panel has six tabs, `Options`, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
+- Every tab has its name as title, except `Options`, which has an icon and no title. Four tabs have an icon, at the root of the repository, drawn with strokes 1.5 epx thick with round ends, in a square of 16 epx:
+  - `Options`: `assets/options.svg`, a gear;
+  - `Email`: `assets/email.svg`, a closed envelope;
+  - `Calendar`: `assets/calendar.svg`, a page of a calendar, with its two rings;
+  - `Kanban`: `assets/kanban.svg`, three columns of different heights, their top edges aligned.
 - `Options` shows one group box, `Showcase`, which contains the switch `Dark theme`, the switch `Black theme`, then the switch `Reduced island`, all enabled.
 - `Controls` shows two group boxes, `Inputs` on the left and `Buttons` on the right, all their controls enabled:
   - `Inputs` contains one checkbox, one switch, then one text field. The text of the checkbox and of the switch is `Label`. These controls change nothing else in the showcase.
@@ -279,4 +318,4 @@ cargo run --manifest-path design-system/Cargo.toml
 
 ## Code
 
-The `design-system` crate: its library provides the island, the panel, the notification, the email item, the event item and the kanban as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
+The `design-system` crate: its library provides the island, the panel, the notification, the email item, the event item, the kanban and the tab widget as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
