@@ -10,6 +10,17 @@ cargo build --manifest-path app/Cargo.toml
 
 The executable is `app/target/debug/notch.exe`.
 
+## Installer
+
+The installer is made with [Inno Setup](https://jrsoftware.org/isinfo.php) 6, from the production version:
+
+```powershell
+cargo build --release --manifest-path app/Cargo.toml
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\notch.iss
+```
+
+The path of `ISCC.exe` is the one of an installation of Inno Setup for the current user. The installer is `installer/Output/notch-setup.exe`.
+
 ## Tests
 
 ```powershell

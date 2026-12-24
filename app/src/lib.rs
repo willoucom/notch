@@ -12,4 +12,4 @@ slint::include_modules!();
 
 pub use island::start;
 pub use system::System;
-pub use windows_system::WindowsSystem;
+pub use windows_system::{VERSION_NAME, WindowsSystem};

@@ -21,6 +21,7 @@ cargo run --manifest-path design-system/Cargo.toml    # showcase of the design s
 
 - `app/`: the `notch` crate, the application.
 - `design-system/`: the design system (`README.md`) and the `design-system` crate that draws its elements, with the showcase.
+- `installer/`: the script of the installer, made with Inno Setup.
 - `specs/`: the guide, the glossary, the templates and the specs.
 - `.claude/rules/`: the rules of the project for agents.
 - `.claude/skills/`: the skills that run the steps of `specs/guide.md`.

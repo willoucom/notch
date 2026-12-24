@@ -46,8 +46,8 @@ use crate::{IslandSize, IslandWindow, System};
 const DEVELOPMENT_VERSION: bool = cfg!(debug_assertions);
 
 /// The name that tells this version from the other one: the one of its folder
-/// of settings and of its startup entry.
-const VERSION_NAME: &str = if DEVELOPMENT_VERSION {
+/// of settings, of its startup entry and of the class of its window.
+pub const VERSION_NAME: &str = if DEVELOPMENT_VERSION {
     "Notch-dev"
 } else {
     "Notch"
