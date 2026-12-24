@@ -9,6 +9,22 @@ The application is the program that displays the island and the panel. It relies
 - **D3.** The application shall be drawn with Slint, through the `design-system` crate. Verification: Review.
 - **D4.** The test bench shall be the tests of the `notch` crate, run by `cargo test`. Verification: Review.
 - **D5.** The application shall have two versions: the development version, compiled with the `dev` profile of Cargo, and the production version, compiled with its `release` profile. Verification: Review.
+- **D6.** Each domain shall be a folder of `app/src/` with the name of its spec, with one file per data source. Verification: Review.
+- **D7.** The application shall send its HTTP requests with the blocking client of the `reqwest` crate. Verification: Review.
+- **D8.** The application shall obtain and renew its OAuth access with the `oauth2` crate, through its integration of the blocking client of `reqwest`, in `app/src/oauth.rs`. Verification: Review.
+- **D9.** The identifier and the secret of the OAuth client of the application for a data source shall be the ones of the encrypted file of its provider in `secrets/`, decrypted with SOPS when the application is compiled. Verification: Review.
+- **D10.** If SOPS cannot decrypt a file of `secrets/` that the application uses, then the compilation of the application shall fail. Verification: Review.
+- **D11.** The production version shall keep each sign-in of the user to a data source in a generic credential of the Credential Manager of Windows, with the name `Notch:<data source>:<address of the account>`. Verification: Review.
+- **D12.** The development version shall keep each sign-in of the user to a data source in a generic credential of the Credential Manager of Windows, with the name `Notch-dev:<data source>:<address of the account>`. Verification: Review.
+- **D13.** The application shall encrypt the content of these credentials with the data protection of Windows, for the current user. Verification: Review.
+- **D14.** The application shall receive the answer of an OAuth sign-in page at the address `http://127.0.0.1`, on a free port that Windows gives. Verification: Review.
+- **D15.** The application shall protect each OAuth sign-in with PKCE, with the method `S256`. Verification: Review.
+- **D16.** If a request received at this address does not have the `state` parameter of the sign-in, then the application shall not take it as the answer of the sign-in page. Verification: Review.
+- **D17.** The application shall take a kept sign-in as refused only when the data source answers its renewal with the OAuth error `invalid_grant`. Verification: Review.
+- **D18.** The application shall keep the credentials of D11 and D12 with the persistence `CRED_PERSIST_LOCAL_MACHINE` of Windows. Verification: Review.
+- **D19.** If the content of one of these credentials cannot be decrypted or read when the application starts, then the application shall start without this sign-in, without displaying any message. Verification: Review.
+- **D20.** When the application receives the answer of an OAuth sign-in page, the application shall close the port of this sign-in. Verification: Review.
+- **D21.** If the application has not received the answer of an OAuth sign-in page 10 minutes after the opening of this page, then the application shall close the port of this sign-in. Verification: Review.
 
 ## Function
 
