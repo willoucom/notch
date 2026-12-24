@@ -1,12 +1,12 @@
 # Email
 
-The email domain displays the latest unread emails of the mailboxes of the user, the number of their unread emails, and a notification when a new email arrives. It relies on the [application](../structural/app.md), on the [island](../structural/island.md), on the [panel](../structural/panel.md), on the [options](../structural/options.md) and on the [design system](../../design-system/README.md).
+The email domain displays the latest unread emails of the mailboxes of the user, the number of their unread emails, and a notification of the new emails. It relies on the [application](../structural/app.md), on the [island](../structural/island.md), on the [panel](../structural/panel.md), on the [options](../structural/options.md) and on the [design system](../../design-system/README.md).
 
 ## Use cases
 
 - The user sees their latest unread emails, all mailboxes together.
 - The user sees how many unread emails they have, all mailboxes together.
-- The user is notified when a new email arrives.
+- The user is notified of the new emails.
 - The user opens an email in the webmail of its mailbox.
 - The user adds and removes mailboxes.
 
@@ -178,11 +178,7 @@ The notification announces to the user a new email of a Connected mailbox. The f
 
 ### Life cycle
 
-The time of a check is the local time at which the email domain runs it. An email that a successful check of a mailbox provides is new when these three conditions are met:
-
-- an earlier check of this mailbox has succeeded since the mailbox became Connected;
-- the email was not one of the known emails just before the result of the check;
-- the reception time of the email is equal to or later than the time of the last of these earlier successful checks.
+An email that a successful check of a mailbox provides is new when it was not one of the known emails just before the result of the check.
 
 The states are:
 
@@ -214,7 +210,7 @@ The announced email is the email that the notification displays.
 
 ### Tests
 
-The tests of this feature follow the rules of the tests of the feature Email, and use its emails. Unless stated otherwise, the application is started, `ada@example.com` and `bob@example.com` are Connected, the last check of each of them succeeded, its time is 2 March 2026 09:59:00, and there is no known email. The test bench also stands in for the order of the windows of Windows. The other emails of the fixed data are:
+The tests of this feature follow the rules of the tests of the feature Email, and use its emails. Unless stated otherwise, the application is started, `ada@example.com` and `bob@example.com` are Connected, the last check of each of them succeeded, and there is no known email. The test bench also stands in for the order of the windows of Windows. The other emails of the fixed data are:
 
 | Email | Mailbox | Subject | Sender | Reception time, in the time zone of Windows | Link |
 | --- | --- | --- | --- | --- | --- |
@@ -232,7 +228,7 @@ The tests of this feature follow the rules of the tests of the feature Email, an
 | T27 | F16 | Notification none; E7 and E8 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Marie Dupont` and the message `Meeting` |
 | T28 | F17, A12 | Notification Displayed; announced email E7 | A check of `bob@example.com` provides E9 | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
 | T29 | F18 | Notification Displayed; announced email E9 | A check of `ada@example.com` provides E7 | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
-| T30 | C9 | Application not started; kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1 and E2 | Start the application | The notification is none |
+| T30 | C9 | Application not started; kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1 and E2 | Start the application | The notification is Displayed, with the title `Marie Dupont` and the message `Lunch` |
 | T31 | A14 | Chosen theme Black; notification none; E7 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, in the black theme |
 | T32 | F19 | Notification Displayed; a topmost window `W` of another application, behind the notification | `W` comes to the foreground | The notification is in front of `W` |
 
@@ -240,10 +236,10 @@ The tests of this feature follow the rules of the tests of the feature Email, an
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
-| L4 | C9 | Notification none; E10 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Tennis club` and the message `Receipt` |
+| L4 | C9 | Notification none; E3 set back to unread in the webmail since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Minutes` |
 | L5 | C9 | Notification none; known email E10, still unread | 60 seconds pass since the last check | The notification is none |
-| L6 | C9 | Notification none; known email E1; E1 read in the webmail since the last check; the next check of `ada@example.com` provides E3 | 60 seconds pass since the last check | The notification is none; the tab `Email` contains E3 |
-| L7 | C9 | `ada@example.com` Disconnected; notification none; E7 arrived in the mailbox since the last check | The data source provides an accepted sign-in for `ada@example.com` | The notification is none; the tab `Email` contains E7 |
+| L6 | C9 | Notification none; known email E1; E1 read in the webmail since the last check; the next check of `ada@example.com` provides E3 | 60 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Minutes`; the tab `Email` contains E3 |
+| L7 | C9 | `ada@example.com` Disconnected; notification none; E7 arrived in the mailbox since the last check | The data source provides an accepted sign-in for `ada@example.com` | The notification is Displayed, with the title `Paul Martin` and the message `Contract`; the tab `Email` contains E7 |
 
 ## Feature: Counter
 
