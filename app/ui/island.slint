@@ -1,8 +1,7 @@
 // The island described in `specs/structural/island.md`, with the panel
 // described in `specs/structural/panel.md`.
 
-import { TabWidget } from "std-widgets.slint";
-import { Island, IslandSize, Panel } from "@design-system";
+import { Island, IslandSize, Panel, TabWidget } from "@design-system";
 
 export { IslandSize }
 
@@ -45,9 +44,7 @@ export component IslandWindow inherits Window {
             }
 
             TabWidget {
-                Tab {
-                    title: "Home";
-                }
+                tabs: [{ title: "Home" }];
             }
         }
     }
