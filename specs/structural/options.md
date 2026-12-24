@@ -4,8 +4,9 @@ The options are the settings of the application that the user chooses, and the s
 
 ## Decisions
 
-- **D1.** The settings file shall be `%APPDATA%\Notch\settings.json`. Verification: Review.
+- **D1.** The settings file of the production version shall be `%APPDATA%\Notch\settings.json`. Verification: Review.
 - **D2.** The settings file shall be a JSON object, encoded in UTF-8, whose key `theme` has the chosen theme as value: `"auto"`, `"light"`, `"dark"` or `"black"`. Verification: T1, T2, T3, T4, T5.
+- **D3.** The settings file of the development version shall be `%APPDATA%\Notch-dev\settings.json`. Verification: Review.
 
 ## Function
 
