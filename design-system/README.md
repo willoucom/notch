@@ -4,24 +4,35 @@ The appearance of the elements of the application, drawn with [Slint](https://sl
 
 ## Theme
 
+- There are three themes: light, dark and black.
 - The theme, light or dark, and the accent are the ones that the Fluent style of Slint takes from Windows: the app mode and the accent color chosen in the personalization settings.
+- The black theme is never taken from Windows: it is displayed only when it is chosen in its place.
+- The black theme is the dark theme, except the background of the island, of the panel and of the notification.
 - Nothing is animated, except the controls and the notification.
 
 ## Colors
 
-The colors of the `Palette` of the Fluent style of Slint, in the current theme.
+The colors of the `Palette` of the Fluent style of Slint, in the current theme, and the surface color. In the black theme, the `Palette` is the one of the dark theme.
 
 | Color | Use |
 | --- | --- |
-| `Palette.background` | the background of the island, of the panel and of the notification |
+| Surface color | the background of the island, of the panel and of the notification |
 | `Palette.foreground` | every text outside the controls |
 | `Palette.border` | the border of the notification |
 
+### Surface color
+
+| Theme | Value |
+| --- | --- |
+| Light | `Palette.background` |
+| Dark | `Palette.background` |
+| Black | `#000000` |
+
 ### Item colors
 
-The colors of the bar of the email item and of the event item, one value per theme. The bar takes the value of the current theme.
+The colors of the bar of the email item and of the event item, by theme. The bar takes the value of the current theme.
 
-| Color | Light | Dark |
+| Color | Light | Dark and black |
 | --- | --- | --- |
 | Blue | `#3695DE` | `#4C97EE` |
 | Red | `#CA0E03` | `#D11505` |
@@ -44,7 +55,7 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 | --- | --- |
 | Size | 200 × 24 epx |
 | Corners | top 0, bottom 8 epx |
-| Background | `Palette.background` |
+| Background | the surface color |
 | Position | centered horizontally on the main screen, top edge on the top edge of the main screen |
 | Content | the clock, centered |
 
@@ -56,7 +67,7 @@ The reduced island is the form that the island takes when it is reduced, while t
 | --- | --- |
 | Size | 64 × 6 epx |
 | Corners | top 0, bottom 6 epx |
-| Background | `Palette.background` |
+| Background | the surface color |
 | Position | centered horizontally on the main screen, top edge on the top edge of the main screen |
 | Content | none |
 
@@ -69,7 +80,7 @@ The panel is displayed in front of the island, behind the content of the island.
 | Width | 940 epx |
 | Minimum height | 96 epx |
 | Corners | top 0, bottom 8 epx |
-| Background | `Palette.background` |
+| Background | the surface color |
 | Position | centered horizontally on the island, top edge on the top edge of the main screen |
 | Padding | top: 12 epx below the island; left, right and bottom: 16 epx |
 | Content | a tab widget |
@@ -83,7 +94,7 @@ The notification is a floating surface, detached from the island, displayed in f
 | --- | --- |
 | Width | 400 epx, border included |
 | Corners | 8 epx |
-| Background | `Palette.background` |
+| Background | the surface color |
 | Border | 1 epx, `Palette.border` |
 | Position | centered horizontally on the island, top edge 32 epx below the top edge of the main screen, whether the island is reduced or not |
 | Padding | 16 epx, border included |
@@ -197,8 +208,11 @@ The showcase is the island, the panel and the notification of this document, wor
 - The island displays the clock `14:00`.
 - The panel is displayed while the pointer is over the island or the panel.
 - The tab widget of the panel has five tabs, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
-- `Controls` shows one checkbox, one switch, one button, one icon button, one text field, the button `Send a notification`, the switch `Dark theme`, then the switch `Reduced island`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
-- The switch `Dark theme` is on when the current theme is dark, off when it is light. At start, the theme is the one of Windows, and follows it until the first click on the switch. A click on the switch changes the theme of the island, of the panel and of the notification, until the showcase is closed.
+- `Controls` shows one checkbox, one switch, one button, one icon button, one text field, the button `Send a notification`, the switch `Dark theme`, the switch `Black theme`, then the switch `Reduced island`, all enabled. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
+- The switch `Dark theme` is on when the current theme is dark or black, off when it is light. The switch `Black theme` is on when the current theme is black, off otherwise.
+- At start, the theme is the one of Windows, and follows it until the first click on one of these two switches. A click on one of them changes the theme of the island, of the panel and of the notification, until the showcase is closed:
+  - `Dark theme` turned on: dark; turned off: light;
+  - `Black theme` turned on: black; turned off: dark.
 - The switch `Reduced island` is off at start. While it is on, the island is reduced.
 - 10 seconds after a click on `Send a notification`, the notification opens, with the title `Test Cédric` and the message `merci Cédric...`. Its action opens `https://test-cedric.com/` in the default browser.
 - `Email` shows the five email items of the first table below, in this order. The action of each one opens its URL in the default browser.
