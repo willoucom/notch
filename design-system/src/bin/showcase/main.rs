@@ -284,7 +284,7 @@ mod tests {
     use super::*;
     use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
     use slint::{
-        LogicalPosition,
+        LogicalPosition, Model,
         language::ColorScheme,
         platform::{PointerEventButton, WindowEvent},
     };
@@ -410,9 +410,11 @@ mod tests {
                 showcase.get_island_width(),
                 showcase.get_island_height(),
                 elements(&showcase, "Island::clock-text").len(),
+                elements(&showcase, "CounterItem::content").len(),
             )
         };
-        let (full, reduced) = ((200., 24., 1), (64., 6., 0));
+        let (full, reduced) = (island(), (64., 6., 0, 0));
+        assert_eq!((full.1, full.2, full.3), (24., 1, 4));
         let switch = ElementHandle::find_by_accessible_label(&showcase, "Reduced island")
             .next()
             .unwrap();
@@ -437,6 +439,81 @@ mod tests {
         leave();
         assert_eq!(switch.accessible_checked(), Some(false));
         assert_eq!(island(), full);
+    }
+
+    /// Checks the numbers displayed on each side of the clock, from the
+    /// nearest counter to the farthest one, and the sizes of the island.
+    fn assert_counters(showcase: &Showcase, left: &[&str], right: &[&str]) {
+        let icons = elements(showcase, "CounterItem::counter-icon");
+        let numbers = elements(showcase, "CounterItem::number-text");
+        assert_eq!(icons.len(), left.len() + right.len());
+        assert_eq!(numbers.len(), icons.len());
+        let [clock_left, _, clock_right, _] = edges(&elements(showcase, "Island::clock-text")[0]);
+        assert_close((clock_left + clock_right) / 2., 470.);
+
+        let mut counters: Vec<_> = icons.iter().map(edges).zip(&numbers).collect();
+        counters.sort_by(|(a, _), (b, _)| a[0].total_cmp(&b[0]));
+        let (left_counters, right_counters) = counters.split_at(left.len());
+        let assert_counter = |(icon, number): &([f32; 4], &ElementHandle), text: &str| {
+            assert_eq!(number.accessible_label().unwrap(), text);
+            let [number_left, number_top, number_right, number_bottom] = edges(number);
+            assert_close(icon[2] - icon[0], 16.);
+            assert_close(number_left, icon[2] + 4.);
+            for (top, bottom) in [(icon[1], icon[3]), (number_top, number_bottom)] {
+                assert_close((top + bottom) / 2., 12.);
+            }
+            (icon[0], number_right)
+        };
+        let mut left_edge = clock_left;
+        for (counter, text) in left_counters.iter().rev().zip(left) {
+            let (start, end) = assert_counter(counter, text);
+            assert_close(end, left_edge - 12.);
+            left_edge = start;
+        }
+        let mut right_edge = clock_right;
+        for (counter, text) in right_counters.iter().zip(right) {
+            let (start, end) = assert_counter(counter, text);
+            assert_close(start, right_edge + 12.);
+            right_edge = end;
+        }
+        let wider_side = (clock_left - left_edge).max(right_edge - clock_right);
+        let width = clock_right - clock_left + 2. * wider_side + 2. * 8.;
+        assert_close(showcase.get_island_width(), width.max(200.));
+    }
+
+    #[test]
+    fn displayed_counters_alternate_between_the_sides_of_the_clock() {
+        i_slint_backend_testing::init_no_event_loop();
+        let showcase = Showcase::new().unwrap();
+        showcase.show().unwrap();
+        assert_counters(&showcase, &["12", "7"], &["3", "99+"]);
+
+        let cases: [(&[i32], &[&str], &[&str]); 6] = [
+            (&[], &[], &[]),
+            (&[0, 0], &[], &[]),
+            (&[5], &[], &["5"]),
+            (&[0, 99, 0, 0, 100, 1], &["99+"], &["99", "1"]),
+            (&[1, 0, 2, 3, 0, 4, 5], &["2", "4"], &["1", "3", "5"]),
+            (&[1, 1000, 2, 1000], &["99+", "99+"], &["1", "2"]),
+        ];
+        for (numbers, left, right) in cases {
+            let counters: Vec<_> = numbers
+                .iter()
+                .map(|&number| Counter {
+                    number,
+                    ..Default::default()
+                })
+                .collect();
+            showcase.set_counters(slint::ModelRc::new(slint::VecModel::from(counters)));
+            assert_counters(&showcase, left, right);
+        }
+
+        // A counter whose number becomes 0 leaves its place to the next ones.
+        let counters = showcase.get_counters();
+        let mut first = counters.row_data(0).unwrap();
+        first.number = 0;
+        counters.set_row_data(0, first);
+        assert_counters(&showcase, &["2"], &["99+", "99+"]);
     }
 
     /// The names of the tabs, in their order.

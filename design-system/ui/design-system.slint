@@ -2,7 +2,7 @@
 
 import { Button, Palette, ScrollView } from "std-widgets.slint";
 
-// The size of the island.
+// The size of the island, at least as wide as this width.
 export global IslandSize {
     out property <length> width: 200px;
     out property <length> height: 24px;
@@ -30,6 +30,12 @@ export enum ItemColor {
     violet,
 }
 
+// A counter of the island, displayed unless its number is 0.
+export struct Counter {
+    icon: image,
+    number: int,
+}
+
 // A tab of the tab widget: an icon, a title or both.
 export struct Tab {
     icon: image,
@@ -52,9 +58,10 @@ export struct KanbanColumn {
     tickets: [Ticket],
 }
 
-// The Body style, of the message of the notification, of the email item, its
-// subject excepted, of the event item, its title excepted, and of the kanban,
-// its titles excepted. The titles of the tabs take it in their own color.
+// The Body style, of the numbers of the counters of the island, of the message
+// of the notification, of the email item, its subject excepted, of the event
+// item, its title excepted, and of the kanban, its titles excepted. The titles
+// of the tabs take it in their own color.
 component Body inherits Text {
     font-family: "Segoe UI Variable Text";
     font-weight: 400;
@@ -71,11 +78,65 @@ export component BodyStrong inherits Body {
     font-weight: 600;
 }
 
+// The place of a counter on one side of the clock, with the space that
+// separates it from its neighbor towards the clock. It has no width while the
+// counter is on the other side or is not displayed.
+component CounterItem inherits Rectangle {
+    in property <[Counter]> counters;
+    // The index of the counter.
+    in property <int> index;
+    in property <bool> left-of-clock;
+
+    property <Counter> counter: root.counters[root.index];
+    // The displayed counters alternate between the two sides of the clock,
+    // from the right one.
+    property <bool> displayed: root.counter.number != 0
+        && (mod(previous.preferred-width / 1px, 2) == 1) == root.left-of-clock;
+
+    width: root.displayed ? content.preferred-width : 0px;
+
+    // Its width counts the displayed counters before this one, 1px each: an
+    // expression of Slint cannot go through a model.
+    previous := HorizontalLayout {
+        for i in root.index: Rectangle {
+            width: root.counters[i].number != 0 ? 1px : 0px;
+        }
+    }
+
+    content := HorizontalLayout {
+        visible: root.displayed;
+        padding-left: root.left-of-clock ? 0px : 12px;
+        padding-right: root.left-of-clock ? 12px : 0px;
+        spacing: 4px;
+
+        VerticalLayout {
+            alignment: center;
+
+            counter-icon := Image {
+                width: 16px;
+                height: 16px;
+                source: root.counter.icon;
+                colorize: Palette.foreground;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            number-text := Body {
+                min-width: self.preferred-width;
+                text: root.counter.number > 99 ? "99+" : root.counter.number;
+            }
+        }
+    }
+}
+
 // The island, centered horizontally at the top of its area. Its children are
 // drawn in front of its background and behind its content: the panel goes
 // there.
 export component Island {
     in property <string> clock;
+    in property <[Counter]> counters;
     in property <bool> reduced;
     in property <bool> panel-displayed;
     // The size of the island in its current form.
@@ -84,10 +145,13 @@ export component Island {
 
     // The panel gives the island its full form back.
     property <bool> reduced-form: root.reduced && !root.panel-displayed;
+    // The clock stays centered: both sides take the width of the wider one.
+    property <length> full-width: max(IslandSize.width,
+        clock-text.width + 2 * max(left-counters.width, right-counters.width) + 2 * 8px);
 
     surface := Rectangle {
         y: 0;
-        width: root.reduced-form ? 64px : IslandSize.width;
+        width: root.reduced-form ? 64px : root.full-width;
         height: root.reduced-form ? 6px : IslandSize.height;
         border-bottom-left-radius: root.reduced-form ? 6px : 8px;
         border-bottom-right-radius: self.border-bottom-left-radius;
@@ -96,11 +160,38 @@ export component Island {
 
     @children
 
-    if !root.reduced-form: clock-text := BodyStrong {
-        y: (IslandSize.height - self.height) / 2;
-        width: IslandSize.width;
-        horizontal-alignment: center;
-        text: root.clock;
+    content := Rectangle {
+        y: 0;
+        height: IslandSize.height;
+        visible: !root.reduced-form;
+
+        // From the farthest counter to the nearest one.
+        left-counters := HorizontalLayout {
+            x: clock-text.x - self.width;
+            width: self.preferred-width;
+
+            for i in root.counters.length: CounterItem {
+                counters: root.counters;
+                index: root.counters.length - 1 - i;
+                left-of-clock: true;
+            }
+        }
+
+        clock-text := BodyStrong {
+            x: (parent.width - self.width) / 2;
+            width: self.preferred-width;
+            text: root.clock;
+        }
+
+        right-counters := HorizontalLayout {
+            x: clock-text.x + clock-text.width;
+            width: self.preferred-width;
+
+            for i in root.counters.length: CounterItem {
+                counters: root.counters;
+                index: i;
+            }
+        }
     }
 }
 

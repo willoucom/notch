@@ -2,7 +2,7 @@
 // notification, working as in the application.
 
 import { Button, CheckBox, ComboBox, GroupBox, LineEdit, Palette, Switch } from "std-widgets.slint";
-import { EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, TabWidget, Theme } from "design-system.slint";
+import { Counter, EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, TabWidget, Theme } from "design-system.slint";
 
 export { Palette, Theme }
 
@@ -93,6 +93,13 @@ export component Showcase inherits Window {
     out property <length> island-height: island.surface-height;
 
     in property <length> main-screen-height;
+
+    in property <[Counter]> counters: [
+        { icon: @image-url("../../assets/email.svg"), number: 3 },
+        { icon: @image-url("../../assets/calendar.svg"), number: 12 },
+        { icon: @image-url("../../assets/kanban.svg"), number: 120 },
+        { icon: @image-url("../../assets/email.svg"), number: 7 },
+    ];
 
     property <bool> island-reduced;
 
@@ -327,6 +334,7 @@ export component Showcase inherits Window {
         width: 100%;
         height: 100%;
         clock: "14:00";
+        counters: root.counters;
         reduced: root.island-reduced;
         panel-displayed: root.panel-displayed;
 
