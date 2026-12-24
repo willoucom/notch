@@ -33,6 +33,10 @@ export component IslandWindow inherits Window {
     height: panel.height;
 
     changed panel-displayed => {
+        if (self.panel-displayed) {
+            // `Home`.
+            tab-widget.current-index = 1;
+        }
         root.panel-displayed-changed(self.panel-displayed);
     }
 
@@ -65,8 +69,6 @@ export component IslandWindow inherits Window {
                     { icon: @image-url("../../assets/options.svg") },
                     { title: "Home" },
                 ];
-                // `Home`.
-                current-index: 1;
 
                 options := Options {
                     visible: tab-widget.current-index == 0;

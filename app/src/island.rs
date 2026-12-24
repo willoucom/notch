@@ -1,6 +1,9 @@
 use std::{rc::Rc, time::Duration};
 
-use slint::{ComponentHandle, PlatformError, Timer};
+use slint::{
+    ComponentHandle, PlatformError, SharedString, Timer,
+    platform::{Key, WindowEvent},
+};
 use windows::{
     Win32::{
         Foundation::SYSTEMTIME,
@@ -36,7 +39,11 @@ pub fn start(system: Rc<dyn System>) -> Result<Option<IslandWindow>, PlatformErr
     let weak = island.as_weak();
     let displaying = system.clone();
     island.on_panel_displayed_changed(move |displayed| {
-        displaying.set_region(&weak.unwrap(), displayed);
+        let island = weak.unwrap();
+        if !displayed {
+            close_list(&island);
+        }
+        displaying.set_region(&island, displayed);
     });
 
     let weak = island.as_weak();
@@ -50,6 +57,15 @@ pub fn start(system: Rc<dyn System>) -> Result<Option<IslandWindow>, PlatformErr
     island.show()?;
     system.place(&island);
     Ok(Some(island))
+}
+
+/// Closes the list of the combo box: Slint keeps it open, and in front, when
+/// the panel is no longer displayed. Without an open list, this does nothing.
+fn close_list(island: &IslandWindow) {
+    let text = SharedString::from(Key::Escape);
+    let window = island.window();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
 }
 
 /// Displays the local time, then again at each second: the clock also follows
