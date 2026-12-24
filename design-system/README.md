@@ -220,7 +220,7 @@ The showcase is the island, the panel and the notification of this document, wor
 - `Kanban` shows two kanbans, `My tickets` then `Tickets of the team`, with the columns and the tickets of the third table below, in this order. The empty text of every column is `No ticket`.
 - `Empty` shows nothing.
 - A right click on the island opens the context menu, with one item, `Quit`, which closes the showcase.
-- The island and the panel are one window of Windows, of the size and the position of the panel. Its window region is the island while the panel is not displayed, the whole window otherwise.
+- The island and the panel are one window of Windows, of the size and the position of the panel. Its window region is the rectangle of the size and the position of the island while the panel is not displayed, the whole window otherwise.
 - The notification is a second window of Windows, of its size and its position, always on top.
 - The windows are not in the taskbar.
 
