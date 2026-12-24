@@ -57,19 +57,27 @@ export component BodyStrong inherits Body {
 // there.
 export component Island {
     in property <string> clock;
+    in property <bool> reduced;
+    in property <bool> panel-displayed;
+    // The size of the island in its current form.
+    out property <length> surface-width: surface.width;
+    out property <length> surface-height: surface.height;
 
-    Rectangle {
+    // The panel gives the island its full form back.
+    property <bool> reduced-form: root.reduced && !root.panel-displayed;
+
+    surface := Rectangle {
         y: 0;
-        width: IslandSize.width;
-        height: IslandSize.height;
-        border-bottom-left-radius: 8px;
-        border-bottom-right-radius: 8px;
+        width: root.reduced-form ? 64px : IslandSize.width;
+        height: root.reduced-form ? 6px : IslandSize.height;
+        border-bottom-left-radius: root.reduced-form ? 6px : 8px;
+        border-bottom-right-radius: self.border-bottom-left-radius;
         background: Palette.background;
     }
 
     @children
 
-    BodyStrong {
+    if !root.reduced-form: clock-text := BodyStrong {
         y: (IslandSize.height - self.height) / 2;
         width: IslandSize.width;
         horizontal-alignment: center;

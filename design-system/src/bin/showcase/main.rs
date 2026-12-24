@@ -34,8 +34,9 @@ slint::include_modules!();
 /// The delay between the click on `Send a notification` and the notification.
 const NOTIFICATION_DELAY: Duration = Duration::from_secs(10);
 
-/// The distance between the island and the notification, in epx.
-const NOTIFICATION_GAP: f32 = 8.;
+/// The distance between the top edge of the main screen and the notification,
+/// in epx.
+const NOTIFICATION_TOP: f32 = 40.;
 
 /// The handle of the window for Windows.
 fn hwnd(window: &Window) -> isize {
@@ -92,19 +93,19 @@ fn prevent_frame_drawing(window: &Window) {
 /// Makes the island the window region while the panel is not displayed, and
 /// the whole window otherwise: outside the window region, the pointer reaches
 /// the windows behind.
-fn set_region(window: &Window, showcase: &Showcase, panel_displayed: bool) {
-    let region = (!panel_displayed).then(|| {
-        let island = showcase.global::<IslandSize>();
+fn set_region(window: &Window, showcase: &Showcase) {
+    let region = (!showcase.get_panel_displayed()).then(|| {
+        let island_width = showcase.get_island_width();
         let scale = window.scale_factor() as f32;
         let physical = |length: f32| (length * scale).round() as i32;
         let width = showcase.window().size().to_logical(scale).width;
-        let left = (width - island.get_width()) / 2.;
+        let left = (width - island_width) / 2.;
         unsafe {
             CreateRectRgn(
                 physical(left),
                 0,
-                physical(left + island.get_width()),
-                physical(island.get_height()),
+                physical(left + island_width),
+                physical(showcase.get_island_height()),
             )
         }
     });
@@ -148,13 +149,13 @@ fn watch_pointer_exit(showcase: &Showcase) {
 /// Displays the notification below the island.
 fn notify(showcase: &Showcase, notification: &NotificationWindow) {
     if !notification.window().is_visible() {
-        // The island is centered in the window of the panel.
+        // The island is centered in the window of the panel, whose top edge
+        // is the one of the main screen.
         let origin = showcase.window().position();
-        let island = showcase.global::<IslandSize>();
         let scale = showcase.window().scale_factor();
         let panel_width = showcase.window().size().width as f32;
         let left = (panel_width - notification.get_notification_width() * scale) / 2.;
-        let top = (island.get_height() + NOTIFICATION_GAP) * scale;
+        let top = NOTIFICATION_TOP * scale;
         notification.window().set_position(PhysicalPosition::new(
             origin.x + left.round() as i32,
             origin.y + top.round() as i32,
@@ -205,11 +206,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let showcase = Showcase::new()?;
     showcase.on_quit(|| slint::quit_event_loop().expect("the event loop runs"));
     let weak = showcase.as_weak();
-    showcase.on_panel_displayed_changed(move |displayed| {
+    showcase.on_panel_displayed_changed(move || {
         let showcase = weak.unwrap();
         showcase
             .window()
-            .with_winit_window(|window| set_region(window, &showcase, displayed))
+            .with_winit_window(|window| set_region(window, &showcase))
             .expect("the window is a winit window");
     });
     let weak = showcase.as_weak();
@@ -222,7 +223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .expect("the window is a winit window");
         window.set_skip_taskbar(true);
         prevent_frame_drawing(&window);
-        set_region(&window, &showcase, false);
+        set_region(&window, &showcase);
         watch_pointer_exit(&showcase);
         let screen = window.primary_monitor().expect("Windows has a main screen");
         let screen_height = screen
@@ -337,6 +338,53 @@ mod tests {
             assert_eq!(switch.accessible_checked(), Some(on));
             assert_eq!(themes(), (theme, theme));
         }
+    }
+
+    #[test]
+    fn switch_reduces_the_island_while_the_panel_is_not_displayed() {
+        let showcase = showcase_on("Controls");
+        let point_at = |y| {
+            showcase.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(470., y),
+            });
+            slint::platform::update_timers_and_animations();
+        };
+        let leave = || {
+            showcase.window().dispatch_event(WindowEvent::PointerExited);
+            slint::platform::update_timers_and_animations();
+        };
+        let island = || {
+            (
+                showcase.get_island_width(),
+                showcase.get_island_height(),
+                elements(&showcase, "Island::clock-text").len(),
+            )
+        };
+        let (full, reduced) = ((200., 32., 1), (64., 6., 0));
+        let switch = ElementHandle::find_by_accessible_label(&showcase, "Reduced island")
+            .next()
+            .unwrap();
+        assert_eq!(switch.accessible_checked(), Some(false));
+
+        switch.mock_single_click(PointerEventButton::Left);
+        slint::platform::update_timers_and_animations();
+        assert_eq!(switch.accessible_checked(), Some(true));
+        assert!(showcase.get_panel_displayed());
+        assert_eq!(island(), full);
+        leave();
+        assert_eq!(island(), reduced);
+
+        // Below the reduced island, then over it.
+        point_at(16.);
+        assert!(!showcase.get_panel_displayed());
+        point_at(3.);
+        assert!(showcase.get_panel_displayed());
+        assert_eq!(island(), full);
+
+        switch.mock_single_click(PointerEventButton::Left);
+        leave();
+        assert_eq!(switch.accessible_checked(), Some(false));
+        assert_eq!(island(), full);
     }
 
     /// The showcase, on a main screen 1080 epx high, the tab of this title
