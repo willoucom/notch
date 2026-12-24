@@ -1,10 +1,11 @@
 # Email
 
-The email domain displays the latest unread emails of the mailboxes of the user. It relies on the [application](../structural/app.md), on the [panel](../structural/panel.md), on the [options](../structural/options.md) and on the [design system](../../design-system/README.md).
+The email domain displays the latest unread emails of the mailboxes of the user, and a notification when a new email arrives. It relies on the [application](../structural/app.md), on the [island](../structural/island.md), on the [panel](../structural/panel.md), on the [options](../structural/options.md) and on the [design system](../../design-system/README.md).
 
 ## Use cases
 
 - The user sees their latest unread emails, all mailboxes together.
+- The user is notified when a new email arrives.
 - The user opens an email in the webmail of its mailbox.
 - The user adds and removes mailboxes.
 
@@ -133,7 +134,7 @@ A check asks the data source for the emails of every Connected mailbox.
 - **A7.** The email domain shall display the emails from the most recent to the oldest. Verification: T13, T14.
 - **A8.** While the reception time of an email is on the current day of the local time, the email domain shall display as its date its reception time, in the time zone of Windows and in the short time format of Windows, without its seconds. Verification: T13.
 - **A9.** While the reception time of an email is not on the current day of the local time, the email domain shall display as its date the day of its reception time, in the time zone of Windows and in the short date format of Windows. Verification: T13.
-- **A10.** If an email has no name of the sender, then the email domain shall display the address of the sender in its place. Verification: T13.
+- **A10.** If an email has no name of the sender, then the email domain shall display the address of the sender in its place. Verification: T13, T24.
 - **A11.** When the user clicks the email item of an email, the email domain shall open its link in the default browser. Verification: T21.
 
 ### Tests
@@ -167,3 +168,78 @@ The tests of this feature follow the rules of the tests of the feature Mailbox. 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | L3 | C8 | Application started; `ada@example.com` Connected; E1 Displayed; E1 read in the webmail since the last check, no other email | 60 seconds pass since the last check | The tab `Email` contains no email item |
+
+## Feature: Notification
+
+### Definition
+
+The notification announces to the user a new email of a Connected mailbox. The feature covers the choice of the announced email and the display of the notification.
+
+### Life cycle
+
+The time of a check is the local time at which the email domain runs it. An email that a successful check of a mailbox provides is new when these three conditions are met:
+
+- an earlier check of this mailbox has succeeded since the mailbox became Connected;
+- the email was not one of the known emails just before the result of the check;
+- the reception time of the email is equal to or later than the time of the last of these earlier successful checks.
+
+The states are:
+
+- **C9.** While none, when a check of a mailbox provides at least one new email, the notification shall be Displayed. Verification: T23, T30, L4, L5, L6, L7.
+- **C10.** While Displayed, when the closing that the design system describes ends, the notification shall be none. Verification: T25.
+
+### Function
+
+#### Data received
+
+The data received are the ones of the feature Email.
+
+#### Rules
+
+The announced email is the email that the notification displays.
+
+- **F16.** When the notification becomes Displayed, the email domain shall take as announced email the most recent of the new emails that the check of the mailbox provides. Verification: T23, T27.
+- **F17.** While the notification is Displayed, when a check of a mailbox provides at least one new email more recent than the announced email, the email domain shall take the most recent of them as announced email. Verification: T28.
+- **F18.** While the notification is Displayed, when a check of a mailbox provides no new email more recent than the announced email, the email domain shall keep the announced email. Verification: T29.
+- **F19.** The notification shall stay in front of the windows of the other applications. Verification: T32.
+- **F20.** The notification shall not appear in the taskbar. Verification: Review.
+- **F21.** The notification shall not appear in the list of windows of Alt+Tab. Verification: Review.
+
+### Display
+
+- **A12.** While Displayed, the notification shall be the notification of the design system, with the name of the sender of the announced email as title and its subject as message. Verification: T23, T28.
+- **A13.** When the user runs the action of the notification, the email domain shall open the link of the announced email in the default browser. Verification: T26.
+- **A14.** The notification shall be in the theme in which the options display the island and the panel. Verification: T31.
+
+### Tests
+
+The tests of this feature follow the rules of the tests of the feature Email, and use its emails. Unless stated otherwise, the application is started, `ada@example.com` and `bob@example.com` are Connected, the last check of each of them succeeded, its time is 2 March 2026 09:59:00, and there is no known email. The test bench also stands in for the order of the windows of Windows. The other emails of the fixed data are:
+
+| Email | Mailbox | Subject | Sender | Reception time, in the time zone of Windows | Link |
+| --- | --- | --- | --- | --- | --- |
+| E7 | `ada@example.com` | `Contract` | `Paul Martin`, `paul@example.com` | 2 March 2026 09:59:20 | `https://example.com/7` |
+| E8 | `ada@example.com` | `Meeting` | `Marie Dupont`, `marie@example.com` | 2 March 2026 09:59:30 | `https://example.com/8` |
+| E9 | `bob@example.com` | `Delivery` | no name, `shop@example.com` | 2 March 2026 09:59:40 | `https://example.com/9` |
+| E10 | `ada@example.com` | `Receipt` | `Tennis club`, `club@example.com` | 2 March 2026 09:59:00 | `https://example.com/10` |
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| T23 | C9, F16, A12 | Notification none; E7 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Contract` |
+| T24 | A10 | Notification none; E9 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
+| T25 | C10 | Notification Displayed; announced email E7 | The user clicks the close button of the notification, and the closing ends | The notification is none; nothing is opened in the default browser |
+| T26 | A13 | Notification Displayed; announced email E7 | The user clicks the notification, outside its close button | `https://example.com/7` is opened in the default browser |
+| T27 | F16 | Notification none; E7 and E8 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Marie Dupont` and the message `Meeting` |
+| T28 | F17, A12 | Notification Displayed; announced email E7 | A check of `bob@example.com` provides E9 | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
+| T29 | F18 | Notification Displayed; announced email E9 | A check of `ada@example.com` provides E7 | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
+| T30 | C9 | Application not started; kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1 and E2 | Start the application | The notification is none |
+| T31 | A14 | Chosen theme Black; notification none; E7 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, in the black theme |
+| T32 | F19 | Notification Displayed; a topmost window `W` of another application, behind the notification | `W` comes to the foreground | The notification is in front of `W` |
+
+### Edge cases
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| L4 | C9 | Notification none; E10 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Tennis club` and the message `Receipt` |
+| L5 | C9 | Notification none; known email E10, still unread | 60 seconds pass since the last check | The notification is none |
+| L6 | C9 | Notification none; known email E1; E1 read in the webmail since the last check; the next check of `ada@example.com` provides E3 | 60 seconds pass since the last check | The notification is none; the tab `Email` contains E3 |
+| L7 | C9 | `ada@example.com` Disconnected; notification none; E7 arrived in the mailbox since the last check | The data source provides an accepted sign-in for `ada@example.com` | The notification is none; the tab `Email` contains E7 |
