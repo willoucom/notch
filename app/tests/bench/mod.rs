@@ -14,7 +14,7 @@ use std::{
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use notch::{
-    IslandWindow, NotificationWindow, Palette, System, Theme,
+    IslandWindow, NotificationWindow, Palette, Screen, System, Theme,
     email::{Check, DataSource, Email, Event, KeptSignIn, SignIn},
     start,
 };
@@ -49,6 +49,9 @@ pub struct Bench {
     /// The order of the windows, from front to back.
     pub order: RefCell<Vec<Stacked>>,
     foreground_came: RefCell<Option<Box<dyn Fn()>>>,
+    /// The screen of the full-screen application, if there is one.
+    pub full_screen_application: Cell<Option<Screen>>,
+    full_screen_changed: RefCell<Option<Box<dyn Fn()>>>,
     /// The window region holds the panel, not only the island.
     pub panel_in_region: Cell<bool>,
     pub stopped: Cell<bool>,
@@ -77,9 +80,9 @@ pub struct Bench {
 impl Bench {
     /// No other instance; local time 2 March 2026 09:05:30; short time format
     /// `HH:mm`; short date format `dd/MM/yyyy`; settings file and its folder
-    /// absent; startup entry absent; app mode light; no kept sign-in; a data
-    /// source without email, whose unread counts are 0, which answers the
-    /// checks.
+    /// absent; startup entry absent; app mode light; no full-screen
+    /// application; no kept sign-in; a data source without email, whose unread
+    /// counts are 0, which answers the checks.
     pub fn new() -> Rc<Self> {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
@@ -90,6 +93,8 @@ impl Bench {
             short_date_format: "dd/MM/yyyy",
             order: RefCell::default(),
             foreground_came: RefCell::default(),
+            full_screen_application: Cell::new(None),
+            full_screen_changed: RefCell::default(),
             panel_in_region: Cell::new(false),
             stopped: Cell::new(false),
             settings_file: absent_settings_file(),
@@ -137,6 +142,16 @@ impl Bench {
         let came = self.foreground_came.borrow();
         came.as_ref()
             .expect("the application watches the foreground window")();
+    }
+
+    /// The full-screen application becomes the one of this screen, or none.
+    pub fn change_full_screen_application(&self, screen: Option<Screen>) {
+        self.full_screen_application.set(screen);
+        let changed = self.full_screen_changed.borrow();
+        changed
+            .as_ref()
+            .expect("the application watches the full-screen application")();
+        update_timers_and_animations();
     }
 
     /// The data source provides this event.
@@ -259,6 +274,14 @@ impl System for Bench {
 
     fn watch_foreground(&self, came: Box<dyn Fn()>) {
         self.foreground_came.replace(Some(came));
+    }
+
+    fn full_screen_application(&self) -> Option<Screen> {
+        self.full_screen_application.get()
+    }
+
+    fn watch_full_screen(&self, changed: Box<dyn Fn()>) {
+        self.full_screen_changed.replace(Some(changed));
     }
 
     fn watch_resume(&self, resumed: Box<dyn Fn()>) {
@@ -401,6 +424,15 @@ pub fn clock(island: &IslandWindow) -> Vec<String> {
     labels(&texts)
 }
 
+/// Whether the island has the form of the reduced island.
+pub fn is_reduced(island: &IslandWindow) -> bool {
+    match (island.get_island_height(), clock(island).len()) {
+        (6., 0) => true,
+        (24., 1) => false,
+        form => panic!("the island has no form of the design system: {form:?}"),
+    }
+}
+
 /// The numbers of the counters that the island displays, each one with an icon.
 pub fn counters(island: &IslandWindow) -> Vec<String> {
     let icons = ElementHandle::find_by_element_id(island, "CounterItem::counter-icon");
@@ -419,9 +451,9 @@ pub fn right_click(island: &IslandWindow) {
         .mock_single_click(PointerEventButton::Right);
 }
 
-/// Moves the pointer over the island.
+/// Moves the pointer over the island, reduced or not.
 pub fn point_at_island(island: &IslandWindow) {
-    move_pointer(island, 470., 16.);
+    move_pointer(island, 470., 3.);
 }
 
 /// Moves the pointer over the panel, outside the island.

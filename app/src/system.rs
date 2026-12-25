@@ -5,6 +5,13 @@ use windows::Win32::Foundation::SYSTEMTIME;
 
 use crate::{IslandWindow, NotificationWindow, email::KeptSignIn};
 
+/// A screen of Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Main,
+    Other,
+}
+
 /// What the application receives from Windows, and what it asks of Windows.
 pub trait System {
     /// Makes this instance the only one of its version of the application;
@@ -57,6 +64,11 @@ pub trait System {
     /// Calls `came` each time a window of another application comes to the
     /// foreground.
     fn watch_foreground(&self, came: Box<dyn Fn()>);
+    /// The screen that the window of the application in the foreground covers
+    /// in full screen, if it covers one.
+    fn full_screen_application(&self) -> Option<Screen>;
+    /// Calls `changed` each time the full-screen application may have changed.
+    fn watch_full_screen(&self, changed: Box<dyn Fn()>);
     /// Calls `resumed` each time the computer resumes from sleep.
     fn watch_resume(&self, resumed: Box<dyn Fn()>);
     /// Calls `returned` each time the computer gets access to the Internet

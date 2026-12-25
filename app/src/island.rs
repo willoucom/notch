@@ -6,7 +6,7 @@ use slint::{
 };
 
 use crate::{
-    IslandWindow, System,
+    IslandWindow, Screen, System,
     email::{self, DataSource, EmailDomain},
     format, options,
 };
@@ -51,7 +51,7 @@ pub fn start(
 
     let weak = island.as_weak();
     let resizing = system.clone();
-    island.on_island_width_changed(move || {
+    island.on_island_size_changed(move || {
         let island = weak.unwrap();
         resizing.set_region(&island, island.get_panel_displayed());
     });
@@ -69,9 +69,24 @@ pub fn start(
         }
     }));
 
+    let weak = island.as_weak();
+    let watching = system.clone();
+    system.watch_full_screen(Box::new(move || {
+        if let Some(island) = weak.upgrade() {
+            update_full_screen(&island, &*watching);
+        }
+    }));
+    update_full_screen(&island, &*system);
+
     island.show()?;
     system.place(&island);
     Ok(Some(island))
+}
+
+/// Tells the island whether a full-screen application is on the main screen.
+fn update_full_screen(island: &IslandWindow, system: &dyn System) {
+    let on_main_screen = system.full_screen_application() == Some(Screen::Main);
+    island.set_full_screen_application(on_main_screen);
 }
 
 /// Closes the list of the combo box: Slint keeps it open, and in front, when

@@ -16,5 +16,5 @@ mod windows_system;
 slint::include_modules!();
 
 pub use island::start;
-pub use system::System;
+pub use system::{Screen, System};
 pub use windows_system::{WindowsSystem, window_attributes};

@@ -18,6 +18,8 @@ export component IslandWindow inherits Window {
     // open, only it tells that the pointer is over the panel: the list keeps
     // the pointer for itself.
     in property <bool> pointer-inside;
+    // Whether a full-screen application is on the main screen.
+    in property <bool> full-screen-application;
     out property <length> island-width: island.surface-width;
     out property <length> island-height: island.surface-height;
     out property <int> theme <=> options.theme;
@@ -25,7 +27,7 @@ export component IslandWindow inherits Window {
     in-out property <bool> permanent-reduction <=> options.permanent-reduction;
 
     callback panel-displayed-changed(bool);
-    callback island-width-changed();
+    callback island-size-changed();
     callback theme-selected <=> options.theme-selected;
     callback startup-changed <=> options.startup-changed;
     callback permanent-reduction-changed <=> options.permanent-reduction-changed;
@@ -50,9 +52,13 @@ export component IslandWindow inherits Window {
         root.panel-displayed-changed(self.panel-displayed);
     }
 
-    // The clock and the counters give the island its width.
+    // The clock, the counters and the reduction give the island its size.
     changed island-width => {
-        root.island-width-changed();
+        root.island-size-changed();
+    }
+
+    changed island-height => {
+        root.island-size-changed();
     }
 
     changed pointer-inside => {
@@ -71,6 +77,8 @@ export component IslandWindow inherits Window {
         width: 100%;
         height: 100%;
         clock: root.clock;
+        reduced: root.permanent-reduction || root.full-screen-application;
+        panel-displayed: root.panel-displayed;
         // The island does not display a counter whose number is 0.
         counters: [
             { icon: @image-url("../../assets/email.svg"), number: EmailDisplay.unread-total },

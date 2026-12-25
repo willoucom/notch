@@ -25,10 +25,13 @@ use windows::{
     Win32::{
         Foundation::{
             ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, FILETIME, GetLastError, HANDLE, HWND,
-            LPARAM, LRESULT, SYSTEMTIME, WPARAM,
+            LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM,
         },
         Globalization::{GetLocaleInfoEx, LOCALE_SSHORTDATE, LOCALE_SSHORTTIME},
-        Graphics::Gdi::{CreateRectRgn, SetWindowRgn},
+        Graphics::Gdi::{
+            CreateRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            MonitorFromWindow, SetWindowRgn,
+        },
         NetworkManagement::IpHelper::NotifyNetworkConnectivityHintChange,
         Networking::WinSock::{
             NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintInternetAccess,
@@ -41,11 +44,13 @@ use windows::{
             Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx},
         },
         UI::{
-            Accessibility::{HWINEVENTHOOK, SetWinEventHook},
+            Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
-                DEVICE_NOTIFY_CALLBACK, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
-                GWLP_HWNDPARENT, GetWindowLongPtrW, HWND_TOPMOST, PBT_APMRESUMEAUTOMATIC,
+                CHILDID_SELF, DEVICE_NOTIFY_CALLBACK, EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GWLP_HWNDPARENT, GetClassNameW,
+                GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+                HWND_TOPMOST, IsZoomed, MONITORINFOF_PRIMARY, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
                 STYLESTRUCT, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
                 SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINEVENT_OUTOFCONTEXT,
                 WINEVENT_SKIPOWNPROCESS, WM_NCACTIVATE, WM_STYLECHANGING, WS_CAPTION,
@@ -56,7 +61,7 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{IslandWindow, NotificationWindow, System, credentials, email::KeptSignIn};
+use crate::{IslandWindow, NotificationWindow, Screen, System, credentials, email::KeptSignIn};
 
 /// Whether this is the development version: Cargo enables the debug assertions
 /// in its `dev` profile, and not in its `release` profile.
@@ -77,6 +82,17 @@ const STARTUP_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 /// The distance between the top edge of the main screen and the notification,
 /// in epx.
 const NOTIFICATION_TOP: f32 = 32.;
+
+/// The classes of the windows of Windows itself that can cover a screen: the
+/// desktop, the views of the open windows, then the start menu, the search and
+/// the lock screen. In the foreground, the window of an application of the
+/// Microsoft Store has another class, the one of its frame.
+const SHELL_CLASSES: [&str; 4] = [
+    "Progman",
+    "WorkerW",
+    "XamlExplorerHostIslandWindow",
+    "Windows.UI.Core.CoreWindow",
+];
 
 /// The attributes with which the application creates each of its windows.
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
@@ -318,6 +334,66 @@ impl System for WindowsSystem {
         );
     }
 
+    fn full_screen_application(&self) -> Option<Screen> {
+        let window = unsafe { GetForegroundWindow() };
+        // Windows has no foreground window while the focus changes, and the
+        // one it had can be closed at any time.
+        if window.is_invalid() || SHELL_CLASSES.contains(&class_name(window).as_str()) {
+            return None;
+        }
+        let mut place = RECT::default();
+        unsafe { GetWindowRect(window, &mut place) }.ok()?;
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            GetMonitorInfoW(
+                MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                &mut monitor,
+            )
+        }
+        .ok()
+        .ok()?;
+        let screen = monitor.rcMonitor;
+        let covers = place.left <= screen.left
+            && place.top <= screen.top
+            && place.right >= screen.right
+            && place.bottom >= screen.bottom;
+        // The borders of a maximized window are outside the screen: without a
+        // taskbar, it covers the screen, but it is not in full screen.
+        let maximized = unsafe { IsZoomed(window) }.as_bool() && place != screen;
+        if !covers || maximized {
+            None
+        } else if monitor.dwFlags & MONITORINFOF_PRIMARY != 0 {
+            Some(Screen::Main)
+        } else {
+            Some(Screen::Other)
+        }
+    }
+
+    fn watch_full_screen(&self, changed: Box<dyn Fn()>) {
+        FULL_SCREEN_CHANGED.set(Some(changed));
+        // The windows of this process too: when one of them comes to the
+        // foreground, the full-screen application leaves it.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(foreground_changed),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        assert!(
+            !hook.is_invalid(),
+            "Windows lets the application watch the foreground window"
+        );
+        watch_foreground_place();
+    }
+
     fn watch_resume(&self, resumed: Box<dyn Fn()>) {
         RESUMED.set(Some(resumed));
         // Never freed: Windows calls the callback until the process ends.
@@ -364,6 +440,10 @@ thread_local! {
     static CREATING_NOTIFICATION: Cell<bool> = const { Cell::new(false) };
     /// The callback of `watch_foreground`: a hook of Windows carries no data.
     static FOREGROUND_CAME: Callback = const { RefCell::new(None) };
+    /// The callback of `watch_full_screen`.
+    static FULL_SCREEN_CHANGED: Callback = const { RefCell::new(None) };
+    /// The hook of `watch_foreground_place`.
+    static PLACE_HOOK: Cell<HWINEVENTHOOK> = const { Cell::new(HWINEVENTHOOK(ptr::null_mut())) };
     /// The callback of `watch_resume`, which Windows does not call from the
     /// thread of the event loop.
     static RESUMED: Callback = const { RefCell::new(None) };
@@ -433,6 +513,82 @@ unsafe extern "system" fn foreground_came(
             came();
         }
     });
+}
+
+unsafe extern "system" fn foreground_changed(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    watch_foreground_place();
+    full_screen_changed();
+}
+
+unsafe extern "system" fn place_changed(
+    _: HWINEVENTHOOK,
+    _: u32,
+    window: HWND,
+    object: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
+    // Windows also gives the moves of the caret and of the controls.
+    if object == OBJID_WINDOW.0
+        && child == CHILDID_SELF as i32
+        && window == unsafe { GetForegroundWindow() }
+    {
+        full_screen_changed();
+    }
+}
+
+fn full_screen_changed() {
+    FULL_SCREEN_CHANGED.with_borrow(|changed| {
+        if let Some(changed) = changed {
+            changed();
+        }
+    });
+}
+
+/// Watches the place of the windows of the process in the foreground, in place
+/// of the previous one: an application enters and leaves full screen without
+/// leaving the foreground. The hook is limited to this process, because Windows
+/// gives the moves of every object, the pointer included.
+fn watch_foreground_place() {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
+    let hook = if process == 0 {
+        // No foreground window: 0 would watch every process.
+        HWINEVENTHOOK::default()
+    } else {
+        unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(place_changed),
+                process,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        }
+    };
+    let previous = PLACE_HOOK.replace(hook);
+    if !previous.is_invalid() {
+        // It fails only when Windows has already removed the hook.
+        let _ = unsafe { UnhookWinEvent(previous) };
+    }
+}
+
+fn class_name(window: HWND) -> String {
+    // The longest name that Windows accepts, with its final zero.
+    let mut name = [0u16; 257];
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..length as usize])
 }
 
 /// Makes the window a tool window, which Alt+Tab does not list.
