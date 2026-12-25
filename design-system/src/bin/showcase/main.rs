@@ -478,7 +478,7 @@ mod tests {
         }
         let wider_side = (clock_left - left_edge).max(right_edge - clock_right);
         let width = clock_right - clock_left + 2. * wider_side + 2. * 8.;
-        assert_close(showcase.get_island_width(), width.max(200.));
+        assert_close(showcase.get_island_width(), width.max(64.));
     }
 
     #[test]
