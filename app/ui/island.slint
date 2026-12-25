@@ -22,11 +22,13 @@ export component IslandWindow inherits Window {
     out property <length> island-height: island.surface-height;
     out property <int> theme <=> options.theme;
     in-out property <bool> startup <=> options.startup;
+    in-out property <bool> permanent-reduction <=> options.permanent-reduction;
 
     callback panel-displayed-changed(bool);
     callback island-width-changed();
     callback theme-selected <=> options.theme-selected;
     callback startup-changed <=> options.startup-changed;
+    callback permanent-reduction-changed <=> options.permanent-reduction-changed;
     callback quit();
 
     public function choose-theme(index: int) {

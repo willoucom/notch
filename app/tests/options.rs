@@ -11,6 +11,10 @@ use bench::{
 use i_slint_backend_testing::AccessibleRole;
 use slint::language::ColorScheme;
 
+/// The texts of the switches.
+const STARTUP: &str = "Start with Windows";
+const REDUCED: &str = "Reduced island";
+
 /// The share mode of Windows that lets the other handles only read the file.
 const FILE_SHARE_READ: u32 = 1;
 
@@ -35,7 +39,7 @@ fn assert_start(
 }
 
 #[test]
-fn t1_the_options_are_the_group_boxes_of_the_theme_and_of_the_startup() {
+fn t1_the_options_are_the_group_boxes_of_the_theme_of_the_startup_and_of_the_island() {
     let bench = Bench::new();
     bench.write_settings(r#"{"theme": "auto", "startup": true}"#);
     set_app_mode(ColorScheme::Dark);
@@ -49,19 +53,21 @@ fn t1_the_options_are_the_group_boxes_of_the_theme_and_of_the_startup() {
         .query_descendants()
         .match_accessible_role(AccessibleRole::Groupbox)
         .find_all();
-    assert_eq!(labels(&group_boxes)[..2], ["Theme", "Startup"]);
+    assert_eq!(labels(&group_boxes)[..3], ["Theme", "Startup", "Island"]);
     let in_group_box = group_boxes[0]
         .query_descendants()
         .match_accessible_role(AccessibleRole::Combobox)
         .find_all();
     assert_eq!(in_group_box.len(), 1);
     assert_eq!(combo_boxes(&island).len(), 1);
-    let in_group_box = group_boxes[1]
-        .query_descendants()
-        .match_accessible_role(AccessibleRole::Switch)
-        .find_all();
-    assert_eq!(labels(&in_group_box), ["Start with Windows"]);
-    assert_eq!(switches(&island).len(), 1);
+    for (group_box, text) in [(&group_boxes[1], STARTUP), (&group_boxes[2], REDUCED)] {
+        let in_group_box = group_box
+            .query_descendants()
+            .match_accessible_role(AccessibleRole::Switch)
+            .find_all();
+        assert_eq!(labels(&in_group_box), [text]);
+    }
+    assert_eq!(switches(&island).len(), 2);
     assert_eq!(selected_item(&island), "Auto");
     open_list(&island);
     assert_eq!(
@@ -140,7 +146,7 @@ fn t8_the_automatic_start_of_the_settings_file_writes_the_startup_entry() {
     let island = bench.start().unwrap();
 
     open_options(&island);
-    assert!(switch_is_on(&island));
+    assert!(switch_is_on(&island, STARTUP));
     assert!(bench.startup_entry.get());
 }
 
@@ -153,7 +159,7 @@ fn t9_no_automatic_start_in_the_settings_file_deletes_the_startup_entry() {
     let island = bench.start().unwrap();
 
     open_options(&island);
-    assert!(!switch_is_on(&island));
+    assert!(!switch_is_on(&island, STARTUP));
     assert!(!bench.startup_entry.get());
 }
 
@@ -165,9 +171,9 @@ fn t10_the_switch_turned_off_is_saved_and_deletes_the_startup_entry() {
     assert!(bench.startup_entry.get());
     open_options(&island);
 
-    click_switch(&island);
+    click_switch(&island, STARTUP);
 
-    assert!(!switch_is_on(&island));
+    assert!(!switch_is_on(&island, STARTUP));
     assert!(!bench.startup_entry.get());
     let settings = bench.saved_settings();
     assert_eq!(settings["theme"], "dark");
@@ -182,13 +188,65 @@ fn t11_the_switch_turned_on_is_saved_and_writes_the_startup_entry() {
     assert!(!bench.startup_entry.get());
     open_options(&island);
 
-    click_switch(&island);
+    click_switch(&island, STARTUP);
 
-    assert!(switch_is_on(&island));
+    assert!(switch_is_on(&island, STARTUP));
     assert!(bench.startup_entry.get());
     let settings = bench.saved_settings();
     assert_eq!(settings["theme"], "dark");
     assert_eq!(settings["startup"], true);
+}
+
+#[test]
+fn t12_the_permanent_reduction_of_the_settings_file_is_on() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "auto", "startup": false, "reduced": true}"#);
+
+    let island = bench.start().unwrap();
+
+    open_options(&island);
+    assert!(switch_is_on(&island, REDUCED));
+}
+
+#[test]
+fn t13_the_permanent_reduction_of_the_settings_file_is_off() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "auto", "startup": false, "reduced": false}"#);
+
+    let island = bench.start().unwrap();
+
+    open_options(&island);
+    assert!(!switch_is_on(&island, REDUCED));
+}
+
+/// Starts the application on this permanent reduction, changes the switch, and
+/// checks the switch and the settings file.
+fn assert_reduction_changed(before: bool, after: bool) {
+    let bench = Bench::new();
+    bench.write_settings(&format!(
+        r#"{{"theme": "dark", "startup": false, "reduced": {before}}}"#
+    ));
+    let island = bench.start().unwrap();
+    open_options(&island);
+    assert_eq!(switch_is_on(&island, REDUCED), before);
+
+    click_switch(&island, REDUCED);
+
+    assert_eq!(switch_is_on(&island, REDUCED), after);
+    let settings = bench.saved_settings();
+    assert_eq!(settings["theme"], "dark");
+    assert_eq!(settings["startup"], false);
+    assert_eq!(settings["reduced"], after);
+}
+
+#[test]
+fn t14_the_permanent_reduction_turned_on_is_saved() {
+    assert_reduction_changed(false, true);
+}
+
+#[test]
+fn t15_the_permanent_reduction_turned_off_is_saved() {
+    assert_reduction_changed(true, false);
 }
 
 #[test]
@@ -202,7 +260,8 @@ fn l1_an_absent_settings_file_gives_auto_and_the_automatic_start() {
     assert_eq!(theme(&island), "dark");
     open_options(&island);
     assert_eq!(selected_item(&island), "Auto");
-    assert!(switch_is_on(&island));
+    assert!(switch_is_on(&island, STARTUP));
+    assert!(!switch_is_on(&island, REDUCED));
 }
 
 #[test]
@@ -224,13 +283,15 @@ fn l2_a_settings_file_that_cannot_be_read_gives_auto_and_the_automatic_start() {
     assert_eq!(theme(&island), "dark");
     open_options(&island);
     assert_eq!(selected_item(&island), "Auto");
-    assert!(switch_is_on(&island));
+    assert!(switch_is_on(&island, STARTUP));
+    assert!(!switch_is_on(&island, REDUCED));
 }
 
 #[test]
 fn l3_a_settings_file_that_is_not_json_gives_auto_and_the_automatic_start() {
     let island = assert_start(r#"{"theme":"#, ColorScheme::Dark, "Auto", "dark");
-    assert!(switch_is_on(&island));
+    assert!(switch_is_on(&island, STARTUP));
+    assert!(!switch_is_on(&island, REDUCED));
 }
 
 #[test]
@@ -283,7 +344,7 @@ fn l7_an_automatic_start_that_is_not_a_boolean_gives_on() {
     let island = bench.start().unwrap();
 
     open_options(&island);
-    assert!(switch_is_on(&island));
+    assert!(switch_is_on(&island, STARTUP));
 }
 
 #[test]
@@ -300,10 +361,43 @@ fn l8_the_automatic_start_is_kept_when_the_settings_file_cannot_be_written() {
     open_options(&island);
     let texts = displayed_texts(&island);
 
-    click_switch(&island);
+    click_switch(&island, STARTUP);
 
     assert_eq!(bench.saved_settings()["startup"], true);
-    assert!(!switch_is_on(&island));
+    assert!(!switch_is_on(&island, STARTUP));
+    // No message: the texts are the same as before.
+    assert_eq!(displayed_texts(&island), texts);
+}
+
+#[test]
+fn l9_a_permanent_reduction_that_is_not_a_boolean_gives_off() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "dark", "startup": false, "reduced": "no"}"#);
+
+    let island = bench.start().unwrap();
+
+    open_options(&island);
+    assert!(!switch_is_on(&island, REDUCED));
+}
+
+#[test]
+fn l10_the_permanent_reduction_is_kept_when_the_settings_file_cannot_be_written() {
+    let bench = Bench::new();
+    bench.write_settings(r#"{"theme": "light", "startup": false, "reduced": false}"#);
+    // While this handle is open, Windows only lets the file be read.
+    let _handle = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&bench.settings_file)
+        .unwrap();
+    let island = bench.start().unwrap();
+    open_options(&island);
+    let texts = displayed_texts(&island);
+
+    click_switch(&island, REDUCED);
+
+    assert_eq!(bench.saved_settings()["reduced"], false);
+    assert!(switch_is_on(&island, REDUCED));
     // No message: the texts are the same as before.
     assert_eq!(displayed_texts(&island), texts);
 }

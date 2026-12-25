@@ -497,14 +497,22 @@ pub fn switches(island: &IslandWindow) -> Vec<ElementHandle> {
         .find_all()
 }
 
-/// Whether the switch is on.
-pub fn switch_is_on(island: &IslandWindow) -> bool {
-    switches(island)[0].accessible_checked().unwrap()
+/// The switch with this text.
+fn switch(island: &IslandWindow, text: &str) -> ElementHandle {
+    switches(island)
+        .into_iter()
+        .find(|switch| switch.accessible_label().unwrap() == text)
+        .expect("the panel has the switch")
 }
 
-/// Turns the switch on or off.
-pub fn click_switch(island: &IslandWindow) {
-    switches(island)[0].mock_single_click(PointerEventButton::Left);
+/// Whether the switch with this text is on.
+pub fn switch_is_on(island: &IslandWindow, text: &str) -> bool {
+    switch(island, text).accessible_checked().unwrap()
+}
+
+/// Turns the switch with this text on or off.
+pub fn click_switch(island: &IslandWindow, text: &str) {
+    switch(island, text).mock_single_click(PointerEventButton::Left);
     update_timers_and_animations();
 }
 

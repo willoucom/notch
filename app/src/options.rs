@@ -12,8 +12,9 @@ const THEMES: [&str; 4] = ["auto", "light", "dark", "black"];
 /// The index of `auto` in `THEMES`.
 const AUTO: usize = 0;
 
-/// Gives the application the theme and the automatic start of the settings
-/// file, then keeps in this file the ones that the user chooses.
+/// Gives the application the theme, the automatic start and the permanent
+/// reduction of the settings file, then keeps in this file the ones that the
+/// user chooses.
 pub fn start(island: &IslandWindow, notification: &NotificationWindow, system: Rc<dyn System>) {
     let file = system.settings_file();
     let settings = read_settings(&file);
@@ -21,6 +22,7 @@ pub fn start(island: &IslandWindow, notification: &NotificationWindow, system: R
     share_theme(island, notification);
     island.set_startup(settings["startup"].as_bool().unwrap_or(true));
     update_startup_entry(island, &*system);
+    island.set_permanent_reduction(settings["reduced"].as_bool().unwrap_or(false));
 
     let weak = island.as_weak();
     let weak_notification = notification.as_weak();
@@ -32,11 +34,15 @@ pub fn start(island: &IslandWindow, notification: &NotificationWindow, system: R
     });
 
     let weak = island.as_weak();
+    let startup_file = file.clone();
     island.on_startup_changed(move || {
         let island = weak.unwrap();
-        save(&island, &file);
+        save(&island, &startup_file);
         update_startup_entry(&island, &*system);
     });
+
+    let weak = island.as_weak();
+    island.on_permanent_reduction_changed(move || save(&weak.unwrap(), &file));
 }
 
 /// Gives the notification the theme of the island and of the panel: each window
@@ -77,6 +83,7 @@ fn save(island: &IslandWindow, file: &Path) {
     let settings = json!({
         "theme": THEMES[island.get_theme() as usize],
         "startup": island.get_startup(),
+        "reduced": island.get_permanent_reduction(),
     });
     // A file that cannot be written changes nothing for the user: the options
     // are kept until the application stops.
