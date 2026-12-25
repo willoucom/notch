@@ -45,6 +45,7 @@ use windows::{
         },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
+            HiDpi::GetDpiForWindow,
             Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
                 CHILDID_SELF, DEVICE_NOTIFY_CALLBACK, EVENT_OBJECT_LOCATIONCHANGE,
@@ -52,9 +53,9 @@ use windows::{
                 GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
                 HWND_TOPMOST, IsZoomed, MONITORINFOF_PRIMARY, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
                 STYLESTRUCT, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINEVENT_OUTOFCONTEXT,
-                WINEVENT_SKIPOWNPROCESS, WM_NCACTIVATE, WM_STYLECHANGING, WS_CAPTION,
-                WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+                SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, USER_DEFAULT_SCREEN_DPI,
+                WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_NCACTIVATE,
+                WM_STYLECHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -241,14 +242,17 @@ impl System for WindowsSystem {
             window.set_skip_taskbar(true);
             hide_from_alt_tab(hwnd(&window));
             prevent_frame_drawing(hwnd(&window));
-            set_window_region(&window, &island, false);
-            watch_pointer(&island);
-            let screen = window.primary_monitor().expect("Windows has a main screen");
-            let width = island.window().size().width as i32;
-            let x = screen.position().x + (screen.size().width as i32 - width) / 2;
-            island
-                .window()
-                .set_position(PhysicalPosition::new(x, screen.position().y));
+            fit_main_screen(&window, &island);
+            let weak = island.as_weak();
+            PLACE_CHANGED.set(Some(Box::new(move || {
+                if let Some(island) = weak.upgrade() {
+                    island
+                        .window()
+                        .with_winit_window(|window| fit_main_screen(window, &island));
+                }
+            })));
+            watch_window(&island);
+            watch_screens(hwnd(&window));
         })
         .expect("the event loop is available");
     }
@@ -440,6 +444,9 @@ thread_local! {
     static CREATING_NOTIFICATION: Cell<bool> = const { Cell::new(false) };
     /// The callback of `watch_foreground`: a hook of Windows carries no data.
     static FOREGROUND_CAME: Callback = const { RefCell::new(None) };
+    /// Fits the island to the main screen again: the messages of Windows carry
+    /// no data of the application.
+    static PLACE_CHANGED: Callback = const { RefCell::new(None) };
     /// The callback of `watch_full_screen`.
     static FULL_SCREEN_CHANGED: Callback = const { RefCell::new(None) };
     /// The hook of `watch_foreground_place`.
@@ -667,11 +674,34 @@ fn prevent_frame_drawing(hwnd: HWND) {
     );
 }
 
+/// Fits the island to the main screen each time the screens change: their
+/// number, their resolution or which one is the main screen.
+fn watch_screens(hwnd: HWND) {
+    unsafe extern "system" fn handle_message(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        if message == WM_DISPLAYCHANGE {
+            call_from_event_loop(&PLACE_CHANGED);
+        }
+        unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+    }
+    assert!(
+        unsafe { SetWindowSubclass(hwnd, Some(handle_message), 0, 0) }.as_bool(),
+        "Windows lets the window handle its messages"
+    );
+}
+
 /// Tells Slint each time the pointer leaves the window: Slint ignores it while
 /// it believes a button pressed, and the context menu can keep for itself the
 /// release of the right button that opened it. Tells the island too, whether
-/// the pointer enters or leaves.
-fn watch_pointer(island: &IslandWindow) {
+/// the pointer enters or leaves. Fits the island to the main screen each time
+/// Windows moves the window, or changes its size or its scale.
+fn watch_window(island: &IslandWindow) {
     let weak = island.as_weak();
     island.window().on_winit_window_event(move |_, event| {
         let Some(island) = weak.upgrade() else {
@@ -694,10 +724,37 @@ fn watch_pointer(island: &IslandWindow) {
                     }
                 });
             }
+            // Once the event is over: Slint has then taken the new size and
+            // the new scale.
+            WindowEvent::Moved(_)
+            | WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. } => call_from_event_loop(&PLACE_CHANGED),
             _ => {}
         }
         EventResult::Propagate
     });
+}
+
+/// Centers the window at the top of the main screen, and adapts the window
+/// region to its scale.
+fn fit_main_screen(window: &Window, island: &IslandWindow) {
+    let scale =
+        f64::from(unsafe { GetDpiForWindow(hwnd(window)) }) / f64::from(USER_DEFAULT_SCREEN_DPI);
+    // Windows has not given its new scale to the window yet: a move would make
+    // the window keep the wrong one. The change of scale calls this function
+    // again.
+    if window.scale_factor() != scale {
+        return;
+    }
+    set_window_region(window, island, island.get_panel_displayed());
+    let screen = window.primary_monitor().expect("Windows has a main screen");
+    let width = island.window().size().width as i32;
+    let x = screen.position().x + (screen.size().width as i32 - width) / 2;
+    let place = PhysicalPosition::new(x, screen.position().y);
+    // Each move calls this function again.
+    if island.window().position() != place {
+        island.window().set_position(place);
+    }
 }
 
 /// Makes the island the window region while the panel is not displayed, and

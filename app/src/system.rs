@@ -42,8 +42,8 @@ pub trait System {
     fn delete_sign_in(&self, address: &str);
     /// Opens the URL in the default browser.
     fn open_in_browser(&self, url: &str);
-    /// Places the island at the top of the main screen, out of the taskbar
-    /// and of Alt+Tab.
+    /// Places the island at the top of the main screen, and keeps it there when
+    /// the screens change, out of the taskbar and of Alt+Tab.
     fn place(&self, island: &IslandWindow);
     /// Reduces the window to the island while the panel is not displayed:
     /// outside the island, the pointer reaches the windows behind.
