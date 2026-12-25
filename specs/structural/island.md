@@ -1,6 +1,6 @@
 # Island
 
-The island displays the clock at the top of the main screen of Windows, from the start of the application until the user quits it. It relies on the [application](app.md) and on the [design system](../../design-system/README.md).
+The island displays the clock at the top of the main screen of Windows, from the start of the application until the user quits it. It relies on the [application](app.md), on the [options](options.md) and on the [design system](../../design-system/README.md).
 
 ## Life cycle
 
@@ -15,6 +15,8 @@ The island displays the clock at the top of the main screen of Windows, from the
 | --- | --- | --- |
 | Local time | The clock of Windows, in the time zone of Windows | A date and a time, to the second |
 | Short time format | The regional settings of Windows | Any short time format that Windows accepts |
+| Full-screen application | Windows | The application in the foreground, when its window covers a whole screen, in borderless or exclusive full screen, with this screen: the main screen or another one; none otherwise |
+| Permanent reduction | The [options](options.md) | On, off |
 
 ### Rules
 
@@ -24,10 +26,12 @@ The island displays the clock at the top of the main screen of Windows, from the
 - **F4.** The island shall not appear in the taskbar. Verification: Review.
 - **F5.** The island shall not appear in the list of windows of Alt+Tab. Verification: Review.
 - **F6.** When the island becomes none, the application shall stop. Verification: T4.
+- **F7.** While the permanent reduction is on or a full-screen application is on the main screen, the island shall be reduced. Verification: T6, T8, T9, T10.
+- **F8.** While the permanent reduction is off and no full-screen application is on the main screen, the island shall not be reduced. Verification: T7, T11, T12.
 
 ## Display
 
-- **A1.** While Displayed, the island shall be the island of the design system. Verification: Review.
+- **A1.** While Displayed, the island shall be the island of the design system, in the form of its reduced island when it is reduced. Verification: Review.
 - **A2.** While Displayed, when the user right-clicks the island, the island shall open the context menu of the design system, with one item: `Quit`. Verification: T3.
 
 ## Tests
@@ -41,3 +45,10 @@ The test bench sets the data received, and stands in for the context menu and fo
 | T3 | A2 | Island Displayed | The user right-clicks the island | The context menu is open, with the single item `Quit` |
 | T4 | C2, F6 | Island Displayed; context menu open | The user selects `Quit` | The island is none and the application stops |
 | T5 | F3 | Island Displayed; a topmost window `W` of another application, behind the island | `W` comes to the foreground | The island is in front of `W` |
+| T6 | F7 | Island Displayed; panel none; permanent reduction off; no full-screen application | A full-screen application comes to the foreground on the main screen | The island is reduced |
+| T7 | F8 | Island Displayed; panel none; permanent reduction off; full-screen application on the main screen | The full-screen application leaves the foreground | The island is not reduced |
+| T8 | F7 | Island Displayed; panel none; permanent reduction on; full-screen application on the main screen | The full-screen application leaves the foreground | The island is reduced |
+| T9 | F7 | Permanent reduction off; full-screen application on the main screen | Start the application | The island is reduced |
+| T10 | F7 | Island Displayed; panel none; permanent reduction off; no full-screen application | The permanent reduction becomes on | The island is reduced |
+| T11 | F8 | Island Displayed; panel none; permanent reduction on; no full-screen application | The permanent reduction becomes off | The island is not reduced |
+| T12 | F8 | Island Displayed; panel none; permanent reduction off; no full-screen application | A full-screen application comes to the foreground on another screen | The island is not reduced |
