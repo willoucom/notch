@@ -55,7 +55,7 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 
 | Property | Value |
 | --- | --- |
-| Width | the width of the clock, plus twice the width that the counters take on the wider side of the clock, their spacing included, plus the padding; at least 200 epx |
+| Width | the width of the clock, plus twice the width that the counters take on the wider side of the clock, their spacing included, plus the padding; at least 64 epx |
 | Height | 24 epx |
 | Corners | top 0, bottom 8 epx |
 | Background | the surface color |
