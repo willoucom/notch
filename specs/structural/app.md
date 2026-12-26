@@ -25,6 +25,7 @@ The application is the program that displays the island and the panel. It relies
 - **D19.** If the content of one of these credentials cannot be decrypted or read when the application starts, then the application shall start without this sign-in, without displaying any message. Verification: Review.
 - **D20.** When the application receives the answer of an OAuth sign-in page, the application shall close the port of this sign-in. Verification: Review.
 - **D21.** If the application has not received the answer of an OAuth sign-in page 10 minutes after the opening of this page, then the application shall close the port of this sign-in. Verification: Review.
+- **D22.** The executable of the application shall have the icon `assets/notch.ico`, at the root of the repository. Verification: Review.
 
 ## Function
 
