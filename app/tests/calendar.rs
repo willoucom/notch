@@ -2,15 +2,19 @@
 
 mod bench;
 
-use std::{rc::Rc, time::Duration};
+use std::{fs, os::windows::fs::OpenOptionsExt, rc::Rc, time::Duration};
 
-use bench::{Bench, SIGN_IN_PAGE, counters, labels, moment, open_home, open_options, panel, time};
+use bench::{
+    Bench, FILE_SHARE_READ, SIGN_IN_PAGE, click_switch, counters, displayed_texts, labels, moment,
+    open_home, open_options, panel, select_item, switch_is_on, time,
+};
 use chrono::NaiveDate;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use notch::{
     CalendarDisplay, IslandWindow, ItemColor, KeptSignIn, SignIn,
     calendar::{Answer, Calendar, Event, Kind, Period, SourceEvent, Status, When},
 };
+use serde_json::json;
 use slint::{ComponentHandle, Model, platform::PointerEventButton};
 use windows::Win32::Foundation::SYSTEMTIME;
 
@@ -20,8 +24,8 @@ const BOB: &str = "bob@example.com";
 const SIGN_IN_AGAIN: &str = "Sign in again to see the events";
 
 /// The local time of the tests is 2 March 2026 10:00:00. The kept sign-ins
-/// are the ones of these addresses, in the order of the addition. The calendars
-/// have no event.
+/// are the ones of these addresses, in the order of the addition. The accounts
+/// have neither calendar nor event.
 fn bench_with(addresses: &[&str]) -> Rc<Bench> {
     let bench = Bench::new();
     bench.local_time.set(time(10, 0, 0));
@@ -33,7 +37,6 @@ fn bench_with(addresses: &[&str]) -> Rc<Bench> {
             added: moment(time(8, minute, 0)),
         });
     bench.kept_calendar_sign_ins.replace(kept.collect());
-    set_events(&bench, &[]);
     bench
 }
 
@@ -44,7 +47,26 @@ fn started(
     numbers: &[usize],
     local_time: SYSTEMTIME,
 ) -> (Rc<Bench>, IslandWindow) {
+    start_with(bench_with(addresses), numbers, local_time)
+}
+
+/// The same, with this settings file.
+fn started_on(
+    settings: &str,
+    addresses: &[&str],
+    numbers: &[usize],
+    local_time: SYSTEMTIME,
+) -> (Rc<Bench>, IslandWindow) {
     let bench = bench_with(addresses);
+    bench.write_settings(settings);
+    start_with(bench, numbers, local_time)
+}
+
+fn start_with(
+    bench: Rc<Bench>,
+    numbers: &[usize],
+    local_time: SYSTEMTIME,
+) -> (Rc<Bench>, IslandWindow) {
     set_events(&bench, numbers);
     bench.local_time.set(local_time);
     let island = bench.start().unwrap();
@@ -142,12 +164,17 @@ fn event(number: usize) -> (&'static str, Event) {
 /// Gives the data source these events, in the calendars of the fixed data.
 fn set_events(bench: &Bench, numbers: &[usize]) {
     let events: Vec<_> = numbers.iter().map(|number| event(*number)).collect();
-    let calendars = [(ADA, "Personal"), (ADA, "Tennis club"), (BOB, "Work")];
+    let calendars = [
+        (ADA, "c1", "Personal"),
+        (ADA, "c2", "Tennis club"),
+        (BOB, "c3", "Work"),
+    ];
     bench.calendars.replace(
         calendars
             .into_iter()
-            .map(|(account, name)| {
+            .map(|(account, id, name)| {
                 let calendar = Calendar {
+                    id: id.into(),
                     name: name.into(),
                     events: events
                         .iter()
@@ -246,8 +273,8 @@ fn areas(island: &IslandWindow) -> Vec<ElementHandle> {
     ElementHandle::find_by_element_id(island, "EventItem::area").collect()
 }
 
-/// The buttons of the group box `Calendar` of the options.
-fn buttons(island: &IslandWindow) -> Vec<ElementHandle> {
+/// The controls of the group box `Calendar` of the options, in their order.
+fn controls(island: &IslandWindow) -> Vec<ElementHandle> {
     open_options(island);
     let group_boxes = panel(island)
         .unwrap()
@@ -259,8 +286,51 @@ fn buttons(island: &IslandWindow) -> Vec<ElementHandle> {
         .find(|group_box| group_box.accessible_label().unwrap() == "Calendar")
         .expect("the options contain the group box")
         .query_descendants()
-        .match_accessible_role(AccessibleRole::Button)
+        .match_predicate(|element| {
+            matches!(
+                element.accessible_role(),
+                Some(AccessibleRole::Button | AccessibleRole::Switch)
+            )
+        })
         .find_all()
+}
+
+fn with_role(elements: Vec<ElementHandle>, role: AccessibleRole) -> Vec<ElementHandle> {
+    elements
+        .into_iter()
+        .filter(|element| element.accessible_role() == Some(role))
+        .collect()
+}
+
+/// The buttons of the group box `Calendar` of the options.
+fn buttons(island: &IslandWindow) -> Vec<ElementHandle> {
+    with_role(controls(island), AccessibleRole::Button)
+}
+
+/// The switches of the group box `Calendar` of the options, each one with
+/// whether it is on.
+fn calendar_switches(island: &IslandWindow) -> Vec<(String, bool)> {
+    with_role(controls(island), AccessibleRole::Switch)
+        .iter()
+        .map(|switch| {
+            let text = switch.accessible_label().unwrap().into();
+            (text, switch.accessible_checked().unwrap())
+        })
+        .collect()
+}
+
+fn on(text: &str) -> (String, bool) {
+    (text.into(), true)
+}
+
+fn off(text: &str) -> (String, bool) {
+    (text.into(), false)
+}
+
+/// Displays the options, then turns the switch of this calendar on or off.
+fn click_calendar(island: &IslandWindow, name: &str) {
+    open_options(island);
+    click_switch(island, name);
 }
 
 fn click_button(island: &IslandWindow, text: &str) {
@@ -330,7 +400,7 @@ fn t2_the_accounts_of_the_kept_sign_ins_are_connected() {
 
     assert_eq!(accounts(&island), [connected(BOB), connected(ADA)]);
     assert_eq!(
-        labels(&buttons(&island)),
+        labels(&controls(&island)),
         [
             "Remove bob@example.com",
             "Remove ada@example.com",
@@ -378,7 +448,7 @@ fn t5_the_button_removes_a_connected_account() {
 
     assert!(accounts(&island).is_empty());
     assert!(kept(&bench, ADA).is_empty());
-    assert_eq!(labels(&buttons(&island)), ["Add an account"]);
+    assert_eq!(labels(&controls(&island)), ["Add an account"]);
 }
 
 #[test]
@@ -424,7 +494,7 @@ fn t9_without_account_there_is_a_single_button_and_no_tab() {
 
     let island = bench.start().unwrap();
 
-    assert_eq!(labels(&buttons(&island)), ["Add an account"]);
+    assert_eq!(labels(&controls(&island)), ["Add an account"]);
     assert!(calendar_tab(&island).is_none());
 }
 
@@ -792,8 +862,7 @@ fn with_id(block: &ElementHandle, id: &str) -> Vec<ElementHandle> {
 
 #[test]
 fn t34_the_first_account_displays_the_home_block() {
-    let bench = bench_with(&[]);
-    let island = bench.start().unwrap();
+    let (bench, island) = started(&[], &[], time(10, 0, 0));
     assert!(home_blocks(&island).is_empty());
 
     bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
@@ -848,8 +917,7 @@ fn t37_a_click_on_an_event_of_the_home_block_opens_its_link() {
 
 #[test]
 fn t38_a_click_on_a_disconnected_account_of_the_home_block_opens_its_sign_in_page() {
-    let bench = bench_with(&[ADA]);
-    let island = bench.start().unwrap();
+    let (bench, island) = started(&[ADA], &[], time(10, 0, 0));
     bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
     open_home(&island);
 
@@ -860,11 +928,229 @@ fn t38_a_click_on_a_disconnected_account_of_the_home_block_opens_its_sign_in_pag
 
 #[test]
 fn t39_the_home_block_is_none_without_account() {
-    let bench = bench_with(&[ADA]);
-    let island = bench.start().unwrap();
+    let (_bench, island) = started(&[ADA], &[], time(10, 0, 0));
     assert_eq!(home_blocks(&island).len(), 1);
 
     click_button(&island, "Remove ada@example.com");
 
     assert!(home_blocks(&island).is_empty());
+}
+
+/// The settings file in which `Personal` is Unwatched.
+const PERSONAL_UNWATCHED: &str = r#"{"unwatched-calendars": {"ada@example.com": ["c1"]}}"#;
+
+/// The titles and the colors of the event items of the tab `Calendar`.
+fn colored_titles(island: &IslandWindow) -> Vec<(String, ItemColor)> {
+    event_items(island)
+        .into_iter()
+        .map(|item| (item.0, item.3))
+        .collect()
+}
+
+/// The event of this number, in this color.
+fn colored(number: usize, color: ItemColor) -> (String, ItemColor) {
+    (TITLES[number - 1].into(), color)
+}
+
+#[test]
+fn t40_the_calendars_are_watched_without_kept_choice() {
+    let (_bench, island) = started_on(r#"{"theme": "auto"}"#, &[ADA, BOB], &[], time(10, 0, 0));
+
+    assert_eq!(
+        labels(&controls(&island)),
+        [
+            "Remove ada@example.com",
+            "Personal",
+            "Tennis club",
+            "Remove bob@example.com",
+            "Work",
+            "Add an account"
+        ]
+    );
+    assert_eq!(
+        calendar_switches(&island),
+        [on("Personal"), on("Tennis club"), on("Work")]
+    );
+}
+
+#[test]
+fn t41_the_calendars_of_the_kept_choices_are_unwatched() {
+    let (_bench, island) = started_on(PERSONAL_UNWATCHED, &[ADA, BOB], &[1, 2, 4], time(10, 0, 0));
+
+    assert_eq!(
+        calendar_switches(&island),
+        [off("Personal"), on("Tennis club"), on("Work")]
+    );
+    assert_eq!(
+        colored_titles(&island),
+        [colored(1, ItemColor::Red), colored(4, ItemColor::Blue)]
+    );
+}
+
+#[test]
+fn t42_a_switch_turned_off_makes_the_calendar_unwatched() {
+    let (bench, island) = started(&[ADA, BOB], &[1, 2, 4], time(10, 0, 0));
+    assert_eq!(titles(&island), titles_of(&[1, 2, 4]));
+
+    click_calendar(&island, "Personal");
+
+    assert!(!switch_is_on(&island, "Personal"));
+    assert_eq!(
+        colored_titles(&island),
+        [colored(1, ItemColor::Red), colored(4, ItemColor::Blue)]
+    );
+    assert_eq!(
+        bench.saved_settings()["unwatched-calendars"],
+        json!({"ada@example.com": ["c1"]})
+    );
+}
+
+#[test]
+fn t43_a_switch_turned_on_makes_the_calendar_watched() {
+    let (bench, island) = started_on(PERSONAL_UNWATCHED, &[ADA, BOB], &[1, 2, 4], time(10, 0, 0));
+    assert_eq!(titles(&island), titles_of(&[1, 4]));
+
+    click_calendar(&island, "Personal");
+
+    assert!(switch_is_on(&island, "Personal"));
+    assert_eq!(
+        colored_titles(&island),
+        [
+            colored(1, ItemColor::Green),
+            colored(2, ItemColor::Blue),
+            colored(4, ItemColor::Red),
+        ]
+    );
+    assert_eq!(bench.saved_settings()["unwatched-calendars"], json!({}));
+}
+
+#[test]
+fn t44_a_calendar_that_is_no_longer_known_has_no_switch() {
+    let (bench, island) = started(&[ADA], &[], time(10, 0, 0));
+    assert_eq!(
+        calendar_switches(&island),
+        [on("Personal"), on("Tennis club")]
+    );
+    bench
+        .calendars
+        .borrow_mut()
+        .retain(|(_, calendar)| calendar.name != "Tennis club");
+
+    pass_5_minutes(&bench);
+
+    assert_eq!(calendar_switches(&island), [on("Personal")]);
+}
+
+#[test]
+fn t45_the_kept_choices_of_a_disconnected_account_are_kept() {
+    let (bench, island) = started_on(PERSONAL_UNWATCHED, &[ADA], &[], time(10, 0, 0));
+    assert_eq!(
+        calendar_switches(&island),
+        [off("Personal"), on("Tennis club")]
+    );
+
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+
+    assert!(calendar_switches(&island).is_empty());
+    assert_eq!(
+        bench.saved_settings()["unwatched-calendars"],
+        json!({"ada@example.com": ["c1"]})
+    );
+}
+
+#[test]
+fn t46_the_kept_choices_of_a_removed_account_are_removed() {
+    let (bench, island) = started_on(
+        r#"{"unwatched-calendars": {"ada@example.com": ["c1"], "bob@example.com": ["c3"]}}"#,
+        &[ADA, BOB],
+        &[],
+        time(10, 0, 0),
+    );
+    assert_eq!(
+        calendar_switches(&island),
+        [off("Personal"), on("Tennis club"), off("Work")]
+    );
+
+    click_button(&island, "Remove ada@example.com");
+
+    assert_eq!(
+        bench.saved_settings()["unwatched-calendars"],
+        json!({"bob@example.com": ["c3"]})
+    );
+}
+
+#[test]
+fn t47_a_change_of_the_options_keeps_the_kept_choices() {
+    let (bench, island) = started_on(PERSONAL_UNWATCHED, &[ADA], &[], time(10, 0, 0));
+    open_options(&island);
+
+    select_item(&island, "Dark");
+
+    let settings = bench.saved_settings();
+    assert_eq!(settings["theme"], "dark");
+    assert_eq!(
+        settings["unwatched-calendars"],
+        json!({"ada@example.com": ["c1"]})
+    );
+}
+
+#[test]
+fn t48_an_event_of_an_unwatched_calendar_is_not_announced() {
+    let (bench, island) = started_on(PERSONAL_UNWATCHED, &[ADA], &[2], time(10, 4, 59));
+
+    reach(&bench, time(10, 5, 0));
+
+    assert_eq!(notification(&bench), None);
+    assert!(counters(&island).is_empty());
+    assert_eq!(home_blocks(&island).len(), 1);
+    assert!(home_items(&island).is_empty());
+}
+
+#[test]
+fn l1_the_calendars_are_watched_without_settings_file() {
+    let (bench, island) = started(&[ADA], &[], time(10, 0, 0));
+
+    assert!(!bench.settings_file.exists());
+    assert_eq!(
+        calendar_switches(&island),
+        [on("Personal"), on("Tennis club")]
+    );
+}
+
+#[test]
+fn l2_the_calendars_are_watched_when_the_kept_choices_have_another_form() {
+    let (_bench, island) = started_on(
+        r#"{"unwatched-calendars": "no"}"#,
+        &[ADA],
+        &[],
+        time(10, 0, 0),
+    );
+
+    assert_eq!(
+        calendar_switches(&island),
+        [on("Personal"), on("Tennis club")]
+    );
+}
+
+#[test]
+fn l3_the_choice_is_kept_when_the_settings_file_cannot_be_written() {
+    let (bench, island) = started_on(r#"{"theme": "auto"}"#, &[ADA], &[2, 4], time(10, 0, 0));
+    // While this handle is open, Windows only lets the file be read.
+    let _handle = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&bench.settings_file)
+        .unwrap();
+    assert_eq!(titles(&island), titles_of(&[2, 4]));
+    open_options(&island);
+    let texts = displayed_texts(&island);
+
+    click_switch(&island, "Personal");
+
+    assert_eq!(bench.saved_settings(), json!({"theme": "auto"}));
+    assert!(!switch_is_on(&island, "Personal"));
+    // No message: the texts are the same as before.
+    assert_eq!(displayed_texts(&island), texts);
+    assert_eq!(notification(&bench), None);
+    assert_eq!(titles(&island), titles_of(&[4]));
 }

@@ -1,6 +1,6 @@
 // What the calendar domain, described in `specs/domain/calendar.md`, displays.
 
-import { Button } from "std-widgets.slint";
+import { Button, Switch } from "std-widgets.slint";
 import { EventItem, HomeBlock, ItemColor } from "@design-system";
 import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 
@@ -12,9 +12,22 @@ export struct DisplayedEvent {
     link: string,
 }
 
+// A control of the group box: the switch of a calendar, or the button that
+// removes an account.
+export struct CalendarControl {
+    is-switch: bool,
+    // The address of the account, or of the account of the calendar.
+    address: string,
+    // The next ones are the ones of the calendar of a switch.
+    calendar-id: string,
+    calendar-name: string,
+    watched: bool,
+}
+
 export global CalendarDisplay {
-    // The addresses of the accounts, in their order.
-    in property <[string]> accounts;
+    // The button of each account, in their order, followed by the switches of
+    // its calendars. A switch changes the value `watched` of its own row.
+    in property <[CalendarControl]> controls;
     // The addresses of the Disconnected accounts, in their order.
     in property <[string]> disconnected-accounts;
     // The Displayed events, in the order of their start.
@@ -26,6 +39,8 @@ export global CalendarDisplay {
 
     callback add-account();
     callback remove-account(address: string);
+    // The user turns the switch of a calendar on or off.
+    callback watch-changed(address: string, calendar-id: string, watched: bool);
     callback sign-in-again(address: string);
     callback open-event(link: string);
 }
@@ -34,11 +49,19 @@ export global CalendarDisplay {
 export component CalendarGroupBox inherits ColumnGroupBox {
     title: "Calendar";
 
-    for address in CalendarDisplay.accounts: DefaultSize {
-        Button {
-            text: "Remove " + address;
+    for control in CalendarDisplay.controls: DefaultSize {
+        if !control.is-switch: Button {
+            text: "Remove " + control.address;
             clicked => {
-                CalendarDisplay.remove-account(address);
+                CalendarDisplay.remove-account(control.address);
+            }
+        }
+
+        if control.is-switch: Switch {
+            text: control.calendar-name;
+            checked <=> control.watched;
+            toggled => {
+                CalendarDisplay.watch-changed(control.address, control.calendar-id, self.checked);
             }
         }
     }

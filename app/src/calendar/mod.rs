@@ -4,18 +4,23 @@ mod google_calendar;
 
 use std::{
     cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet},
+    iter,
     rc::Rc,
     time::{Duration, SystemTime},
 };
 
 use chrono::NaiveDate;
+use serde_json::{Value, json};
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use windows::Win32::Foundation::SYSTEMTIME;
 
 use crate::{
-    CalendarDisplay, DisplayedEvent, IslandWindow, ItemColor, KeptSignIn, SignIn, System,
+    CalendarControl, CalendarDisplay, DisplayedEvent, IslandWindow, ItemColor, KeptSignIn, SignIn,
+    System,
     display::{ITEM_COLORS, differs},
     notifier::Notifier,
+    options::Options,
 };
 
 pub use google_calendar::{GoogleCalendar, NAME as GOOGLE_CALENDAR};
@@ -26,9 +31,14 @@ const NEXT: usize = 5;
 /// The time between two checks.
 const CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
+/// The key that the calendar domain adds to the settings file.
+const UNWATCHED_CALENDARS: &str = "unwatched-calendars";
+
 /// A calendar that the user has checked.
 #[derive(Clone, Debug)]
 pub struct Calendar {
+    /// Unique in the account.
+    pub id: String,
     pub name: String,
     /// The events that have not ended.
     pub events: Vec<Event>,
@@ -152,6 +162,57 @@ impl Account {
             last_check: None,
         }
     }
+
+    fn known_calendars(&self) -> &[Calendar] {
+        if self.connected { &self.calendars } else { &[] }
+    }
+}
+
+/// The calendars that the user has chosen not to watch, known or not: their
+/// identifiers, by the address of their account. No account has an empty set.
+#[derive(Default)]
+struct KeptChoices(BTreeMap<String, BTreeSet<String>>);
+
+impl KeptChoices {
+    /// The ones that the value of the key gives, or none when it does not have
+    /// the form of `to_value`.
+    fn from_value(value: &Value) -> Self {
+        serde_json::from_value(value.clone())
+            .ok()
+            .filter(|choices: &BTreeMap<_, BTreeSet<_>>| {
+                choices.values().all(|ids| !ids.is_empty())
+            })
+            .map(Self)
+            .unwrap_or_default()
+    }
+
+    fn to_value(&self) -> Value {
+        json!(self.0)
+    }
+
+    fn is_watched(&self, address: &str, calendar_id: &str) -> bool {
+        self.0
+            .get(address)
+            .is_none_or(|ids| !ids.contains(calendar_id))
+    }
+
+    fn set_watched(&mut self, address: &str, calendar_id: &str, watched: bool) {
+        let ids = self.0.entry(address.into()).or_default();
+        if watched {
+            ids.remove(calendar_id);
+        } else {
+            ids.insert(calendar_id.into());
+        }
+        if ids.is_empty() {
+            self.0.remove(address);
+        }
+    }
+
+    /// Removes the calendars of this account, and returns whether there were
+    /// some.
+    fn remove_account(&mut self, address: &str) -> bool {
+        self.0.remove(address).is_some()
+    }
 }
 
 /// A known event, with its calendar.
@@ -184,11 +245,13 @@ impl KnownEvent<'_> {
 
 pub struct CalendarDomain {
     island: Weak<IslandWindow>,
+    options: Rc<Options>,
     notifier: Rc<Notifier>,
     system: Rc<dyn System>,
     source: Rc<dyn DataSource>,
     /// In the order of their addition.
     accounts: RefCell<Vec<Account>>,
+    kept_choices: RefCell<KeptChoices>,
     next_check: Timer,
     /// The number of the checks that the calendar domain has run.
     checks: Cell<u64>,
@@ -199,6 +262,7 @@ pub struct CalendarDomain {
 /// Displays the accounts of the kept sign-ins, then runs the first check.
 pub fn start(
     island: &IslandWindow,
+    options: Rc<Options>,
     notifier: Rc<Notifier>,
     system: Rc<dyn System>,
     source: Rc<dyn DataSource>,
@@ -209,13 +273,17 @@ pub fn start(
         .map(Account::new)
         .collect();
     accounts.sort_by_key(|account| account.kept.added);
+    let kept_choices = KeptChoices::from_value(options.initial_value(UNWATCHED_CALENDARS));
+    options.set_domain_value(UNWATCHED_CALENDARS, kept_choices.to_value());
     let now = system.now();
     let domain = Rc::new(CalendarDomain {
         island: island.as_weak(),
+        options,
         notifier,
         system,
         source,
         accounts: RefCell::new(accounts),
+        kept_choices: RefCell::new(kept_choices),
         next_check: Timer::default(),
         checks: Cell::default(),
         last_update: Cell::new(now),
@@ -236,6 +304,10 @@ impl CalendarDomain {
         display.on_sign_in_again(move |address| domain.open_sign_in_page(Some(&address)));
         let domain = self.clone();
         display.on_remove_account(move |address| domain.remove(&address));
+        let domain = self.clone();
+        display.on_watch_changed(move |address, calendar_id, watched| {
+            domain.set_watched(&address, &calendar_id, watched);
+        });
         let domain = self.clone();
         display.on_open_event(move |link| domain.system.open_in_browser(&link));
 
@@ -341,7 +413,25 @@ impl CalendarDomain {
             .borrow_mut()
             .retain(|account| account.kept.sign_in.address != address);
         self.system.delete_sign_in(GOOGLE_CALENDAR, address);
+        let choices_changed = self.kept_choices.borrow_mut().remove_account(address);
+        if choices_changed {
+            self.save_kept_choices();
+        }
         self.display();
+    }
+
+    fn set_watched(&self, address: &str, calendar_id: &str, watched: bool) {
+        self.kept_choices
+            .borrow_mut()
+            .set_watched(address, calendar_id, watched);
+        self.save_kept_choices();
+        self.display();
+    }
+
+    fn save_kept_choices(&self) {
+        let value = self.kept_choices.borrow().to_value();
+        self.options.set_domain_value(UNWATCHED_CALENDARS, value);
+        self.options.save();
     }
 
     /// Changes the account with the result of its check. An account removed, or
@@ -366,7 +456,8 @@ impl CalendarDomain {
         let now = self.system.now();
         let last_update = self.last_update.replace(now);
         let accounts = self.accounts.borrow();
-        let reached = known_events(&accounts, now)
+        let kept_choices = self.kept_choices.borrow();
+        let reached = known_events(&accounts, &kept_choices, now)
             .into_iter()
             .filter_map(|known| {
                 let reached = known
@@ -383,32 +474,35 @@ impl CalendarDomain {
         }
     }
 
-    /// Displays the accounts, the number of the current events and the next
-    /// events, at the current local time.
+    /// Displays the accounts, their calendars, the number of the current events
+    /// and the next events, at the current local time.
     fn display(&self) {
         let Some(island) = self.island.upgrade() else {
             return;
         };
         let accounts = self.accounts.borrow();
+        let kept_choices = self.kept_choices.borrow();
         let display = CalendarDisplay::get(&island);
 
-        let address = |account: &Account| SharedString::from(&account.kept.sign_in.address);
-        let addresses: Vec<_> = accounts.iter().map(address).collect();
-        if differs(&display.get_accounts(), &addresses) {
-            display.set_accounts(ModelRc::new(VecModel::from(addresses)));
+        let controls: Vec<_> = accounts
+            .iter()
+            .flat_map(|account| controls(account, &kept_choices))
+            .collect();
+        if differs(&display.get_controls(), &controls) {
+            display.set_controls(ModelRc::new(VecModel::from(controls)));
         }
 
         let disconnected: Vec<_> = accounts
             .iter()
             .filter(|account| !account.connected)
-            .map(address)
+            .map(|account| SharedString::from(&account.kept.sign_in.address))
             .collect();
         if differs(&display.get_disconnected_accounts(), &disconnected) {
             display.set_disconnected_accounts(ModelRc::new(VecModel::from(disconnected)));
         }
 
         let now = self.system.now();
-        let known = known_events(&accounts, now);
+        let known = known_events(&accounts, &kept_choices, now);
         let current_total = known.iter().filter(|known| known.is_current(now)).count();
         display.set_current_total(current_total as i32);
 
@@ -452,12 +546,42 @@ impl CalendarDomain {
     }
 }
 
+/// The controls of this account in the options: its button, then the switches of
+/// its known calendars.
+fn controls(account: &Account, kept_choices: &KeptChoices) -> Vec<CalendarControl> {
+    let address = &account.kept.sign_in.address;
+    let button = CalendarControl {
+        address: address.into(),
+        ..Default::default()
+    };
+    let switches = account
+        .known_calendars()
+        .iter()
+        .map(|calendar| CalendarControl {
+            is_switch: true,
+            address: address.into(),
+            calendar_id: (&calendar.id).into(),
+            calendar_name: (&calendar.name).into(),
+            watched: kept_choices.is_watched(address, &calendar.id),
+        });
+    iter::once(button).chain(switches).collect()
+}
+
 /// The known events, in the order of their start.
-fn known_events(accounts: &[Account], now: SystemTime) -> Vec<KnownEvent<'_>> {
+fn known_events<'a>(
+    accounts: &'a [Account],
+    kept_choices: &KeptChoices,
+    now: SystemTime,
+) -> Vec<KnownEvent<'a>> {
     let mut known: Vec<_> = accounts
         .iter()
-        .filter(|account| account.connected)
-        .flat_map(|account| &account.calendars)
+        .flat_map(|account| {
+            let address = &account.kept.sign_in.address;
+            account
+                .known_calendars()
+                .iter()
+                .filter(move |calendar| kept_choices.is_watched(address, &calendar.id))
+        })
         .zip(ITEM_COLORS.into_iter().cycle())
         .flat_map(|(calendar, item_color)| {
             let kept = calendar.events.iter().filter(|event| event.is_kept());
