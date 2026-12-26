@@ -55,19 +55,7 @@ jobs:
       # The compilation of the application decrypts `secrets/`.
       - name: Install SOPS
         if: matrix.crate == 'app'
-        env:
-          VERSION: v3.13.3
-        run: |
-          $release = "https://github.com/getsops/sops/releases/download/$env:VERSION"
-          $file = "sops-$env:VERSION.amd64.exe"
-          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\sops"
-          Invoke-WebRequest "$release/$file" -OutFile "$folder\sops.exe"
-          Invoke-WebRequest "$release/sops-$env:VERSION.checksums.txt" -OutFile "$folder\checksums.txt"
-          $hash = (Get-FileHash "$folder\sops.exe" -Algorithm SHA256).Hash
-          if (-not (Select-String "$folder\checksums.txt" -Pattern "$hash  $file" -SimpleMatch -Quiet)) {
-            throw "$file does not match its checksum"
-          }
-          "$folder" >> $env:GITHUB_PATH
+        uses: ./.github/actions/install-sops
 
       - name: Run the check
         working-directory: ${{ matrix.crate }}
