@@ -20,3 +20,4 @@ The installer installs, updates and uninstalls the production version of the app
 - **F6.** If the production version of the application runs when the installer uninstalls it, then the installer shall close it without asking the user. Verification: Review.
 - **F7.** When the installer uninstalls the application, the installer shall delete the settings file of the production version, with its folder. Verification: Inno Setup.
 - **F8.** When the installer uninstalls the application, the installer shall delete the startup entry of the production version. Verification: Inno Setup.
+- **F9.** When the installer uninstalls the application, the installer shall leave the credentials of the production version in the Credential Manager of Windows. Verification: Review.
