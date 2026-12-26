@@ -1,7 +1,7 @@
 // What the email domain, described in `specs/domain/email.md`, displays.
 
 import { Button } from "std-widgets.slint";
-import { EmailItem, ItemColor } from "@design-system";
+import { EmailItem, HomeBlock, ItemColor } from "@design-system";
 import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 
 export struct DisconnectedMailbox {
@@ -35,8 +35,8 @@ export global EmailDisplay {
 }
 
 // The group box that the email domain adds to the options.
-export component GmailGroupBox inherits ColumnGroupBox {
-    title: "Gmail";
+export component EmailGroupBox inherits ColumnGroupBox {
+    title: "Email";
 
     for address in EmailDisplay.mailboxes: DefaultSize {
         Button {
@@ -57,6 +57,32 @@ export component GmailGroupBox inherits ColumnGroupBox {
     }
 }
 
+// The email item of a Disconnected mailbox.
+component DisconnectedMailboxItem inherits EmailItem {
+    in property <DisconnectedMailbox> disconnected-mailbox;
+
+    subject: "Sign in again to see the emails";
+    mailbox: root.disconnected-mailbox.address;
+    item-color: root.disconnected-mailbox.item-color;
+    action-run => {
+        EmailDisplay.sign-in-again(root.disconnected-mailbox.address);
+    }
+}
+
+// The email item of a Displayed email.
+component DisplayedEmailItem inherits EmailItem {
+    in property <DisplayedEmail> email;
+
+    subject: root.email.subject;
+    date: root.email.date;
+    sender: root.email.sender;
+    mailbox: root.email.mailbox;
+    item-color: root.email.item-color;
+    action-run => {
+        EmailDisplay.open-email(root.email.link);
+    }
+}
+
 // The content of the tab that the email domain adds to the panel.
 export component EmailTab inherits VerticalLayout {
     alignment: start;
@@ -66,30 +92,38 @@ export component EmailTab inherits VerticalLayout {
     if EmailDisplay.disconnected-mailboxes.length > 0: mailbox-grid := FlexboxLayout {
         spacing: 8px;
 
-        for mailbox in EmailDisplay.disconnected-mailboxes: EmailItem {
+        for mailbox in EmailDisplay.disconnected-mailboxes: DisconnectedMailboxItem {
             width: (mailbox-grid.width - mailbox-grid.spacing) / 2;
-            subject: "Sign in again to see the emails";
-            mailbox: mailbox.address;
-            item-color: mailbox.item-color;
-            action-run => {
-                EmailDisplay.sign-in-again(mailbox.address);
-            }
+            disconnected-mailbox: mailbox;
         }
     }
 
     if EmailDisplay.emails.length > 0: email-grid := FlexboxLayout {
         spacing: 8px;
 
-        for email in EmailDisplay.emails: EmailItem {
+        for email in EmailDisplay.emails: DisplayedEmailItem {
             width: (email-grid.width - email-grid.spacing) / 2;
-            subject: email.subject;
-            date: email.date;
-            sender: email.sender;
-            mailbox: email.mailbox;
-            item-color: email.item-color;
-            action-run => {
-                EmailDisplay.open-email(email.link);
-            }
+            email: email;
         }
+    }
+}
+
+// The home block that the email domain adds to the tab `Home`: the first three
+// email items of the tab `Email`, where the Disconnected mailboxes come first.
+export component EmailHomeBlock inherits HomeBlock {
+    property <int> mailbox-count: min(3, EmailDisplay.disconnected-mailboxes.length);
+    property <int> email-count: min(3 - root.mailbox-count, EmailDisplay.emails.length);
+
+    icon: @image-url("../../assets/email.svg");
+    title: "Email";
+    empty: root.mailbox-count + root.email-count == 0;
+    empty-text: "No unread email";
+
+    for i in root.mailbox-count: DisconnectedMailboxItem {
+        disconnected-mailbox: EmailDisplay.disconnected-mailboxes[i];
+    }
+
+    for i in root.email-count: DisplayedEmailItem {
+        email: EmailDisplay.emails[i];
     }
 }
