@@ -5,8 +5,9 @@ mod bench;
 use std::{fs, os::windows::fs::OpenOptionsExt};
 
 use bench::{
-    Bench, click_switch, combo_boxes, labels, list_items, open_list, open_options, panel,
-    select_item, selected_item, set_app_mode, switch_is_on, switches, theme,
+    Bench, FILE_SHARE_READ, click_switch, combo_boxes, displayed_texts, labels, list_items,
+    open_list, open_options, panel, select_item, selected_item, set_app_mode, switch_is_on,
+    switches, theme,
 };
 use i_slint_backend_testing::AccessibleRole;
 use slint::language::ColorScheme;
@@ -14,9 +15,6 @@ use slint::language::ColorScheme;
 /// The texts of the switches.
 const STARTUP: &str = "Start with Windows";
 const REDUCED: &str = "Reduced island";
-
-/// The share mode of Windows that lets the other handles only read the file.
-const FILE_SHARE_READ: u32 = 1;
 
 /// Starts the application on this settings file and this app mode, and checks
 /// the selected item and the theme.
@@ -400,13 +398,4 @@ fn l10_the_permanent_reduction_is_kept_when_the_settings_file_cannot_be_written(
     assert!(switch_is_on(&island, REDUCED));
     // No message: the texts are the same as before.
     assert_eq!(displayed_texts(&island), texts);
-}
-
-/// The texts that the window displays, outside the value of the combo box.
-fn displayed_texts(island: &notch::IslandWindow) -> Vec<String> {
-    let texts = i_slint_backend_testing::ElementQuery::from_root(island)
-        .match_descendants()
-        .match_predicate(|element| element.accessible_label().is_some())
-        .find_all();
-    labels(&texts)
 }

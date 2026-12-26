@@ -1,7 +1,12 @@
-use std::{fs, io, path::Path, rc::Rc};
+use std::{
+    cell::RefCell,
+    fs, io,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
-use serde_json::{Value, json};
-use slint::ComponentHandle;
+use serde_json::{Map, Value, json};
+use slint::{ComponentHandle, Weak};
 
 use crate::{IslandWindow, NotificationWindow, Palette, System, Theme};
 
@@ -12,13 +17,59 @@ const THEMES: [&str; 4] = ["auto", "light", "dark", "black"];
 /// The index of `auto` in `THEMES`.
 const AUTO: usize = 0;
 
+/// The settings file, for the domains that add keys to it.
+pub struct Options {
+    island: Weak<IslandWindow>,
+    file: PathBuf,
+    /// The content of the settings file when the application starts, or `Null`
+    /// when it gives no JSON.
+    initial: Value,
+    /// The keys that the domains add, with their current values.
+    domain_values: RefCell<Map<String, Value>>,
+}
+
+impl Options {
+    /// The value that the settings file gives for this key when the application
+    /// starts, or `Null` when it gives none.
+    pub fn initial_value(&self, key: &str) -> &Value {
+        &self.initial[key]
+    }
+
+    /// Gives this key of a domain its value, which the next `save` writes.
+    pub fn set_domain_value(&self, key: &str, value: Value) {
+        self.domain_values.borrow_mut().insert(key.into(), value);
+    }
+
+    /// Writes the settings file.
+    pub fn save(&self) {
+        let island = self.island.unwrap();
+        let mut settings = self.domain_values.borrow().clone();
+        settings.insert("theme".into(), json!(THEMES[island.get_theme() as usize]));
+        settings.insert("startup".into(), json!(island.get_startup()));
+        settings.insert("reduced".into(), json!(island.get_permanent_reduction()));
+        // A file that cannot be written changes nothing for the user: the
+        // options are kept until the application stops.
+        let _ = write_settings(&self.file, &Value::Object(settings));
+    }
+}
+
 /// Gives the application the theme, the automatic start and the permanent
 /// reduction of the settings file, then keeps in this file the ones that the
 /// user chooses.
-pub fn start(island: &IslandWindow, notification: &NotificationWindow, system: Rc<dyn System>) {
+pub fn start(
+    island: &IslandWindow,
+    notification: &NotificationWindow,
+    system: Rc<dyn System>,
+) -> Rc<Options> {
     let file = system.settings_file();
-    let settings = read_settings(&file);
-    island.invoke_choose_theme(theme(&settings).unwrap_or(AUTO) as i32);
+    let options = Rc::new(Options {
+        island: island.as_weak(),
+        initial: read_settings(&file),
+        file,
+        domain_values: RefCell::default(),
+    });
+    let settings = &options.initial;
+    island.invoke_choose_theme(theme(settings).unwrap_or(AUTO) as i32);
     share_theme(island, notification);
     island.set_startup(settings["startup"].as_bool().unwrap_or(true));
     update_startup_entry(island, &*system);
@@ -26,23 +77,23 @@ pub fn start(island: &IslandWindow, notification: &NotificationWindow, system: R
 
     let weak = island.as_weak();
     let weak_notification = notification.as_weak();
-    let theme_file = file.clone();
+    let saving = options.clone();
     island.on_theme_selected(move || {
-        let island = weak.unwrap();
-        share_theme(&island, &weak_notification.unwrap());
-        save(&island, &theme_file);
+        share_theme(&weak.unwrap(), &weak_notification.unwrap());
+        saving.save();
     });
 
     let weak = island.as_weak();
-    let startup_file = file.clone();
+    let saving = options.clone();
     island.on_startup_changed(move || {
-        let island = weak.unwrap();
-        save(&island, &startup_file);
-        update_startup_entry(&island, &*system);
+        saving.save();
+        update_startup_entry(&weak.unwrap(), &*system);
     });
 
-    let weak = island.as_weak();
-    island.on_permanent_reduction_changed(move || save(&weak.unwrap(), &file));
+    let saving = options.clone();
+    island.on_permanent_reduction_changed(move || saving.save());
+
+    options
 }
 
 /// Gives the notification the theme of the island and of the panel: each window
@@ -77,17 +128,6 @@ fn update_startup_entry(island: &IslandWindow, system: &dyn System) {
     } else {
         system.delete_startup_entry();
     }
-}
-
-fn save(island: &IslandWindow, file: &Path) {
-    let settings = json!({
-        "theme": THEMES[island.get_theme() as usize],
-        "startup": island.get_startup(),
-        "reduced": island.get_permanent_reduction(),
-    });
-    // A file that cannot be written changes nothing for the user: the options
-    // are kept until the application stops.
-    let _ = write_settings(file, &settings);
 }
 
 fn write_settings(file: &Path, settings: &Value) -> io::Result<()> {
