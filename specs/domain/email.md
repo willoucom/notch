@@ -121,7 +121,7 @@ The known emails are the ones that the last successful check of each Connected m
 A check asks the data source for the emails and the unread count of every Connected mailbox. The check of a mailbox succeeds when the data source provides both; otherwise it fails.
 
 - **F9.** When the application starts, the email domain shall run a check. Verification: T13.
-- **F10.** When 60 seconds have passed since the last check, the email domain shall run a check. Verification: T14.
+- **F10.** When 15 seconds have passed since the last check, the email domain shall run a check. Verification: T14.
 - **F11.** When a mailbox becomes Connected, the email domain shall run a check. Verification: T17.
 - **F12.** When the computer resumes from sleep, the email domain shall run a check. Verification: T18.
 - **F13.** When the network returns, the email domain shall run a check. Verification: T19.
@@ -154,13 +154,13 @@ The tests of this feature follow the rules of the tests of the feature Mailbox. 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | T13 | C7, F9, A5, A6, A7, A8, A9, A10 | Kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1, E2, E3 | Start the application | The panel has a tab with the title `Email` and an icon; it contains three email items, in this order: `Lunch`, `09:05`, `Marie Dupont`, `ada@example.com`, in Blue; `Invoice`, `08:30`, `billing@example.com`, `bob@example.com`, in Red; `Minutes`, `01/03/2026`, `Paul Martin`, `ada@example.com`, in Blue |
-| T14 | C7, C8, F10, A7 | Application started; `ada@example.com` and `bob@example.com` Connected; E2, E3, E4, E5 and E6 Displayed; E1 arrived in the mailbox since the last check | 60 seconds pass since the last check | The tab `Email` contains E1, E2, E3, E4, E5, in this order |
+| T14 | C7, C8, F10, A7 | Application started; `ada@example.com` and `bob@example.com` Connected; E2, E3, E4, E5 and E6 Displayed; E1 arrived in the mailbox since the last check | 15 seconds pass since the last check | The tab `Email` contains E1, E2, E3, E4, E5, in this order |
 | T15 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The user clicks `Remove ada@example.com` | The tab `Email` contains only E2 |
 | T16 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The data source provides a refusal of the kept sign-in of `ada@example.com` | The tab `Email` contains the email item of the Disconnected mailbox `ada@example.com`, then E2 |
 | T17 | F11 | Application started; no mailbox; email E1 | The data source provides an accepted sign-in for `ada@example.com` | The tab `Email` contains E1 |
 | T18 | F12 | Application started; `ada@example.com` Connected; no email Displayed; E1 arrived in the mailbox since the last check | The computer resumes from sleep | The tab `Email` contains E1 |
 | T19 | F13 | Application started; `ada@example.com` Connected; no email Displayed; E1 arrived in the mailbox since the last check | The network returns | The tab `Email` contains E1 |
-| T20 | F14 | Application started; `ada@example.com` Connected; E1 Displayed; the data source does not answer | 60 seconds pass since the last check | `ada@example.com` is Connected; the tab `Email` contains only E1 |
+| T20 | F14 | Application started; `ada@example.com` Connected; E1 Displayed; the data source does not answer | 15 seconds pass since the last check | `ada@example.com` is Connected; the tab `Email` contains only E1 |
 | T21 | A11 | Application started; `ada@example.com` Connected; E1 Displayed | The user clicks the email item of E1 | `https://example.com/1` is opened in the default browser |
 | T22 | C7 | Application started; `ada@example.com` Disconnected; E1 provided by the last successful check, before the refusal; the data source does not answer the checks | The data source provides an accepted sign-in for `ada@example.com` | `ada@example.com` is Connected; the tab `Email` contains no email item |
 
@@ -168,7 +168,7 @@ The tests of this feature follow the rules of the tests of the feature Mailbox. 
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
-| L3 | C8 | Application started; `ada@example.com` Connected; E1 Displayed; E1 read in the webmail since the last check, no other email | 60 seconds pass since the last check | The tab `Email` contains no email item |
+| L3 | C8 | Application started; `ada@example.com` Connected; E1 Displayed; E1 read in the webmail since the last check, no other email | 15 seconds pass since the last check | The tab `Email` contains no email item |
 
 ## Feature: Notification
 
@@ -221,24 +221,24 @@ The tests of this feature follow the rules of the tests of the feature Email, an
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
-| T23 | C9, F16, A12 | Notification none; E7 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Contract` |
-| T24 | A10 | Notification none; E9 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
+| T23 | C9, F16, A12 | Notification none; E7 arrived in the mailbox since the last check | 15 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Contract` |
+| T24 | A10 | Notification none; E9 arrived in the mailbox since the last check | 15 seconds pass since the last check | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
 | T25 | C10 | Notification Displayed; announced email E7 | The user clicks the close button of the notification, and the closing ends | The notification is none; nothing is opened in the default browser |
 | T26 | A13 | Notification Displayed; announced email E7 | The user clicks the notification, outside its close button | `https://example.com/7` is opened in the default browser |
-| T27 | F16 | Notification none; E7 and E8 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Marie Dupont` and the message `Meeting` |
+| T27 | F16 | Notification none; E7 and E8 arrived in the mailbox since the last check | 15 seconds pass since the last check | The notification is Displayed, with the title `Marie Dupont` and the message `Meeting` |
 | T28 | F17, A12 | Notification Displayed; announced email E7 | A check of `bob@example.com` provides E9 | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
 | T29 | F18 | Notification Displayed; announced email E9 | A check of `ada@example.com` provides E7 | The notification is Displayed, with the title `shop@example.com` and the message `Delivery` |
 | T30 | C9 | Application not started; kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1 and E2 | Start the application | The notification is Displayed, with the title `Marie Dupont` and the message `Lunch` |
-| T31 | A14 | Chosen theme Black; notification none; E7 arrived in the mailbox since the last check | 60 seconds pass since the last check | The notification is Displayed, in the black theme |
+| T31 | A14 | Chosen theme Black; notification none; E7 arrived in the mailbox since the last check | 15 seconds pass since the last check | The notification is Displayed, in the black theme |
 | T32 | F19 | Notification Displayed; a topmost window `W` of another application, behind the notification | `W` comes to the foreground | The notification is in front of `W` |
 
 ### Edge cases
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
-| L4 | C9 | Notification none; E3 set back to unread in the webmail since the last check | 60 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Minutes` |
-| L5 | C9 | Notification none; known email E10, still unread | 60 seconds pass since the last check | The notification is none |
-| L6 | C9 | Notification none; known email E1; E1 read in the webmail since the last check; the next check of `ada@example.com` provides E3 | 60 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Minutes`; the tab `Email` contains E3 |
+| L4 | C9 | Notification none; E3 set back to unread in the webmail since the last check | 15 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Minutes` |
+| L5 | C9 | Notification none; known email E10, still unread | 15 seconds pass since the last check | The notification is none |
+| L6 | C9 | Notification none; known email E1; E1 read in the webmail since the last check; the next check of `ada@example.com` provides E3 | 15 seconds pass since the last check | The notification is Displayed, with the title `Paul Martin` and the message `Minutes`; the tab `Email` contains E3 |
 | L7 | C9 | `ada@example.com` Disconnected; notification none; E7 arrived in the mailbox since the last check | The data source provides an accepted sign-in for `ada@example.com` | The notification is Displayed, with the title `Paul Martin` and the message `Contract`; the tab `Email` contains E7 |
 
 ## Feature: Counter
@@ -273,11 +273,11 @@ The tests of this feature follow the rules of the tests of the feature Mailbox. 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | T33 | C11, A15 | Kept sign-ins of `ada@example.com` and `bob@example.com`; unread counts: 12 for `ada@example.com`, 7 for `bob@example.com` | Start the application | The counter is Displayed, with an icon and the number 19 |
-| T34 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the unread count of `ada@example.com` is now 5 | 60 seconds pass since the last check | The counter is Displayed, with the number 9 |
-| T35 | C12 | Application started; `ada@example.com` Connected; unread count provided by the last check: 1; the unread count is now 0 | 60 seconds pass since the last check | The counter is none |
+| T34 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the unread count of `ada@example.com` is now 5 | 15 seconds pass since the last check | The counter is Displayed, with the number 9 |
+| T35 | C12 | Application started; `ada@example.com` Connected; unread count provided by the last check: 1; the unread count is now 0 | 15 seconds pass since the last check | The counter is none |
 | T36 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com` | The data source provides a refusal of the kept sign-in of `ada@example.com` | The counter is Displayed, with the number 4 |
 | T37 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com` | The user clicks `Remove ada@example.com` | The counter is Displayed, with the number 4 |
-| T38 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the data source does not answer for `ada@example.com`; the unread count of `bob@example.com` is now 6 | 60 seconds pass since the last check | The counter is Displayed, with the number 9 |
+| T38 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the data source does not answer for `ada@example.com`; the unread count of `bob@example.com` is now 6 | 15 seconds pass since the last check | The counter is Displayed, with the number 9 |
 | T39 | C11 | Application started; `ada@example.com` Disconnected; unread count provided by the last successful check, before the refusal: 3; the data source does not answer the checks | The data source provides an accepted sign-in for `ada@example.com` | The counter is none |
 
 ### Edge cases
