@@ -31,6 +31,7 @@ windows = { version = "0.101.0", features = [
 
 [build-dependencies]
 design-system = { path = "../design-system" }
+embed-resource = "3.0.12"
 slint-build = "1.19.1"
 
 [dev-dependencies]

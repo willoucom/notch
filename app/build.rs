@@ -2,6 +2,7 @@ use std::{collections::HashMap, process::Command};
 
 fn main() {
     export_oauth_client("google");
+    embed_icon();
 
     let config = slint_build::CompilerConfiguration::new()
         .with_library_paths(HashMap::from([(
@@ -12,6 +13,15 @@ fn main() {
         // of the notification with it.
         .with_debug_info(true);
     slint_build::compile_with_config("ui/island.slint", config).expect("the island compiles");
+}
+
+/// Gives the executable its icon.
+fn embed_icon() {
+    println!("cargo:rerun-if-changed=notch.rc");
+    println!("cargo:rerun-if-changed=../assets/notch.ico");
+    embed_resource::compile("notch.rc", embed_resource::NONE)
+        .manifest_required()
+        .expect("the icon compiles");
 }
 
 /// Gives the code, as environment variables of its compilation, the identifier
