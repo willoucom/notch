@@ -36,7 +36,7 @@ fn t1_the_panel_is_displayed_when_the_pointer_enters_the_island() {
     assert_eq!(with_role(AccessibleRole::TabList).len(), 1);
     let tabs = with_role(AccessibleRole::Tab);
     assert_eq!(labels(&tabs)[..2], ["", "Home"]);
-    assert!(has_icon(&tabs[0]) && !has_icon(&tabs[1]));
+    assert!(has_icon(&tabs[0]) && has_icon(&tabs[1]));
     assert_eq!(tabs[0].accessible_item_selected(), Some(false));
     assert_eq!(tabs[1].accessible_item_selected(), Some(true));
     let contents = with_role(AccessibleRole::TabPanel);

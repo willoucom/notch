@@ -96,11 +96,11 @@ export component IslandWindow inherits Window {
                 // ones do not depend on it.
                 tabs: EmailDisplay.mailboxes.length > 0 ? [
                     { icon: @image-url("../../assets/options.svg") },
-                    { title: "Home" },
+                    { title: "Home", icon: @image-url("../../assets/home.svg") },
                     { title: "Email", icon: @image-url("../../assets/email.svg") },
                 ] : [
                     { icon: @image-url("../../assets/options.svg") },
-                    { title: "Home" },
+                    { title: "Home", icon: @image-url("../../assets/home.svg") },
                 ];
 
                 options := Options {
