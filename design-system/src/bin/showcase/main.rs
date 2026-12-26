@@ -517,8 +517,8 @@ mod tests {
     }
 
     /// The names of the tabs, in their order.
-    const TABS: [&str; 6] = [
-        "Options", "Controls", "Email", "Calendar", "Kanban", "Empty",
+    const TABS: [&str; 7] = [
+        "Options", "Home", "Controls", "Email", "Calendar", "Kanban", "Empty",
     ];
 
     /// The tabs, in their order.
@@ -681,7 +681,7 @@ mod tests {
     }
 
     #[test]
-    fn controls_is_selected_at_start_among_the_six_tabs() {
+    fn controls_is_selected_at_start_among_the_seven_tabs() {
         i_slint_backend_testing::init_no_event_loop();
         let showcase = Showcase::new().unwrap();
         showcase.show().unwrap();
@@ -1087,6 +1087,77 @@ mod tests {
         }
         assert_eq!(scrolled[5..], tickets[5..]);
         assert_eq!(tops("ColumnItem::title-text"), titles);
+    }
+
+    #[test]
+    fn home_blocks_have_the_sizes_of_the_design_system() {
+        let showcase = showcase_on("Home");
+        let [content_left, top, _, _] = edges(&elements(&showcase, "TabWidget::content")[0]);
+        let block_width = (908. - 2. * 16.) / 3.;
+        let block_left = |block: usize| content_left + block as f32 * (block_width + 16.);
+
+        let icons = elements(&showcase, "HomeBlock::block-icon");
+        let titles = elements(&showcase, "HomeBlock::title-text");
+        assert_eq!(icons.len(), 3);
+        assert_eq!(labels(&titles), ["Email", "Calendar", "Kanban"]);
+        for (block, (icon, title)) in icons.iter().zip(&titles).enumerate() {
+            let left = block_left(block);
+            for (actual, expected) in [
+                (edges(icon), [left, top + 2., left + 16., top + 18.]),
+                (
+                    edges(title),
+                    [left + 24., top, left + block_width, top + 20.],
+                ),
+            ] {
+                for (actual, expected) in actual.into_iter().zip(expected) {
+                    assert_close(actual, expected);
+                }
+            }
+        }
+
+        let empty_texts = elements(&showcase, "HomeBlock::empty-text");
+        assert_eq!(labels(&empty_texts), ["No event"]);
+        let [left, empty_top, right, _] = edges(&empty_texts[0]);
+        assert_close(left, block_left(1));
+        assert_close(empty_top, top + 28.);
+        assert_close(right, block_left(1) + block_width);
+
+        for (block, id, count) in [(0, "EmailItem::area", 3), (2, "TicketItem::area", 2)] {
+            let items = elements(&showcase, id);
+            assert_eq!(items.len(), count);
+            for (row, item) in items.iter().enumerate() {
+                let [left, item_top, right, bottom] = edges(item);
+                assert_close(left, block_left(block));
+                assert_close(right, block_left(block) + block_width);
+                assert_close(item_top, top + 28. + 64. * row as f32);
+                assert_close(bottom, item_top + 56.);
+            }
+        }
+        assert_eq!(
+            labels(&elements(&showcase, "TicketItem::number-text")),
+            ["#109", "#110"]
+        );
+    }
+
+    #[test]
+    fn only_a_click_on_an_item_of_a_home_block_opens_a_url() {
+        let showcase = showcase_on("Home");
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let urls = opened.clone();
+        showcase.on_open_url(move |url| urls.borrow_mut().push(url.to_string()));
+        for id in ["block-icon", "title-text", "empty-text"] {
+            for element in elements(&showcase, &format!("HomeBlock::{id}")) {
+                element.mock_single_click(PointerEventButton::Left);
+            }
+        }
+        assert!(opened.borrow().is_empty());
+        for id in ["EmailItem::area", "TicketItem::area"] {
+            for element in elements(&showcase, id) {
+                element.mock_single_click(PointerEventButton::Left);
+            }
+        }
+        let expected = [1, 2, 3, 19, 20].map(|n| format!("https://example.com/{n}"));
+        assert_eq!(opened.take(), expected);
     }
 
     /// The notification, with the count of its actions and of its ends.

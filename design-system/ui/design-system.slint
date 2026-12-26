@@ -60,8 +60,9 @@ export struct KanbanColumn {
 
 // The Body style, of the numbers of the counters of the island, of the message
 // of the notification, of the email item, its subject excepted, of the event
-// item, its title excepted, and of the kanban, its titles excepted. The titles
-// of the tabs take it in their own color.
+// item, its title excepted, of the kanban, its titles excepted, and of the
+// empty text of a home block. The titles of the tabs take it in their own
+// color.
 component Body inherits Text {
     font-family: "Segoe UI Variable Text";
     font-weight: 400;
@@ -468,7 +469,7 @@ export component EventItem inherits Rectangle {
 }
 
 // A ticket of the kanban, as wide as its place.
-component TicketItem inherits Rectangle {
+export component TicketItem inherits Rectangle {
     in property <Ticket> ticket;
 
     // The user runs the action of the ticket.
@@ -598,6 +599,52 @@ export component Kanban inherits Rectangle {
             }
         }
     }
+}
+
+// The home block. Its children are its items: email items, event items or
+// tickets of the kanban. The home blocks of a tab share the width of the
+// horizontal layout that contains them.
+export component HomeBlock inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> title;
+    // True while the home block has no item: it displays its empty text.
+    in property <bool> empty;
+    in property <string> empty-text;
+
+    // The same sizes to share: home blocks of equal width, whatever the texts.
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    // Its alignment lets the home block be higher than its content: otherwise,
+    // it limits the height of the other ones to its own.
+    alignment: start;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+
+            block-icon := Image {
+                width: 16px;
+                height: 16px;
+                source: root.icon;
+                colorize: Palette.foreground;
+            }
+        }
+
+        title-text := BodyStrong {
+            horizontal-stretch: 1;
+            text: root.title;
+        }
+    }
+
+    if root.empty: empty-text := Body {
+        text: root.empty-text;
+    }
+
+    @children
 }
 
 // The notification. `notify` displays it; its window stays displayed until
