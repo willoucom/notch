@@ -28,11 +28,11 @@ pub fn start(
     }
     let island = IslandWindow::new()?;
     let notification = system.create_notification(&island)?;
-    options::start(&island, &notification, system.clone());
+    let options = options::start(&island, &notification, system.clone());
     let weak_notification = notification.as_weak();
     let notifier = Notifier::new(&island, notification, system.clone());
     let email = email::start(&island, notifier.clone(), system.clone(), email_source);
-    let calendar = calendar::start(&island, notifier, system.clone(), calendar_source);
+    let calendar = calendar::start(&island, options, notifier, system.clone(), calendar_source);
     watch_checks(&email, &calendar, &*system);
     update_time(&island, email, calendar, system.clone());
 

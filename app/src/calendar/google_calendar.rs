@@ -113,8 +113,10 @@ fn calendars(http: &Client, access_token: &str, address: &str) -> Option<Vec<Cal
             let name = calendar["summaryOverride"]
                 .as_str()
                 .or(calendar["summary"].as_str())?;
-            let events = events(http, access_token, address, calendar["id"].as_str()?)?;
+            let id = calendar["id"].as_str()?;
+            let events = events(http, access_token, address, id)?;
             Some(Calendar {
+                id: id.into(),
                 name: name.into(),
                 events,
             })
