@@ -55,7 +55,7 @@ A mailbox is an account of a data source, identified by its address, that the us
 
 ### Display
 
-- **A1.** The email domain shall add to the options one group box of the design system, `Gmail`, which contains, in this order: for each mailbox, in their order, one button, with the text `Remove` followed by a space and the address of the mailbox; one button, with the text `Add an account`. Verification: T2, T10.
+- **A1.** The email domain shall add to the options one group box of the design system, `Email`, which contains, in this order: for each mailbox, in their order, one button, with the text `Remove` followed by a space and the address of the mailbox; one button, with the text `Add an account`. Verification: T2, T10.
 - **A2.** While a mailbox is Disconnected, the email domain shall display in the tab `Email`, above the emails, one email item of the design system, with the subject `Sign in again to see the emails`, without date and without sender, with the address of the mailbox as mailbox and with the color of the mailbox. Verification: T3.
 - **A3.** The email domain shall display the email items of the Disconnected mailboxes in the order of the mailboxes. Verification: T11.
 - **A4.** When the user clicks the email item of a Disconnected mailbox, the email domain shall open the sign-in page of the data source, for the address of this mailbox, in the default browser. Verification: T12.
@@ -67,15 +67,15 @@ The test bench sets the data received, and stands in for the data source, for th
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | T1 | C1, F2 | Application started; no mailbox | The data source provides an accepted sign-in for `ada@example.com` | `ada@example.com` is Connected; its kept sign-in is the provided one |
-| T2 | C2, F7, A1 | Kept sign-ins of `bob@example.com` and `ada@example.com` | Start the application | Both mailboxes are Connected; the group box `Gmail` contains the buttons `Remove bob@example.com`, `Remove ada@example.com`, `Add an account`, in this order |
+| T2 | C2, F7, A1 | Kept sign-ins of `bob@example.com` and `ada@example.com` | Start the application | Both mailboxes are Connected; the group box `Email` contains the buttons `Remove bob@example.com`, `Remove ada@example.com`, `Add an account`, in this order |
 | T3 | C3, A2, A5 | Application started; `ada@example.com` Connected | The data source provides a refusal of the kept sign-in of `ada@example.com` | `ada@example.com` is Disconnected; the tab `Email` contains one email item, with the subject `Sign in again to see the emails`, without date, without sender, with the mailbox `ada@example.com`, in Blue |
 | T4 | C4, F2 | Application started; `ada@example.com` Disconnected | The data source provides an accepted sign-in for `ada@example.com` | `ada@example.com` is Connected; its kept sign-in is the provided one; the tab `Email` contains no email item |
-| T5 | C5, F4 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The mailbox is none; its kept sign-in no longer exists; the group box `Gmail` contains only the button `Add an account` |
+| T5 | C5, F4 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The mailbox is none; its kept sign-in no longer exists; the group box `Email` contains only the button `Add an account` |
 | T6 | C6, F4, A5 | Application started; `ada@example.com` Disconnected | The user clicks `Remove ada@example.com` | The mailbox is none; its kept sign-in no longer exists; the panel has no tab `Email` |
 | T7 | F1 | Application started; no mailbox | The user clicks `Add an account` | The sign-in page of the data source is opened in the default browser |
 | T8 | F3 | Application started; `ada@example.com` Connected; sign-in page opened by `Add an account` | The data source provides a declined sign-in | `ada@example.com` is the only mailbox, Connected; its kept sign-in has not changed |
 | T9 | F8 | Application started; `ada@example.com` and `bob@example.com` Connected | The data source provides a refusal of the kept sign-in of `bob@example.com` | The email item of `bob@example.com` is in Red |
-| T10 | A1, A5 | No kept sign-in | Start the application | The options contain the group box `Gmail`, with the single button `Add an account`; the panel has no tab `Email` |
+| T10 | A1, A5 | No kept sign-in | Start the application | The options contain the group box `Email`, with the single button `Add an account`; the panel has no tab `Email` |
 | T11 | A3 | Application started; `ada@example.com` and `bob@example.com` Connected | The data source provides a refusal of the kept sign-in of `bob@example.com`, then of the one of `ada@example.com` | The tab `Email` contains the email item of `ada@example.com`, then the one of `bob@example.com` |
 | T12 | A4 | Application started; `ada@example.com` Disconnected | The user clicks the email item of `ada@example.com` | The sign-in page of the data source, for the address `ada@example.com`, is opened in the default browser |
 
@@ -285,3 +285,36 @@ The tests of this feature follow the rules of the tests of the feature Mailbox. 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | L8 | C11 | Kept sign-in of `ada@example.com`; unread count: 0 | Start the application | The counter is none |
+
+## Feature: Home block
+
+### Definition
+
+The home block is the summary of the tab `Email` in the tab `Home` of the panel. The feature covers its presence and its content.
+
+### Life cycle
+
+The number of mailboxes is the number of the mailboxes that are Connected or Disconnected.
+
+- **C13.** While none, when the number of mailboxes becomes greater than 0, the home block shall be Displayed. Verification: T40, T41.
+- **C14.** While Displayed, when the number of mailboxes becomes 0, the home block shall be none. Verification: T45.
+
+### Display
+
+- **A16.** While the home block is Displayed, the email domain shall add to the tab `Home` one home block of the design system, with the icon `assets/email.svg`, at the root of the repository, and with the title `Email`. Verification: T40.
+- **A17.** While the tab `Email` contains at least one email item, the home block shall contain the first three email items of the tab `Email`, or all of them when there are fewer than three, in the same order, with the same texts and the same colors. Verification: T41, T42.
+- **A18.** While the tab `Email` contains no email item, the home block shall display the empty text `No unread email`. Verification: T40.
+- **A19.** When the user clicks an email item of the home block, the email domain shall do what a click on the same email item of the tab `Email` does. Verification: T43, T44.
+
+### Tests
+
+The tests of this feature follow the rules of the tests of the feature Email, and use its emails. The home block is observed in the panel, displayed with the tab `Home` selected.
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| T40 | C13, A16, A18 | Application started; no mailbox | The data source provides an accepted sign-in for `ada@example.com` | The tab `Home` contains one home block, with an icon, the title `Email` and the text `No unread email`, without email item |
+| T41 | C13, A17 | Kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1, E2, E3, E4 | Start the application | The home block contains three email items, in this order: `Lunch`, `09:05`, `Marie Dupont`, `ada@example.com`, in Blue; `Invoice`, `08:30`, `billing@example.com`, `bob@example.com`, in Red; `Minutes`, `01/03/2026`, `Paul Martin`, `ada@example.com`, in Blue |
+| T42 | A17 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The data source provides a refusal of the kept sign-in of `ada@example.com` | The home block contains two email items: the one of the Disconnected mailbox `ada@example.com`, then E2 |
+| T43 | A19 | Application started; `ada@example.com` Connected; E1 Displayed | The user clicks the email item of E1 in the home block | `https://example.com/1` is opened in the default browser |
+| T44 | A19 | Application started; `ada@example.com` Disconnected | The user clicks the email item of `ada@example.com` in the home block | The sign-in page of the data source, for the address `ada@example.com`, is opened in the default browser |
+| T45 | C14 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The tab `Home` contains no home block |
