@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use notch::{WindowsSystem, email::Gmail, start, window_attributes};
+use notch::{GitHub, WindowsSystem, email::Gmail, start, window_attributes};
 
 fn main() -> Result<(), slint::PlatformError> {
     slint::BackendSelector::new()
@@ -10,7 +10,7 @@ fn main() -> Result<(), slint::PlatformError> {
         .with_winit_window_attributes_hook(window_attributes)
         .select()?;
     // The island is displayed as long as it is held.
-    let Some(_island) = start(Rc::new(WindowsSystem), Rc::new(Gmail))? else {
+    let Some(_island) = start(Rc::new(WindowsSystem), Rc::new(Gmail), Rc::new(GitHub))? else {
         return Ok(());
     };
     slint::run_event_loop()

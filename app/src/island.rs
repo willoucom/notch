@@ -9,6 +9,7 @@ use crate::{
     IslandWindow, Screen, System,
     email::{self, DataSource, EmailDomain},
     format, options,
+    update::{self, Releases},
 };
 
 /// Starts the application: displays the island, or returns `None` when
@@ -16,6 +17,7 @@ use crate::{
 pub fn start(
     system: Rc<dyn System>,
     source: Rc<dyn DataSource>,
+    releases: Rc<dyn Releases>,
 ) -> Result<Option<IslandWindow>, PlatformError> {
     if !system.take_single_instance() {
         return Ok(None);
@@ -80,6 +82,7 @@ pub fn start(
 
     island.show()?;
     system.place(&island);
+    update::start(releases);
     Ok(Some(island))
 }
 
