@@ -2,6 +2,7 @@
 
 import { ComboBox, Palette, Switch } from "std-widgets.slint";
 import { Theme } from "@design-system";
+import { CalendarGroupBox } from "calendar.slint";
 import { EmailGroupBox } from "email.slint";
 import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 
@@ -82,5 +83,16 @@ export component Options inherits VerticalLayout {
         }
 
         EmailGroupBox { }
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        CalendarGroupBox { }
+
+        // The second column, without group box.
+        Rectangle {
+            horizontal-stretch: 1;
+        }
     }
 }

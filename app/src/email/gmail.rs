@@ -9,20 +9,18 @@ use std::{
 use reqwest::{Url, blocking::Client};
 use serde_json::Value;
 
-use super::{Check, DataSource, Email, Event, LATEST, SignIn};
-use crate::oauth::{Provider, RenewalError, http_client};
+use super::{Check, DataSource, Email, Event, LATEST};
+use crate::{
+    SignIn,
+    oauth::{self, Provider, RenewalError, google_parameters, http_client},
+};
 
 /// The name of this data source in the names of the credentials.
 pub const NAME: &str = "Gmail";
 
-const GOOGLE: Provider = Provider {
-    client_id: env!("NOTCH_GOOGLE_CLIENT_ID"),
-    client_secret: env!("NOTCH_GOOGLE_CLIENT_SECRET"),
-    authorization_url: "https://accounts.google.com/o/oauth2/v2/auth",
-    token_url: "https://oauth2.googleapis.com/token",
-    // The headers and the labels of the emails, not their content.
-    scope: "https://www.googleapis.com/auth/gmail.metadata",
-};
+/// Google, asked for the headers and the labels of the emails, not their
+/// content.
+const GOOGLE: Provider = Provider::google("https://www.googleapis.com/auth/gmail.metadata");
 
 /// The mailbox of the account of the access token.
 const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -36,14 +34,8 @@ impl DataSource for Gmail {
     }
 
     fn sign_in_page(&self, address: Option<&str>) -> String {
-        // Google gives a refresh token each time the user consents.
-        let mut parameters = vec![("access_type", "offline")];
-        match address {
-            Some(address) => parameters.extend([("prompt", "consent"), ("login_hint", address)]),
-            None => parameters.push(("prompt", "select_account consent")),
-        }
         GOOGLE
-            .sign_in_page(&parameters, |access| {
+            .sign_in_page(&google_parameters(address), |access| {
                 let Some(access) = access else {
                     provide(Event::Declined);
                     return;
@@ -157,15 +149,7 @@ fn get(
     path: &str,
     parameters: &[(&str, &str)],
 ) -> Option<Value> {
-    http.get(format!("{API}/{path}"))
-        .query(parameters)
-        .bearer_auth(access_token)
-        .send()
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .json()
-        .ok()
+    oauth::get(http, access_token, format!("{API}/{path}"), parameters)
 }
 
 fn email(message: &Value, id: &str, address: &str) -> Option<Email> {

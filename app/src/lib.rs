@@ -2,14 +2,18 @@
 //! described in `specs/structural/island.md`, the panel described in
 //! `specs/structural/panel.md`, the options described in
 //! `specs/structural/options.md`, the update described in
-//! `specs/structural/update.md` and the email domain described in
-//! `specs/domain/email.md`.
+//! `specs/structural/update.md`, the email domain described in
+//! `specs/domain/email.md` and the calendar domain described in
+//! `specs/domain/calendar.md`.
 
+pub mod calendar;
 mod credentials;
+mod display;
 pub mod email;
 mod format;
 mod github;
 mod island;
+mod notifier;
 mod oauth;
 mod options;
 mod system;
@@ -18,6 +22,7 @@ mod windows_system;
 
 slint::include_modules!();
 
+pub use credentials::{KeptSignIn, SignIn};
 pub use github::GitHub;
 pub use island::start;
 pub use system::{Screen, System};

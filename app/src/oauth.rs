@@ -14,7 +14,8 @@ use oauth2::{
     TokenResponse, TokenUrl,
     basic::{BasicClient, BasicErrorResponseType},
 };
-use reqwest::{Url, blocking::Client, redirect::Policy};
+use reqwest::{IntoUrl, Url, blocking::Client, redirect::Policy};
+use serde_json::Value;
 
 /// How long the application waits for the answer of a sign-in page.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -56,6 +57,17 @@ type ProviderClient =
     BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
 
 impl Provider {
+    /// Google, asked for the access `scope`.
+    pub const fn google(scope: &'static str) -> Self {
+        Self {
+            client_id: env!("NOTCH_GOOGLE_CLIENT_ID"),
+            client_secret: env!("NOTCH_GOOGLE_CLIENT_SECRET"),
+            authorization_url: "https://accounts.google.com/o/oauth2/v2/auth",
+            token_url: "https://oauth2.googleapis.com/token",
+            scope,
+        }
+    }
+
     /// The URL of the sign-in page, with these parameters besides the ones of
     /// OAuth. Once the user has answered on it, `answered` receives, in
     /// another thread, the access, or `None` when they declined. It is not
@@ -132,6 +144,37 @@ impl Provider {
             )
             .set_token_uri(TokenUrl::new(self.token_url.into()).expect("the token URL is valid"))
     }
+}
+
+/// The parameters of a sign-in page of Google, for the account of this address,
+/// or for the one that the user chooses.
+pub fn google_parameters(address: Option<&str>) -> Vec<(&'static str, &str)> {
+    // Google gives a refresh token each time the user consents.
+    let mut parameters = vec![("access_type", "offline")];
+    match address {
+        Some(address) => parameters.extend([("prompt", "consent"), ("login_hint", address)]),
+        None => parameters.push(("prompt", "select_account consent")),
+    }
+    parameters
+}
+
+/// The answer of an API to a request with this access token, or `None` when the
+/// request fails.
+pub fn get(
+    http: &Client,
+    access_token: &str,
+    url: impl IntoUrl,
+    parameters: &[(&str, &str)],
+) -> Option<Value> {
+    http.get(url)
+        .query(parameters)
+        .bearer_auth(access_token)
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .ok()
 }
 
 /// The client of the HTTP requests. It follows no redirection, which could

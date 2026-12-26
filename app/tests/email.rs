@@ -10,8 +10,8 @@ use bench::{
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use notch::{
-    EmailDisplay, IslandWindow, ItemColor,
-    email::{Email, Event, KeptSignIn, SignIn},
+    EmailDisplay, IslandWindow, ItemColor, KeptSignIn, SignIn,
+    email::{Email, Event},
 };
 use slint::{ComponentHandle, Model, platform::PointerEventButton};
 use windows::Win32::Foundation::SYSTEMTIME;

@@ -10,13 +10,13 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use slint::{
-    ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
-};
+use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::{
-    DisconnectedMailbox, DisplayedEmail, EmailDisplay, IslandWindow, ItemColor, NotificationWindow,
-    System, format,
+    DisconnectedMailbox, DisplayedEmail, EmailDisplay, IslandWindow, KeptSignIn, SignIn, System,
+    display::{ITEM_COLORS, differs},
+    format,
+    notifier::Notifier,
 };
 
 pub use gmail::{Gmail, NAME as GMAIL};
@@ -26,30 +26,6 @@ const LATEST: usize = 5;
 
 /// The time between two checks.
 const CHECK_INTERVAL: Duration = Duration::from_secs(15);
-
-/// The item colors, in the order in which the mailboxes take them.
-const COLORS: [ItemColor; 5] = [
-    ItemColor::Blue,
-    ItemColor::Red,
-    ItemColor::Green,
-    ItemColor::Yellow,
-    ItemColor::Violet,
-];
-
-/// What gives access to the emails of an account.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SignIn {
-    pub address: String,
-    pub refresh_token: String,
-}
-
-/// The sign-in of a mailbox, as the application keeps it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeptSignIn {
-    pub sign_in: SignIn,
-    /// The date and the time of the addition of the mailbox.
-    pub added: SystemTime,
-}
 
 /// An unread message of the inbox of a mailbox.
 #[derive(Clone, Debug)]
@@ -118,7 +94,7 @@ struct Mailbox {
 
 pub struct EmailDomain {
     island: Weak<IslandWindow>,
-    notification: NotificationWindow,
+    notifier: Rc<Notifier>,
     system: Rc<dyn System>,
     source: Rc<dyn DataSource>,
     /// In the order of their addition.
@@ -126,7 +102,8 @@ pub struct EmailDomain {
     next_check: Timer,
     /// The number of the checks that the email domain has run.
     checks: Cell<u64>,
-    /// The announced email, while the notification is Displayed.
+    /// The last announced email. It is no longer announced once the
+    /// notification is none or displays something else.
     announced: RefCell<Option<Email>>,
 }
 
@@ -152,12 +129,12 @@ impl Mailbox {
 /// Displays the mailboxes of the kept sign-ins, then runs the first check.
 pub fn start(
     island: &IslandWindow,
-    notification: NotificationWindow,
+    notifier: Rc<Notifier>,
     system: Rc<dyn System>,
     source: Rc<dyn DataSource>,
 ) -> Rc<EmailDomain> {
     let mut mailboxes: Vec<_> = system
-        .kept_sign_ins()
+        .kept_sign_ins(GMAIL)
         .into_iter()
         .map(|kept| Mailbox {
             kept,
@@ -170,7 +147,7 @@ pub fn start(
     mailboxes.sort_by_key(|mailbox| mailbox.kept.added);
     let domain = Rc::new(EmailDomain {
         island: island.as_weak(),
-        notification,
+        notifier,
         system,
         source,
         mailboxes: RefCell::new(mailboxes),
@@ -185,7 +162,7 @@ pub fn start(
 }
 
 impl EmailDomain {
-    /// Answers the user, the data source and Windows.
+    /// Answers the user and the data source.
     fn watch(self: &Rc<Self>, island: &IslandWindow) {
         let display = EmailDisplay::get(island);
         let domain = self.clone();
@@ -197,35 +174,14 @@ impl EmailDomain {
         let domain = self.clone();
         display.on_open_email(move |link| domain.system.open_in_browser(&link));
 
-        // The island keeps the domain, and not the callbacks below, which
-        // nothing drops before the application stops.
+        // The island keeps the domain, and not the callback below, which nothing
+        // drops before the application stops.
         let weak = Rc::downgrade(self);
         self.source.watch(Box::new(move |event| {
             if let Some(domain) = weak.upgrade() {
                 domain.receive(event);
             }
         }));
-        let weak = Rc::downgrade(self);
-        let check = move || {
-            if let Some(domain) = weak.upgrade() {
-                domain.check();
-            }
-        };
-        self.system.watch_resume(Box::new(check.clone()));
-        self.system.watch_network(Box::new(check));
-
-        let weak = Rc::downgrade(self);
-        self.notification.on_action_run(move || {
-            if let Some(domain) = weak.upgrade() {
-                domain.open_announced_email();
-            }
-        });
-        let weak = Rc::downgrade(self);
-        self.notification.on_closed(move || {
-            if let Some(domain) = weak.upgrade() {
-                domain.end_notification();
-            }
-        });
     }
 
     fn open_sign_in_page(&self, address: Option<&str>) {
@@ -235,7 +191,7 @@ impl EmailDomain {
 
     /// Asks the data source for the emails and the unread count of every
     /// Connected mailbox, then again after the interval.
-    fn check(self: &Rc<Self>) {
+    pub fn check(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.next_check
             .start(TimerMode::SingleShot, CHECK_INTERVAL, move || {
@@ -292,7 +248,7 @@ impl EmailDomain {
         let becomes_connected = match known {
             Some(mailbox) => {
                 mailbox.kept.sign_in = sign_in;
-                self.system.keep_sign_in(&mailbox.kept);
+                self.system.keep_sign_in(GMAIL, &mailbox.kept);
                 let becomes_connected = !mailbox.connected;
                 if becomes_connected {
                     mailbox.connected = true;
@@ -307,7 +263,7 @@ impl EmailDomain {
                     sign_in,
                     added: self.system.now(),
                 };
-                self.system.keep_sign_in(&kept);
+                self.system.keep_sign_in(GMAIL, &kept);
                 mailboxes.push(Mailbox {
                     kept,
                     connected: true,
@@ -331,7 +287,7 @@ impl EmailDomain {
         self.mailboxes
             .borrow_mut()
             .retain(|mailbox| mailbox.kept.sign_in.address != address);
-        self.system.delete_sign_in(address);
+        self.system.delete_sign_in(GMAIL, address);
         self.display();
     }
 
@@ -352,42 +308,18 @@ impl EmailDomain {
     /// Displays the notification with this new email, unless it already
     /// announces an email at least as recent.
     fn announce(&self, email: Email) {
-        let announced = self.announced.borrow().as_ref().map(|email| email.received);
-        if announced.is_some_and(|received| email.received <= received) {
-            return;
-        }
-        if announced.is_none() {
-            let Some(island) = self.island.upgrade() else {
-                return;
-            };
-            self.system.place_notification(&island, &self.notification);
-            self.notification
-                .show()
-                .expect("the notification has a window");
-            self.system.bring_notification_to_front(&self.notification);
-        }
-        self.notification
-            .invoke_notify(email.sender().into(), (&email.subject).into());
-        self.announced.replace(Some(email));
-    }
-
-    fn open_announced_email(&self) {
-        let link = self
+        let announced = self
             .announced
             .borrow()
             .as_ref()
-            .map(|email| email.link.clone());
-        if let Some(link) = link {
-            self.system.open_in_browser(&link);
+            .filter(|email| self.notifier.displays(&email.link))
+            .map(|email| email.received);
+        if announced.is_some_and(|received| email.received <= received) {
+            return;
         }
-    }
-
-    /// The closing of the notification has ended.
-    fn end_notification(&self) {
-        self.announced.take();
-        self.notification
-            .hide()
-            .expect("the notification has a window");
+        self.notifier
+            .notify(email.sender(), &email.subject, &email.link);
+        self.announced.replace(Some(email));
     }
 
     /// Displays the mailboxes, the total of their unread counts and the latest
@@ -397,7 +329,7 @@ impl EmailDomain {
             return;
         };
         let mailboxes = self.mailboxes.borrow();
-        let colored = || mailboxes.iter().zip(COLORS.into_iter().cycle());
+        let colored = || mailboxes.iter().zip(ITEM_COLORS.into_iter().cycle());
         let display = EmailDisplay::get(&island);
 
         let addresses: Vec<SharedString> = mailboxes
@@ -467,11 +399,4 @@ impl EmailDomain {
             format::short_date(&received, &self.system.short_date_format())
         }
     }
-}
-
-/// Whether the model does not hold these rows. An equal model is kept: a new
-/// one would draw its elements again, and lose the click under way on one of
-/// them.
-fn differs<T: PartialEq + 'static>(model: &ModelRc<T>, rows: &[T]) -> bool {
-    model.row_count() != rows.len() || model.iter().zip(rows).any(|(old, new)| old != *new)
 }

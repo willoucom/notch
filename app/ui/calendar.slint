@@ -1,0 +1,114 @@
+// What the calendar domain, described in `specs/domain/calendar.md`, displays.
+
+import { Button } from "std-widgets.slint";
+import { EventItem, HomeBlock, ItemColor } from "@design-system";
+import { ColumnGroupBox, DefaultSize } from "group-box.slint";
+
+export struct DisplayedEvent {
+    title: string,
+    time-left: string,
+    calendar: string,
+    item-color: ItemColor,
+    link: string,
+}
+
+export global CalendarDisplay {
+    // The addresses of the accounts, in their order.
+    in property <[string]> accounts;
+    // The addresses of the Disconnected accounts, in their order.
+    in property <[string]> disconnected-accounts;
+    // The Displayed events, in the order of their start.
+    in property <[DisplayedEvent]> events;
+    // The number of the current events.
+    in property <int> current-total;
+    // The color of the event items of the Disconnected accounts.
+    out property <ItemColor> disconnected-color: ItemColor.red;
+
+    callback add-account();
+    callback remove-account(address: string);
+    callback sign-in-again(address: string);
+    callback open-event(link: string);
+}
+
+// The group box that the calendar domain adds to the options.
+export component CalendarGroupBox inherits ColumnGroupBox {
+    title: "Calendar";
+
+    for address in CalendarDisplay.accounts: DefaultSize {
+        Button {
+            text: "Remove " + address;
+            clicked => {
+                CalendarDisplay.remove-account(address);
+            }
+        }
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add an account";
+            clicked => {
+                CalendarDisplay.add-account();
+            }
+        }
+    }
+}
+
+// The event item of a Disconnected account.
+component DisconnectedAccountItem inherits EventItem {
+    in property <string> address;
+
+    title: "Sign in again to see the events";
+    calendar: root.address;
+    item-color: CalendarDisplay.disconnected-color;
+    action-run => {
+        CalendarDisplay.sign-in-again(root.address);
+    }
+}
+
+// The event item of a Displayed event.
+component DisplayedEventItem inherits EventItem {
+    in property <DisplayedEvent> event;
+
+    title: root.event.title;
+    time-left: root.event.time-left;
+    calendar: root.event.calendar;
+    item-color: root.event.item-color;
+    action-run => {
+        CalendarDisplay.open-event(root.event.link);
+    }
+}
+
+// The content of the tab that the calendar domain adds to the panel.
+export component CalendarTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 8px;
+
+    for address in CalendarDisplay.disconnected-accounts: DisconnectedAccountItem {
+        address: address;
+    }
+
+    for event in CalendarDisplay.events: DisplayedEventItem {
+        event: event;
+    }
+}
+
+// The home block that the calendar domain adds to the tab `Home`: the first
+// three event items of the tab `Calendar`, where the Disconnected accounts come
+// first.
+export component CalendarHomeBlock inherits HomeBlock {
+    property <int> account-count: min(3, CalendarDisplay.disconnected-accounts.length);
+    property <int> event-count: min(3 - root.account-count, CalendarDisplay.events.length);
+
+    icon: @image-url("../../assets/calendar.svg");
+    title: "Calendar";
+    empty: root.account-count + root.event-count == 0;
+    empty-text: "No event";
+
+    for i in root.account-count: DisconnectedAccountItem {
+        address: CalendarDisplay.disconnected-accounts[i];
+    }
+
+    for i in root.event-count: DisplayedEventItem {
+        event: CalendarDisplay.events[i];
+    }
+}
