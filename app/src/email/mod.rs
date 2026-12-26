@@ -25,7 +25,7 @@ pub use gmail::{Gmail, NAME as GMAIL};
 const LATEST: usize = 5;
 
 /// The time between two checks.
-const CHECK_INTERVAL: Duration = Duration::from_secs(60);
+const CHECK_INTERVAL: Duration = Duration::from_secs(15);
 
 /// The item colors, in the order in which the mailboxes take them.
 const COLORS: [ItemColor; 5] = [

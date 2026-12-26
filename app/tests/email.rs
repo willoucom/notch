@@ -276,8 +276,8 @@ fn disconnected(address: &str) -> (String, bool) {
     (address.into(), false)
 }
 
-fn pass_60_seconds() {
-    mock_elapsed_time(Duration::from_secs(60));
+fn pass_15_seconds() {
+    mock_elapsed_time(Duration::from_secs(15));
 }
 
 #[test]
@@ -509,7 +509,7 @@ fn t13_the_emails_are_displayed_when_the_application_starts() {
 }
 
 #[test]
-fn t14_a_check_runs_after_60_seconds() {
+fn t14_a_check_runs_after_15_seconds() {
     let bench = bench_with(&[ADA, BOB]);
     set_emails(&bench, &[2, 3, 4, 5, 6]);
     let island = bench.start().unwrap();
@@ -520,7 +520,7 @@ fn t14_a_check_runs_after_60_seconds() {
     // The data source provides at most five emails of a mailbox.
     set_emails(&bench, &[1, 2, 3, 4, 5, 6]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(
         subjects(&island),
@@ -603,7 +603,7 @@ fn t20_the_emails_are_kept_when_the_check_fails() {
     assert_eq!(subjects(&island), ["Lunch"]);
     bench.source_answers.set(false);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(mailboxes(&island), [connected(ADA)]);
     assert_eq!(subjects(&island), ["Lunch"]);
@@ -645,7 +645,7 @@ fn l3_an_email_read_in_the_webmail_is_no_longer_displayed() {
     assert_eq!(subjects(&island), ["Lunch"]);
     set_emails(&bench, &[]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert!(email_items(&island).is_empty());
 }
@@ -723,7 +723,7 @@ fn t23_a_new_email_displays_the_notification() {
     let (bench, _island) = started();
     set_emails(&bench, &[7]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(notification(&bench), announcing("Paul Martin", "Contract"));
 }
@@ -733,7 +733,7 @@ fn t24_the_notification_displays_the_address_of_a_sender_without_name() {
     let (bench, _island) = started();
     set_emails(&bench, &[9]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(
         notification(&bench),
@@ -765,7 +765,7 @@ fn t27_the_notification_announces_the_most_recent_new_email() {
     let (bench, _island) = started();
     set_emails(&bench, &[7, 8]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(notification(&bench), announcing("Marie Dupont", "Meeting"));
 }
@@ -814,7 +814,7 @@ fn t31_the_notification_is_in_the_chosen_theme() {
     assert_eq!(notification(&bench), None);
     set_emails(&bench, &[7]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert!(notification(&bench).is_some());
     assert_eq!(notification_theme(&bench.notification()), "black");
@@ -846,7 +846,7 @@ fn l4_an_email_set_back_to_unread_is_new() {
     let (bench, _island) = started();
     set_emails(&bench, &[3]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(notification(&bench), announcing("Paul Martin", "Minutes"));
 }
@@ -855,7 +855,7 @@ fn l4_an_email_set_back_to_unread_is_new() {
 fn l5_a_known_email_is_not_new() {
     let (bench, _island) = started_knowing(10);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(notification(&bench), None);
 }
@@ -865,7 +865,7 @@ fn l6_an_email_older_than_the_known_one_is_new() {
     let (bench, island) = started_knowing(1);
     set_emails(&bench, &[3]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(notification(&bench), announcing("Paul Martin", "Minutes"));
     assert_eq!(subjects(&island), ["Minutes"]);
@@ -909,7 +909,7 @@ fn t34_a_check_changes_the_number_of_the_counter() {
     let (bench, island) = started_with_unread_counts();
     bench.unread_counts.replace(vec![(ADA, 5), (BOB, 4)]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(counters(&island), ["9"]);
 }
@@ -922,7 +922,7 @@ fn t35_the_counter_is_none_when_the_total_becomes_0() {
     assert_eq!(counters(&island), ["1"]);
     bench.unread_counts.replace(vec![(ADA, 0)]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert!(counters(&island).is_empty());
 }
@@ -951,7 +951,7 @@ fn t38_the_unread_count_is_kept_when_the_check_fails() {
     bench.only_mailbox.set(Some(BOB));
     bench.unread_counts.replace(vec![(ADA, 3), (BOB, 6)]);
 
-    pass_60_seconds();
+    pass_15_seconds();
 
     assert_eq!(counters(&island), ["9"]);
 }
