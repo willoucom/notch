@@ -2,7 +2,7 @@
 // notification, working as in the application.
 
 import { Button, CheckBox, ComboBox, GroupBox, LineEdit, Palette, Switch } from "std-widgets.slint";
-import { Counter, EmailItem, EventItem, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, TabWidget, Theme } from "design-system.slint";
+import { Counter, EmailItem, EventItem, HomeBlock, Island, ItemColor, Kanban, KanbanColumn, Notification, Panel, TabWidget, Theme, TicketItem } from "design-system.slint";
 
 export { Palette, Theme }
 
@@ -348,6 +348,7 @@ export component Showcase inherits Window {
             tab-widget := TabWidget {
                 tabs: [
                     { icon: @image-url("../../assets/options.svg") },
+                    { title: "Home", icon: @image-url("../../assets/home.svg") },
                     { title: "Controls" },
                     { title: "Email", icon: @image-url("../../assets/email.svg") },
                     { title: "Calendar", icon: @image-url("../../assets/calendar.svg") },
@@ -355,7 +356,7 @@ export component Showcase inherits Window {
                     { title: "Empty" },
                 ];
                 // `Controls`.
-                current-index: 1;
+                current-index: 2;
 
                 VerticalLayout {
                     visible: tab-widget.current-index == 0;
@@ -398,6 +399,51 @@ export component Showcase inherits Window {
 
                 VerticalLayout {
                     visible: tab-widget.current-index == 1;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 16px;
+
+                        HomeBlock {
+                            icon: @image-url("../../assets/email.svg");
+                            title: "Email";
+
+                            for i in 3: EmailItem {
+                                subject: root.emails[i].subject;
+                                date: root.emails[i].date;
+                                sender: root.emails[i].sender;
+                                mailbox: root.emails[i].mailbox;
+                                item-color: root.emails[i].item-color;
+                                action-run => {
+                                    root.open-url(root.emails[i].url);
+                                }
+                            }
+                        }
+
+                        HomeBlock {
+                            icon: @image-url("../../assets/calendar.svg");
+                            title: "Calendar";
+                            empty: true;
+                            empty-text: "No event";
+                        }
+
+                        HomeBlock {
+                            icon: @image-url("../../assets/kanban.svg");
+                            title: "Kanban";
+
+                            // The column `In progress` of `My tickets`.
+                            for ticket in root.kanbans[0].columns[1].tickets: TicketItem {
+                                ticket: ticket;
+                                action-run => {
+                                    root.open-url(ticket.url);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    visible: tab-widget.current-index == 2;
                     alignment: start;
 
                     HorizontalLayout {
@@ -457,7 +503,7 @@ export component Showcase inherits Window {
                 }
 
                 VerticalLayout {
-                    visible: tab-widget.current-index == 2;
+                    visible: tab-widget.current-index == 3;
                     alignment: start;
 
                     email-grid := FlexboxLayout {
@@ -478,7 +524,7 @@ export component Showcase inherits Window {
                 }
 
                 VerticalLayout {
-                    visible: tab-widget.current-index == 3;
+                    visible: tab-widget.current-index == 4;
                     alignment: start;
                     spacing: 8px;
 
@@ -494,7 +540,7 @@ export component Showcase inherits Window {
                 }
 
                 VerticalLayout {
-                    visible: tab-widget.current-index == 4;
+                    visible: tab-widget.current-index == 5;
                     alignment: start;
                     spacing: 16px;
 
