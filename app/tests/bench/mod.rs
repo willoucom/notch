@@ -104,6 +104,9 @@ pub struct Bench {
     pub started_installers: RefCell<Vec<String>>,
 }
 
+/// The share mode of Windows that lets the other handles only read the file.
+pub const FILE_SHARE_READ: u32 = 1;
+
 /// The content that stands in for the installer.
 const INSTALLER: &str = "abc";
 
@@ -737,4 +740,13 @@ pub fn labels(elements: &[ElementHandle]) -> Vec<String> {
         .filter_map(|element| element.accessible_label())
         .map(Into::into)
         .collect()
+}
+
+/// The texts that the window displays, outside the value of the combo box.
+pub fn displayed_texts(island: &IslandWindow) -> Vec<String> {
+    let texts = ElementQuery::from_root(island)
+        .match_descendants()
+        .match_predicate(|element| element.accessible_label().is_some())
+        .find_all();
+    labels(&texts)
 }
