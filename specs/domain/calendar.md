@@ -4,8 +4,9 @@ The calendar domain displays the next events of the calendars of the user, the n
 
 ## Use cases
 
-- The user sees their next events, all calendars together.
-- The user sees how many current events they have, all calendars together.
+- The user chooses which of their calendars are watched.
+- The user sees their next events, all watched calendars together.
+- The user sees how many current events they have, all watched calendars together.
 - The user is notified of an event at each of its reminders.
 - The user opens an event in the web calendar of its account.
 - The user adds and removes accounts.
@@ -54,13 +55,13 @@ An account is an account of a data source, identified by its address, that the u
 
 ### Display
 
-- **A1.** The calendar domain shall add to the options one group box of the design system, `Calendar`, which contains, in this order: for each account, in their order, one button, with the text `Remove` followed by a space and the address of the account; one button, with the text `Add an account`. Verification: T2, T9.
+- **A1.** The calendar domain shall add to the options one group box of the design system, `Calendar`, which contains, in this order: for each account, in their order, one button, with the text `Remove` followed by a space and the address of the account, then the switches of the calendars of this account; one button, with the text `Add an account`. Verification: T2, T9, T40.
 - **A2.** While an account is Disconnected, the calendar domain shall display in the tab `Calendar`, above the events, one event item of the design system, with the title `Sign in again to see the events`, without time left, with the address of the account as calendar and in Red. Verification: T3.
 - **A3.** When the user clicks the event item of a Disconnected account, the calendar domain shall open the sign-in page of the data source, for the address of this account, in the default browser. Verification: T10.
 
 ### Tests
 
-The test bench sets the data received, and stands in for the data source, for the kept sign-ins and for the default browser. The options and the tab `Calendar` are observed in the panel, displayed with the corresponding tab selected. An account is given by its address. In the fixed data, the accounts and the kept sign-ins are in the order of the addition of the accounts, every kept sign-in is accepted by the data source, and the accounts have no event, unless stated otherwise.
+The test bench sets the data received, and stands in for the data source, for the kept sign-ins and for the default browser. The options and the tab `Calendar` are observed in the panel, displayed with the corresponding tab selected. An account is given by its address. In the fixed data, the accounts and the kept sign-ins are in the order of the addition of the accounts, every kept sign-in is accepted by the data source, and the accounts have neither calendar nor event, unless stated otherwise.
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
@@ -115,15 +116,15 @@ An event is in progress from its start, included, to its end, excluded.
 A check asks the data source for the calendars and the events of every Connected account. The check of an account succeeds when the data source provides its calendars and the events of all of them; otherwise it fails.
 
 - **F8.** The calendar domain shall order the calendars that the last successful check of each Connected account provided by the order of their accounts, then, in an account, in the order in which the data source provides them. Verification: T11.
-- **F9.** The calendar domain shall give each calendar an item color of the design system by its place in the order of the calendars: Blue, Red, Green, Yellow, Violet, then Blue again and so on. Verification: T11.
+- **F9.** The calendar domain shall give each Watched calendar an item color of the design system by its place among the Watched calendars, in the order of the calendars: Blue, Red, Green, Yellow, Violet, then Blue again and so on. Verification: T11, T41, T42, T43.
 - **F10.** When the application starts, the calendar domain shall run a check. Verification: T11.
 - **F11.** When 5 minutes have passed since the last check, the calendar domain shall run a check. Verification: T13.
 - **F12.** When an account becomes Connected, the calendar domain shall run a check. Verification: T18.
 - **F13.** When the computer resumes from sleep, the calendar domain shall run a check. Verification: T19.
 - **F14.** When the network returns, the calendar domain shall run a check. Verification: T20.
 - **F15.** If the check of an account fails without a refusal of its kept sign-in, then the calendar domain shall keep the calendars and the known events of this account, without displaying any message. Verification: T21.
-- **F16.** The calendar domain shall keep the calendars and the events in memory only. Verification: Review.
-- **F17.** The calendar domain shall exclude from the known events the all-day events, the cancelled events, the events that the user has declined, and the events whose kind is working location, out of office or focus time. Verification: T23.
+- **F16.** The calendar domain shall keep the calendars and the events in memory only, except the identifiers that F19 describes. Verification: Review.
+- **F17.** The calendar domain shall exclude from the known events the events of the Unwatched calendars, the all-day events, the cancelled events, the events that the user has declined, and the events whose kind is working location, out of office or focus time. Verification: T23, T41, T42, T43, T48.
 
 ### Display
 
@@ -139,7 +140,7 @@ A check asks the data source for the calendars and the events of every Connected
 
 ### Tests
 
-The tests of this feature follow the rules of the tests of the feature Account. The local time is 2 March 2026 10:00:00, unless stated otherwise. The calendars that the user has checked are `Personal`, then `Tennis club` for `ada@example.com`; `Work` for `bob@example.com`. A given event that is Displayed or known was provided by the last check, which succeeded. The events are confirmed meetings without guest, unless stated otherwise. The events of the fixed data are:
+The tests of this feature follow the rules of the tests of the feature Account. The local time is 2 March 2026 10:00:00, unless stated otherwise. The calendars that the user has checked are `Personal`, then `Tennis club` for `ada@example.com`; `Work` for `bob@example.com`. They are Watched, unless stated otherwise. A given event that is Displayed or known was provided by the last check, which succeeded. The events are confirmed meetings without guest, unless stated otherwise. The events of the fixed data are:
 
 | Event | Calendar | Title | Start, in the time zone of Windows | End, in the time zone of Windows | Reminders | Link |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -273,3 +274,70 @@ The tests of this feature follow the rules of the tests of the feature Event, an
 | T37 | A19 | Application started; `ada@example.com` Connected; E2 Displayed | The user clicks the event item of E2 in the home block | `https://example.com/2` is opened in the default browser |
 | T38 | A19 | Application started; `ada@example.com` Disconnected | The user clicks the event item of `ada@example.com` in the home block | The sign-in page of the data source, for the address `ada@example.com`, is opened in the default browser |
 | T39 | C14 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The tab `Home` contains no home block with the title `Calendar` |
+
+## Feature: Watch
+
+### Definition
+
+The watch is the choice, by the user, of the calendars whose events the calendar domain uses. The feature covers this choice for each calendar of each account, its display in the options and its keeping.
+
+### Life cycle
+
+The known calendars are the ones that the last successful check of each Connected account, since it became Connected, provided. A calendar is identified by the address of its account and by its identifier. The kept choices are the calendars that the user has chosen not to watch, whether they are known or not.
+
+- **C15.** While none, when the calendar becomes known and is not in the kept choices, the calendar shall be Watched. Verification: T40.
+- **C16.** While none, when the calendar becomes known and is in the kept choices, the calendar shall be Unwatched. Verification: T41.
+- **C17.** While Watched, when the user turns the switch of the calendar off, the calendar shall be Unwatched. Verification: T42, L3.
+- **C18.** While Unwatched, when the user turns the switch of the calendar on, the calendar shall be Watched. Verification: T43.
+- **C19.** While Watched, when the calendar is no longer known, the calendar shall be none. Verification: T44.
+- **C20.** While Unwatched, when the calendar is no longer known, the calendar shall be none. Verification: T45.
+
+### Function
+
+#### Data received
+
+The data received are the ones of the feature Event, and the following ones.
+
+| Data | Origin | Possible values |
+| --- | --- | --- |
+| Identifier of a calendar | The data source, at each check | A text, unique in the account, which stays the same when the name of the calendar changes |
+| Content of the settings file | The settings file of the options, when the application starts | Any content, or none when the file is absent or cannot be read |
+
+#### Rules
+
+- **F19.** The calendar domain shall add to the settings file of the options the key `unwatched-calendars`, whose value is a JSON object with one key for each account that has at least one calendar in the kept choices: the address of the account, whose value is the array of the identifiers of these calendars, in any order. Verification: T41, T42, T43, T45, T46, T47.
+- **F20.** When the application starts, the calendar domain shall take as kept choices the ones that the key `unwatched-calendars` gives. Verification: T41.
+- **F21.** If the settings file is absent, cannot be read or does not give for the key `unwatched-calendars` a value of the form that F19 describes when the application starts, then the calendar domain shall start without kept choices. Verification: T40, L1, L2.
+- **F22.** When the user turns the switch of a calendar off, the calendar domain shall add this calendar to the kept choices. Verification: T42, L3.
+- **F23.** When the user turns the switch of a calendar on, the calendar domain shall remove this calendar from the kept choices. Verification: T43.
+- **F24.** When an account becomes none, the calendar domain shall remove the calendars of this account from the kept choices. Verification: T46.
+
+### Display
+
+- **A20.** While a calendar is Watched or Unwatched, the calendar domain shall display in the group box `Calendar` one switch of the design system, with the name of the calendar as text. Verification: T40, T44, T45.
+- **A21.** The calendar domain shall display the switches of the calendars of an account in the order of the calendars. Verification: T40.
+- **A22.** The switch of a calendar shall be on while the calendar is Watched and off while it is Unwatched. Verification: T40, T41, T42, T43.
+
+### Tests
+
+The tests of this feature follow the rules of the tests of the feature Event, and use its events. The identifiers of the calendars `Personal`, `Tennis club` and `Work` are `c1`, `c2` and `c3`. The test bench stands in for the settings file. In the fixed data, the settings file gives the calendars that are Unwatched, and no other one.
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| T40 | C15, F21, A1, A20, A21, A22 | Kept sign-ins of `ada@example.com` and `bob@example.com`; settings file `{"theme": "auto"}` | Start the application | The group box `Calendar` contains, in this order: the button `Remove ada@example.com`, the switches `Personal` and `Tennis club`, the button `Remove bob@example.com`, the switch `Work`, the button `Add an account`; the three switches are on |
+| T41 | C16, F9, F17, F19, F20, A22 | Kept sign-ins of `ada@example.com` and `bob@example.com`; settings file `{"unwatched-calendars": {"ada@example.com": ["c1"]}}`; events E1, E2, E4 | Start the application | The switch `Personal` is off, the switches `Tennis club` and `Work` are on; the tab `Calendar` contains two event items, in this order: E1, in Red; E4, in Blue |
+| T42 | C17, F9, F17, F19, F22, A22 | Application started; `ada@example.com` and `bob@example.com` Connected; E1, E2 and E4 Displayed | The user turns the switch `Personal` off | The switch `Personal` is off; the tab `Calendar` contains two event items, in this order: E1, in Red; E4, in Blue; in the settings file, the key `unwatched-calendars` has the value `{"ada@example.com": ["c1"]}` |
+| T43 | C18, F9, F17, F19, F23, A22 | Application started; `ada@example.com` and `bob@example.com` Connected; `Personal` Unwatched; E1, E2 and E4 provided by the last check | The user turns the switch `Personal` on, without a check | The switch `Personal` is on; the tab `Calendar` contains three event items, in this order: E1, in Green; E2, in Blue; E4, in Red; in the settings file, the key `unwatched-calendars` has the value `{}` |
+| T44 | C19, A20 | Application started; `ada@example.com` Connected; `Tennis club` unchecked by the user in the data source since the last check | 5 minutes pass since the last check | The group box `Calendar` contains only one switch, `Personal` |
+| T45 | C20, F19, A20 | Application started; `ada@example.com` Connected; `Personal` Unwatched | The data source provides a refusal of the kept sign-in of `ada@example.com` | The group box `Calendar` contains no switch; in the settings file, the key `unwatched-calendars` has the value `{"ada@example.com": ["c1"]}` |
+| T46 | F19, F24 | Application started; `ada@example.com` and `bob@example.com` Connected; `Personal` and `Work` Unwatched | The user clicks `Remove ada@example.com` | In the settings file, the key `unwatched-calendars` has the value `{"bob@example.com": ["c3"]}` |
+| T47 | F19 | Application started; `ada@example.com` Connected; `Personal` Unwatched | The user selects `Dark` in the combo box of the options | In the settings file, the key `theme` has the value `"dark"` and the key `unwatched-calendars` the value `{"ada@example.com": ["c1"]}` |
+| T48 | F17 | Application started; `ada@example.com` Connected; `Personal` Unwatched; E2 provided by the last check; local time 2 March 2026 10:04:59 | The local time reaches 10:05:00 | The notification is none; the counter is none; the home block contains no event item |
+
+### Edge cases
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| L1 | F21 | Kept sign-in of `ada@example.com`; settings file absent | Start the application | The switches `Personal` and `Tennis club` are on |
+| L2 | F21 | Kept sign-in of `ada@example.com`; settings file `{"unwatched-calendars": "no"}` | Start the application | The switches `Personal` and `Tennis club` are on |
+| L3 | C17, F22 | Application started; `ada@example.com` Connected; E2 and E4 Displayed; settings file `{"theme": "auto"}`, which cannot be written | The user turns the switch `Personal` off | The switch `Personal` is off; the tab `Calendar` contains only E4; no message is displayed |
