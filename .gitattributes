@@ -1,0 +1,2 @@
+# SOPS does not decrypt a file whose line endings Git converted.
+secrets/*.enc.env -text
