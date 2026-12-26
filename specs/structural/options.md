@@ -1,11 +1,11 @@
 # Options
 
-The options are the settings of the application that the user chooses, and the settings file that keeps them. There are three options: the theme; the automatic start, which starts the application when the user opens their Windows session; the permanent reduction, which keeps the [island](island.md) reduced. They rely on the [application](app.md), on the [island](island.md), on the [panel](panel.md) and on the [design system](../../design-system/README.md).
+The options are the settings of the application that the user chooses, and the settings file that keeps them. There are three options: the theme; the automatic start, which starts the application when the user opens their Windows session; the permanent reduction, which keeps the [island](island.md) reduced. The specs of the domains add the settings of the domains. They rely on the [application](app.md), on the [island](island.md), on the [panel](panel.md) and on the [design system](../../design-system/README.md).
 
 ## Decisions
 
 - **D1.** The settings file of the production version shall be `%APPDATA%\Notch\settings.json`. Verification: Review.
-- **D2.** The settings file shall be a JSON object, encoded in UTF-8, with three keys: `theme`, whose value is the chosen theme, `"auto"`, `"light"`, `"dark"` or `"black"`; `startup`, whose value is the automatic start, `true` for on or `false` for off; `reduced`, whose value is the permanent reduction, `true` for on or `false` for off. Verification: T1, T2, T3, T4, T5, T8, T9, T10, T11, T12, T13, T14, T15.
+- **D2.** The settings file shall be a JSON object, encoded in UTF-8, with these keys: `theme`, whose value is the chosen theme, `"auto"`, `"light"`, `"dark"` or `"black"`; `startup`, whose value is the automatic start, `true` for on or `false` for off; `reduced`, whose value is the permanent reduction, `true` for on or `false` for off; the keys that the specs of the domains add. Verification: T1, T2, T3, T4, T5, T8, T9, T10, T11, T12, T13, T14, T15.
 - **D3.** The settings file of the development version shall be `%APPDATA%\Notch-dev\settings.json`. Verification: Review.
 - **D4.** The startup entry of the production version shall be the value `Notch` of the registry key `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. Verification: Review.
 - **D5.** The startup entry of the development version shall be the value `Notch-dev` of the same registry key. Verification: Review.
@@ -25,10 +25,10 @@ The options are the settings of the application that the user chooses, and the s
 - **F1.** When the application starts, the options shall take as chosen theme the one that the settings file gives: Auto, Light, Dark or Black. Verification: T1, T2, T3, T4.
 - **F2.** If the settings file is absent, cannot be read or does not give one of the four themes when the application starts, then the options shall take Auto as chosen theme. Verification: L1, L2, L3, L4.
 - **F3.** When the user selects an item of the combo box, the options shall take the theme of this item as chosen theme. Verification: T5.
-- **F4.** When the user selects an item of the combo box or changes a switch, the options shall write the chosen theme, the automatic start and the permanent reduction in the settings file, which they create with its folder when it is absent. Verification: T5, T10, T11, T14, T15, L5.
+- **F4.** When the user selects an item of the combo box, when the user changes the switch `Start with Windows` or the switch `Reduced island`, or when a domain changes the value of a key that it adds, the options shall write the chosen theme, the automatic start, the permanent reduction and the values of the keys that the domains add in the settings file, which they create with its folder when it is absent. Verification: T5, T10, T11, T14, T15, L5.
 - **F5.** While the chosen theme is Auto, the options shall display the island and the panel in the theme of the app mode, light or dark. Verification: T1, T6.
 - **F6.** While the chosen theme is Light, Dark or Black, the options shall display the island and the panel in this theme, whatever the app mode. Verification: T2, T3, T4, T5, T7.
-- **F7.** If the settings file cannot be written, then the options shall keep the chosen theme, the automatic start and the permanent reduction until the application stops, without displaying any message. Verification: L6, L8, L10.
+- **F7.** If the settings file cannot be written, then the options shall keep the chosen theme, the automatic start, the permanent reduction and the values of the keys that the domains add until the application stops, without displaying any message. Verification: L6, L8, L10.
 - **F8.** When the application starts, the options shall take the automatic start that the settings file gives: on or off. Verification: T8, T9.
 - **F9.** If the settings file is absent, cannot be read or gives neither `true` nor `false` for the automatic start when the application starts, then the options shall take the automatic start as on. Verification: L1, L2, L3, L7.
 - **F10.** When the user changes the switch `Start with Windows`, the options shall take its state as automatic start. Verification: T10, T11.
