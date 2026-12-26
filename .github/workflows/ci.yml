@@ -52,6 +52,15 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --component clippy
 
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ matrix.crate }}
+          # The jobs of the matrix have the same job id.
+          key: ${{ matrix.check }}-${{ matrix.crate }}
+          # The pull requests read the cache of `main`.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       # The compilation of the application decrypts `secrets/`.
       - name: Install SOPS
         if: matrix.crate == 'app'
