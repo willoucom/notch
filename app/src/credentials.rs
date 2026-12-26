@@ -2,7 +2,7 @@
 
 use std::{
     ptr, slice,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{Value, json};
@@ -20,14 +20,27 @@ use windows::{
     core::{HSTRING, PCWSTR, PWSTR, Result},
 };
 
-use crate::{
-    email::{GMAIL, KeptSignIn, SignIn},
-    windows_system::VERSION_NAME,
-};
+use crate::windows_system::VERSION_NAME;
 
-/// The kept sign-ins, without the ones whose content cannot be read.
-pub fn read_all() -> Vec<KeptSignIn> {
-    let filter = HSTRING::from(credential_name("*"));
+/// What gives access to an account of a data source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignIn {
+    pub address: String,
+    pub refresh_token: String,
+}
+
+/// A sign-in, as the application keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptSignIn {
+    pub sign_in: SignIn,
+    /// The date and the time of the addition of the account.
+    pub added: SystemTime,
+}
+
+/// The sign-ins kept for this data source, without the ones whose content
+/// cannot be read.
+pub fn read_all(source: &str) -> Vec<KeptSignIn> {
+    let filter = HSTRING::from(credential_name(source, "*"));
     let mut count = 0;
     let mut credentials = ptr::null_mut();
     let found = unsafe { CredEnumerateW(&filter, None, &mut count, &mut credentials) };
@@ -40,14 +53,15 @@ pub fn read_all() -> Vec<KeptSignIn> {
     }
     let sign_ins = unsafe { slice::from_raw_parts(credentials, count as usize) }
         .iter()
-        .filter_map(|credential| read(unsafe { &**credential }))
+        .filter_map(|credential| read(source, unsafe { &**credential }))
         .collect();
     unsafe { CredFree(credentials.cast()) };
     sign_ins
 }
 
-/// Keeps the sign-in, in place of the one of the same address.
-pub fn write(kept: &KeptSignIn) {
+/// Keeps the sign-in to this data source, in place of the one of the same
+/// address.
+pub fn write(source: &str, kept: &KeptSignIn) {
     let added = kept
         .added
         .duration_since(UNIX_EPOCH)
@@ -57,7 +71,7 @@ pub fn write(kept: &KeptSignIn) {
         "added": added.as_millis() as u64,
     });
     let mut content = protect(content.to_string().as_bytes());
-    let name = HSTRING::from(credential_name(&kept.sign_in.address));
+    let name = HSTRING::from(credential_name(source, &kept.sign_in.address));
     let user = HSTRING::from(&kept.sign_in.address);
     let credential = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
@@ -72,9 +86,10 @@ pub fn write(kept: &KeptSignIn) {
     unsafe { CredWriteW(&credential, 0) }.expect("Windows keeps the credential");
 }
 
-/// Deletes the kept sign-in of this address, whether it exists or not.
-pub fn delete(address: &str) {
-    let name = HSTRING::from(credential_name(address));
+/// Deletes the sign-in of this address kept for this data source, whether it
+/// exists or not.
+pub fn delete(source: &str, address: &str) {
+    let name = HSTRING::from(credential_name(source, address));
     if let Err(error) = unsafe { CredDeleteW(&name, CRED_TYPE_GENERIC, None) } {
         assert!(
             error.code() == ERROR_NOT_FOUND.to_hresult(),
@@ -83,13 +98,13 @@ pub fn delete(address: &str) {
     }
 }
 
-fn credential_name(address: &str) -> String {
-    format!("{VERSION_NAME}:{GMAIL}:{address}")
+fn credential_name(source: &str, address: &str) -> String {
+    format!("{VERSION_NAME}:{source}:{address}")
 }
 
-fn read(credential: &CREDENTIALW) -> Option<KeptSignIn> {
+fn read(source: &str, credential: &CREDENTIALW) -> Option<KeptSignIn> {
     let name = unsafe { credential.TargetName.to_string() }.ok()?;
-    let address = name.strip_prefix(&credential_name(""))?;
+    let address = name.strip_prefix(&credential_name(source, ""))?;
     // Windows gives no pointer to an empty content.
     if credential.CredentialBlob.is_null() {
         return None;

@@ -3,7 +3,7 @@ use std::{path::PathBuf, time::SystemTime};
 use slint::PlatformError;
 use windows::Win32::Foundation::SYSTEMTIME;
 
-use crate::{IslandWindow, NotificationWindow, email::KeptSignIn};
+use crate::{IslandWindow, KeptSignIn, NotificationWindow};
 
 /// A screen of Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,12 +34,13 @@ pub trait System {
     fn write_startup_entry(&self);
     /// Deletes the startup entry, whether it exists or not.
     fn delete_startup_entry(&self);
-    /// The kept sign-ins, in any order.
-    fn kept_sign_ins(&self) -> Vec<KeptSignIn>;
-    /// Keeps the sign-in, in place of the one of the same address.
-    fn keep_sign_in(&self, kept: &KeptSignIn);
-    /// Deletes the kept sign-in of this address.
-    fn delete_sign_in(&self, address: &str);
+    /// The sign-ins kept for the data source of this name, in any order.
+    fn kept_sign_ins(&self, source: &str) -> Vec<KeptSignIn>;
+    /// Keeps the sign-in to this data source, in place of the one of the same
+    /// address.
+    fn keep_sign_in(&self, source: &str, kept: &KeptSignIn);
+    /// Deletes the sign-in of this address kept for this data source.
+    fn delete_sign_in(&self, source: &str, address: &str);
     /// Opens the URL in the default browser.
     fn open_in_browser(&self, url: &str);
     /// Places the island at the top of the main screen, and keeps it there when

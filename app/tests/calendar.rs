@@ -1,0 +1,870 @@
+//! The tests of `specs/domain/calendar.md`.
+
+mod bench;
+
+use std::{rc::Rc, time::Duration};
+
+use bench::{Bench, SIGN_IN_PAGE, counters, labels, moment, open_home, open_options, panel, time};
+use chrono::NaiveDate;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
+use notch::{
+    CalendarDisplay, IslandWindow, ItemColor, KeptSignIn, SignIn,
+    calendar::{Answer, Calendar, Event, Kind, Period, SourceEvent, Status, When},
+};
+use slint::{ComponentHandle, Model, platform::PointerEventButton};
+use windows::Win32::Foundation::SYSTEMTIME;
+
+const ADA: &str = "ada@example.com";
+const BOB: &str = "bob@example.com";
+
+const SIGN_IN_AGAIN: &str = "Sign in again to see the events";
+
+/// The local time of the tests is 2 March 2026 10:00:00. The kept sign-ins
+/// are the ones of these addresses, in the order of the addition. The calendars
+/// have no event.
+fn bench_with(addresses: &[&str]) -> Rc<Bench> {
+    let bench = Bench::new();
+    bench.local_time.set(time(10, 0, 0));
+    let kept = addresses
+        .iter()
+        .zip(0..)
+        .map(|(address, minute)| KeptSignIn {
+            sign_in: sign_in(address),
+            added: moment(time(8, minute, 0)),
+        });
+    bench.kept_calendar_sign_ins.replace(kept.collect());
+    set_events(&bench, &[]);
+    bench
+}
+
+/// The application started, with the kept sign-ins of these addresses, these
+/// events and this local time.
+fn started(
+    addresses: &[&str],
+    numbers: &[usize],
+    local_time: SYSTEMTIME,
+) -> (Rc<Bench>, IslandWindow) {
+    let bench = bench_with(addresses);
+    set_events(&bench, numbers);
+    bench.local_time.set(local_time);
+    let island = bench.start().unwrap();
+    (bench, island)
+}
+
+/// The kept sign-in of this address in the fixed data.
+fn sign_in(address: &str) -> SignIn {
+    SignIn {
+        address: address.into(),
+        refresh_token: format!("token of {address}"),
+    }
+}
+
+/// Another sign-in for this address.
+fn new_sign_in(address: &str) -> SignIn {
+    SignIn {
+        address: address.into(),
+        refresh_token: format!("new token of {address}"),
+    }
+}
+
+/// The sign-ins kept for this address.
+fn kept(bench: &Bench, address: &str) -> Vec<SignIn> {
+    bench
+        .kept_calendar_sign_ins
+        .borrow()
+        .iter()
+        .filter(|kept| kept.sign_in.address == address)
+        .map(|kept| kept.sign_in.clone())
+        .collect()
+}
+
+/// This day of March 2026, at `hour`:`minute`.
+fn march(day: u16, hour: u16, minute: u16) -> SYSTEMTIME {
+    SYSTEMTIME {
+        wYear: 2026,
+        wMonth: 3,
+        wDay: day,
+        wHour: hour,
+        wMinute: minute,
+        ..Default::default()
+    }
+}
+
+/// A confirmed meeting without guest and without reminder.
+fn meeting(title: &str, start: SYSTEMTIME, end: SYSTEMTIME) -> Event {
+    Event {
+        title: Some(title.into()),
+        when: When::Timed(Period {
+            start: moment(start),
+            end: moment(end),
+        }),
+        status: Status::Confirmed,
+        answer: None,
+        kind: Kind::Meeting,
+        reminders: Vec::new(),
+        link: "https://example.com/".into(),
+    }
+}
+
+/// The titles of the events E1 to E6 of the fixed data.
+const TITLES: [&str; 6] = [
+    "Meeting",
+    "Dentist",
+    "Review",
+    "Tennis lesson",
+    "School",
+    "General meeting",
+];
+
+/// The events E1 to E6 of the fixed data, by their number, with the name of
+/// their calendar.
+fn event(number: usize) -> (&'static str, Event) {
+    let (calendar, start, end, reminders): (_, _, _, &[u64]) = match number {
+        1 => ("Work", march(2, 9, 30), march(2, 10, 30), &[10]),
+        2 => ("Personal", march(2, 10, 15), march(2, 11, 0), &[10]),
+        3 => ("Work", march(2, 11, 30), march(2, 12, 0), &[60, 10]),
+        4 => ("Tennis club", march(2, 16, 0), march(2, 17, 0), &[]),
+        5 => ("Personal", march(3, 9, 0), march(3, 10, 0), &[]),
+        6 => ("Personal", march(14, 18, 0), march(14, 20, 0), &[]),
+        _ => panic!("no event has the number {number}"),
+    };
+    let event = Event {
+        reminders: reminders
+            .iter()
+            .map(|minutes| Duration::from_secs(minutes * 60))
+            .collect(),
+        link: format!("https://example.com/{number}"),
+        ..meeting(TITLES[number - 1], start, end)
+    };
+    (calendar, event)
+}
+
+/// Gives the data source these events, in the calendars of the fixed data.
+fn set_events(bench: &Bench, numbers: &[usize]) {
+    let events: Vec<_> = numbers.iter().map(|number| event(*number)).collect();
+    let calendars = [(ADA, "Personal"), (ADA, "Tennis club"), (BOB, "Work")];
+    bench.calendars.replace(
+        calendars
+            .into_iter()
+            .map(|(account, name)| {
+                let calendar = Calendar {
+                    name: name.into(),
+                    events: events
+                        .iter()
+                        .filter(|(calendar, _)| *calendar == name)
+                        .map(|(_, event)| event.clone())
+                        .collect(),
+                };
+                (account, calendar)
+            })
+            .collect(),
+    );
+}
+
+/// Gives the data source these events, in the calendar `Personal`. The other
+/// calendars of the fixed data have no event.
+fn set_personal_events(bench: &Bench, events: Vec<Event>) {
+    set_events(bench, &[]);
+    let mut calendars = bench.calendars.borrow_mut();
+    let (_, personal) = calendars
+        .iter_mut()
+        .find(|(_, calendar)| calendar.name == "Personal")
+        .expect("the fixed data have the calendar");
+    personal.events = events;
+}
+
+/// An event item: its title, its time left, its calendar and its color.
+type Item = (String, String, String, ItemColor);
+
+fn item(title: &str, time_left: &str, calendar: &str, color: ItemColor) -> Item {
+    (title.into(), time_left.into(), calendar.into(), color)
+}
+
+fn calendar_tab(island: &IslandWindow) -> Option<ElementHandle> {
+    bench::tab(island, "Calendar")
+}
+
+/// Displays the panel, then selects its tab `Calendar`.
+fn open_calendar(island: &IslandWindow) {
+    calendar_tab(island)
+        .expect("the panel has the tab")
+        .mock_single_click(PointerEventButton::Left);
+}
+
+/// The event items of the tab `Calendar`, from top to bottom.
+fn event_items(island: &IslandWindow) -> Vec<Item> {
+    open_calendar(island);
+    displayed_items(island, usize::MAX)
+}
+
+/// The event items of the home block, from top to bottom.
+fn home_items(island: &IslandWindow) -> Vec<Item> {
+    open_home(island);
+    displayed_items(island, 3)
+}
+
+/// The event items of the selected tab, which displays at most `limit` of them.
+fn displayed_items(island: &IslandWindow, limit: usize) -> Vec<Item> {
+    let texts = |name: &str| -> Vec<String> {
+        ElementHandle::find_by_element_id(island, &format!("EventItem::{name}-text"))
+            .map(|text| text.accessible_label().unwrap_or_default().into())
+            .collect()
+    };
+    let (titles, times_left, calendars) = (texts("title"), texts("time-left"), texts("calendar"));
+    assert!(
+        areas(island).is_sorted_by_key(|area| area.absolute_position().y),
+        "the items are found from top to bottom"
+    );
+    // The test bench does not give the color of an element: it comes from what
+    // the event items receive.
+    let display = island.global::<CalendarDisplay>();
+    let disconnected = display.get_disconnected_accounts();
+    let events = display.get_events();
+    let colors: Vec<_> = disconnected
+        .iter()
+        .map(|_| display.get_disconnected_color())
+        .chain(events.iter().map(|event| event.item_color))
+        .take(limit)
+        .collect();
+    assert_eq!(titles.len(), colors.len());
+    (0..titles.len())
+        .map(|i| item(&titles[i], &times_left[i], &calendars[i], colors[i]))
+        .collect()
+}
+
+fn titles(island: &IslandWindow) -> Vec<String> {
+    event_items(island).into_iter().map(|item| item.0).collect()
+}
+
+/// The titles of the events of these numbers.
+fn titles_of(numbers: &[usize]) -> Vec<&'static str> {
+    numbers.iter().map(|number| TITLES[number - 1]).collect()
+}
+
+/// The clickable areas of the event items.
+fn areas(island: &IslandWindow) -> Vec<ElementHandle> {
+    ElementHandle::find_by_element_id(island, "EventItem::area").collect()
+}
+
+/// The buttons of the group box `Calendar` of the options.
+fn buttons(island: &IslandWindow) -> Vec<ElementHandle> {
+    open_options(island);
+    let group_boxes = panel(island)
+        .unwrap()
+        .query_descendants()
+        .match_accessible_role(AccessibleRole::Groupbox)
+        .find_all();
+    group_boxes
+        .iter()
+        .find(|group_box| group_box.accessible_label().unwrap() == "Calendar")
+        .expect("the options contain the group box")
+        .query_descendants()
+        .match_accessible_role(AccessibleRole::Button)
+        .find_all()
+}
+
+fn click_button(island: &IslandWindow, text: &str) {
+    buttons(island)
+        .iter()
+        .find(|button| button.accessible_label().unwrap() == text)
+        .expect("the group box contains the button")
+        .mock_single_click(PointerEventButton::Left);
+}
+
+/// The accounts, in their order, each one with whether it is Connected.
+fn accounts(island: &IslandWindow) -> Vec<(String, bool)> {
+    // Without any account, the panel has no tab `Calendar`.
+    let disconnected: Vec<_> = calendar_tab(island)
+        .map(|_| event_items(island))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|item| item.0 == SIGN_IN_AGAIN)
+        .map(|item| item.2)
+        .collect();
+    labels(&buttons(island))
+        .iter()
+        .filter_map(|text| text.strip_prefix("Remove "))
+        .map(|address| (address.into(), !disconnected.contains(&address.into())))
+        .collect()
+}
+
+fn connected(address: &str) -> (String, bool) {
+    (address.into(), true)
+}
+
+fn disconnected(address: &str) -> (String, bool) {
+    (address.into(), false)
+}
+
+/// 5 minutes pass since the last check, which ran at 10:00:00.
+fn pass_5_minutes(bench: &Bench) {
+    bench.local_time.set(time(10, 5, 0));
+    mock_elapsed_time(Duration::from_secs(5 * 60));
+}
+
+/// The local time reaches this one, without a check.
+fn reach(bench: &Bench, local_time: SYSTEMTIME) {
+    bench.local_time.set(local_time);
+    mock_elapsed_time(Duration::from_secs(1));
+}
+
+#[test]
+fn t1_an_accepted_sign_in_adds_the_account() {
+    let bench = bench_with(&[]);
+    let island = bench.start().unwrap();
+    assert!(accounts(&island).is_empty());
+
+    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+
+    assert_eq!(accounts(&island), [connected(ADA)]);
+    assert_eq!(kept(&bench, ADA), [new_sign_in(ADA)]);
+}
+
+#[test]
+fn t2_the_accounts_of_the_kept_sign_ins_are_connected() {
+    let bench = bench_with(&[BOB, ADA]);
+    // The Credential Manager gives them in another order than the addition.
+    bench.kept_calendar_sign_ins.borrow_mut().reverse();
+
+    let island = bench.start().unwrap();
+
+    assert_eq!(accounts(&island), [connected(BOB), connected(ADA)]);
+    assert_eq!(
+        labels(&buttons(&island)),
+        [
+            "Remove bob@example.com",
+            "Remove ada@example.com",
+            "Add an account"
+        ]
+    );
+}
+
+#[test]
+fn t3_a_refusal_disconnects_the_account() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    assert_eq!(accounts(&island), [connected(ADA)]);
+
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+
+    assert_eq!(accounts(&island), [disconnected(ADA)]);
+    assert_eq!(
+        event_items(&island),
+        [item(SIGN_IN_AGAIN, "", ADA, ItemColor::Red)]
+    );
+}
+
+#[test]
+fn t4_an_accepted_sign_in_connects_the_disconnected_account() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    assert_eq!(accounts(&island), [disconnected(ADA)]);
+
+    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+
+    assert_eq!(accounts(&island), [connected(ADA)]);
+    assert_eq!(kept(&bench, ADA), [new_sign_in(ADA)]);
+    assert!(event_items(&island).is_empty());
+}
+
+#[test]
+fn t5_the_button_removes_a_connected_account() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    assert_eq!(accounts(&island), [connected(ADA)]);
+
+    click_button(&island, "Remove ada@example.com");
+
+    assert!(accounts(&island).is_empty());
+    assert!(kept(&bench, ADA).is_empty());
+    assert_eq!(labels(&buttons(&island)), ["Add an account"]);
+}
+
+#[test]
+fn t6_the_button_removes_a_disconnected_account() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    assert_eq!(accounts(&island), [disconnected(ADA)]);
+
+    click_button(&island, "Remove ada@example.com");
+
+    assert!(accounts(&island).is_empty());
+    assert!(kept(&bench, ADA).is_empty());
+    assert!(calendar_tab(&island).is_none());
+}
+
+#[test]
+fn t7_add_an_account_opens_the_sign_in_page() {
+    let bench = bench_with(&[]);
+    let island = bench.start().unwrap();
+
+    click_button(&island, "Add an account");
+
+    assert_eq!(*bench.opened.borrow(), [SIGN_IN_PAGE]);
+}
+
+#[test]
+fn t8_a_declined_sign_in_changes_nothing() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    click_button(&island, "Add an account");
+    let kept_sign_ins = bench.kept_calendar_sign_ins.borrow().clone();
+
+    bench.provide_calendar(SourceEvent::Declined);
+
+    assert_eq!(accounts(&island), [connected(ADA)]);
+    assert_eq!(*bench.kept_calendar_sign_ins.borrow(), kept_sign_ins);
+}
+
+#[test]
+fn t9_without_account_there_is_a_single_button_and_no_tab() {
+    let bench = bench_with(&[]);
+
+    let island = bench.start().unwrap();
+
+    assert_eq!(labels(&buttons(&island)), ["Add an account"]);
+    assert!(calendar_tab(&island).is_none());
+}
+
+#[test]
+fn t10_a_click_on_a_disconnected_account_opens_its_sign_in_page() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    open_calendar(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(*bench.opened.borrow(), [format!("{SIGN_IN_PAGE}{ADA}")]);
+}
+
+#[test]
+fn t11_the_next_events_are_displayed_when_the_application_starts() {
+    let (_bench, island) = started(&[ADA, BOB], &[1, 2, 3, 4, 5, 6], time(10, 0, 0));
+
+    let icons = calendar_tab(&island)
+        .expect("the panel has the tab")
+        .query_descendants()
+        .match_id("TabItem::tab-icon")
+        .find_all();
+    assert_eq!(icons.len(), 1);
+    assert_eq!(
+        event_items(&island),
+        [
+            item("Meeting", "now", "Work", ItemColor::Green),
+            item("Dentist", "in 15 min", "Personal", ItemColor::Blue),
+            item("Review", "in 1 h 30 min", "Work", ItemColor::Green),
+            item("Tennis lesson", "in 6 h", "Tennis club", ItemColor::Red),
+            item("School", "tomorrow", "Personal", ItemColor::Blue),
+        ]
+    );
+}
+
+#[test]
+fn t12_a_later_event_is_in_a_number_of_days() {
+    let (_bench, island) = started(&[ADA], &[6], time(10, 0, 0));
+
+    let items = event_items(&island);
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        (&*items[0].0, &*items[0].1),
+        ("General meeting", "in 12 days")
+    );
+}
+
+#[test]
+fn t13_a_check_runs_after_5_minutes() {
+    let (bench, island) = started(&[ADA, BOB], &[2, 3, 4, 5, 6], time(10, 0, 0));
+    assert_eq!(titles(&island), titles_of(&[2, 3, 4, 5, 6]));
+    set_events(&bench, &[1, 2, 3, 4, 5, 6]);
+
+    pass_5_minutes(&bench);
+
+    assert_eq!(titles(&island), titles_of(&[1, 2, 3, 4, 5]));
+}
+
+#[test]
+fn t14_an_event_that_ends_is_no_longer_displayed() {
+    let (bench, island) = started(&[ADA, BOB], &[1, 2, 3, 4, 5, 6], time(10, 29, 59));
+    assert_eq!(titles(&island), titles_of(&[1, 2, 3, 4, 5]));
+
+    reach(&bench, time(10, 30, 0));
+
+    assert_eq!(titles(&island), titles_of(&[2, 3, 4, 5, 6]));
+    assert_eq!(event_items(&island)[1].1, "in 1 h");
+}
+
+#[test]
+fn t15_an_event_that_starts_is_now() {
+    let (bench, island) = started(&[ADA], &[2], time(10, 14, 59));
+    assert_eq!(event_items(&island)[0].1, "in 1 min");
+
+    reach(&bench, time(10, 15, 0));
+
+    assert_eq!(titles(&island), titles_of(&[2]));
+    assert_eq!(event_items(&island)[0].1, "now");
+}
+
+#[test]
+fn t16_the_events_of_a_removed_account_are_no_longer_displayed() {
+    let (_bench, island) = started(&[ADA, BOB], &[1, 2], time(10, 0, 0));
+    assert_eq!(titles(&island), titles_of(&[1, 2]));
+
+    click_button(&island, "Remove ada@example.com");
+
+    assert_eq!(titles(&island), titles_of(&[1]));
+}
+
+#[test]
+fn t17_the_events_of_a_disconnected_account_are_no_longer_displayed() {
+    let (bench, island) = started(&[ADA, BOB], &[1, 2], time(10, 0, 0));
+    assert_eq!(titles(&island), titles_of(&[1, 2]));
+
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+
+    let items = event_items(&island);
+    assert_eq!(items.len(), 2);
+    assert_eq!((&*items[0].0, &*items[0].2), (SIGN_IN_AGAIN, ADA));
+    assert_eq!(items[1].0, "Meeting");
+}
+
+#[test]
+fn t18_a_check_runs_when_an_account_becomes_connected() {
+    let (bench, island) = started(&[], &[2], time(10, 0, 0));
+    assert!(accounts(&island).is_empty());
+
+    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+
+    assert_eq!(titles(&island), titles_of(&[2]));
+}
+
+#[test]
+fn t19_a_check_runs_when_the_computer_resumes_from_sleep() {
+    let (bench, island) = started(&[ADA], &[], time(10, 0, 0));
+    assert!(event_items(&island).is_empty());
+    set_events(&bench, &[2]);
+
+    bench.resume_from_sleep();
+
+    assert_eq!(titles(&island), titles_of(&[2]));
+}
+
+#[test]
+fn t20_a_check_runs_when_the_network_returns() {
+    let (bench, island) = started(&[ADA], &[], time(10, 0, 0));
+    assert!(event_items(&island).is_empty());
+    set_events(&bench, &[2]);
+
+    bench.return_network();
+
+    assert_eq!(titles(&island), titles_of(&[2]));
+}
+
+#[test]
+fn t21_the_events_are_kept_when_the_check_fails() {
+    let (bench, island) = started(&[ADA], &[2], time(10, 0, 0));
+    assert_eq!(titles(&island), titles_of(&[2]));
+    bench.source_answers.set(false);
+
+    pass_5_minutes(&bench);
+
+    assert_eq!(accounts(&island), [connected(ADA)]);
+    assert_eq!(titles(&island), titles_of(&[2]));
+}
+
+#[test]
+fn t22_a_click_on_an_event_opens_its_link() {
+    let (bench, island) = started(&[ADA], &[2], time(10, 0, 0));
+    open_calendar(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(*bench.opened.borrow(), ["https://example.com/2"]);
+}
+
+#[test]
+fn t23_the_excluded_events_are_not_displayed() {
+    let bench = bench_with(&[ADA]);
+    let event = |title| meeting(title, march(2, 14, 0), march(2, 15, 0));
+    set_personal_events(
+        &bench,
+        vec![
+            Event {
+                when: When::AllDay {
+                    start: NaiveDate::from_ymd_opt(2026, 3, 3).unwrap(),
+                    end: NaiveDate::from_ymd_opt(2026, 3, 4).unwrap(),
+                },
+                ..event("Holiday")
+            },
+            Event {
+                status: Status::Cancelled,
+                ..event("Cancelled")
+            },
+            Event {
+                answer: Some(Answer::Declined),
+                ..event("Declined")
+            },
+            Event {
+                kind: Kind::WorkingLocation,
+                ..event("Office")
+            },
+            Event {
+                kind: Kind::OutOfOffice,
+                ..event("Away")
+            },
+            Event {
+                kind: Kind::FocusTime,
+                ..event("Focus")
+            },
+            Event {
+                answer: Some(Answer::Tentative),
+                ..event("Maybe")
+            },
+        ],
+    );
+
+    let island = bench.start().unwrap();
+
+    assert_eq!(titles(&island), ["Maybe"]);
+}
+
+#[test]
+fn t24_an_event_without_title_is_displayed() {
+    let bench = bench_with(&[ADA]);
+    let event = Event {
+        title: None,
+        ..meeting("", march(2, 14, 0), march(2, 15, 0))
+    };
+    set_personal_events(&bench, vec![event]);
+
+    let island = bench.start().unwrap();
+
+    assert_eq!(titles(&island), ["No title"]);
+}
+
+/// The title and the message of the notification, while it is Displayed.
+fn notification(bench: &Bench) -> Option<(String, String)> {
+    let notification = bench.notification();
+    if !notification.window().is_visible() {
+        return None;
+    }
+    let texts = ElementQuery::from_root(&notification)
+        .match_accessible_role(AccessibleRole::Text)
+        .find_all();
+    let [title, message] = labels(&texts).try_into().unwrap();
+    Some((title, message))
+}
+
+fn announcing(title: &str, message: &str) -> Option<(String, String)> {
+    Some((title.into(), message.into()))
+}
+
+/// Clicks this element of the notification.
+fn click_notification(bench: &Bench, element: &str) {
+    let id = format!("Notification::{element}");
+    ElementHandle::find_by_element_id(&bench.notification(), &id)
+        .next()
+        .expect("the notification has the element")
+        .mock_single_click(PointerEventButton::Left);
+}
+
+/// Clicks the close button of the notification, until the closing ends.
+fn close_notification(bench: &Bench) {
+    click_notification(bench, "close-button");
+    mock_elapsed_time(Duration::from_millis(150));
+}
+
+/// The application started, then the notification Displayed by the reminder of
+/// E2, the announced event.
+fn started_announcing_e2() -> (Rc<Bench>, IslandWindow) {
+    let (bench, island) = started(&[ADA, BOB], &[2], time(10, 4, 59));
+    reach(&bench, time(10, 5, 0));
+    assert!(notification(&bench).is_some());
+    (bench, island)
+}
+
+#[test]
+fn t25_a_reminder_displays_the_notification() {
+    let (bench, _island) = started(&[ADA, BOB], &[2], time(10, 4, 59));
+    assert_eq!(notification(&bench), None);
+
+    reach(&bench, time(10, 5, 0));
+
+    assert_eq!(notification(&bench), announcing("Dentist", "in 10 min"));
+}
+
+#[test]
+fn t26_each_reminder_displays_the_notification() {
+    let (bench, _island) = started(&[ADA, BOB], &[3], time(10, 29, 59));
+    reach(&bench, time(10, 30, 0));
+    assert_eq!(notification(&bench), announcing("Review", "in 1 h"));
+    close_notification(&bench);
+    reach(&bench, time(11, 19, 59));
+    assert_eq!(notification(&bench), None);
+
+    reach(&bench, time(11, 20, 0));
+
+    assert_eq!(notification(&bench), announcing("Review", "in 10 min"));
+}
+
+#[test]
+fn t27_the_close_button_closes_the_notification() {
+    let (bench, _island) = started_announcing_e2();
+
+    close_notification(&bench);
+
+    assert_eq!(notification(&bench), None);
+    assert!(bench.opened.borrow().is_empty());
+}
+
+#[test]
+fn t28_a_click_on_the_notification_opens_the_announced_event() {
+    let (bench, _island) = started_announcing_e2();
+
+    click_notification(&bench, "area");
+
+    assert_eq!(*bench.opened.borrow(), ["https://example.com/2"]);
+}
+
+#[test]
+fn t29_the_counter_displays_the_total_when_the_application_starts() {
+    let (_bench, island) = started(&[ADA, BOB], &[1, 2, 3, 4, 5, 6], time(10, 0, 0));
+
+    assert_eq!(counters(&island), ["1"]);
+}
+
+#[test]
+fn t30_an_event_is_current_from_its_first_reminder() {
+    let (bench, island) = started(&[BOB], &[3], time(10, 29, 59));
+    assert!(counters(&island).is_empty());
+
+    reach(&bench, time(10, 30, 0));
+
+    assert_eq!(counters(&island), ["1"]);
+}
+
+#[test]
+fn t31_an_event_without_reminder_is_current_from_its_start() {
+    let (bench, island) = started(&[ADA], &[4], time(15, 59, 59));
+    assert!(counters(&island).is_empty());
+
+    reach(&bench, time(16, 0, 0));
+
+    assert_eq!(counters(&island), ["1"]);
+}
+
+#[test]
+fn t32_the_counter_displays_the_total_of_the_accounts() {
+    let (bench, island) = started(&[ADA, BOB], &[1, 2], time(10, 4, 59));
+    assert_eq!(counters(&island), ["1"]);
+
+    reach(&bench, time(10, 5, 0));
+
+    assert_eq!(counters(&island), ["2"]);
+}
+
+#[test]
+fn t33_the_counter_is_none_when_the_total_becomes_0() {
+    let (bench, island) = started(&[BOB], &[1], time(10, 29, 59));
+    assert_eq!(counters(&island), ["1"]);
+
+    reach(&bench, time(10, 30, 0));
+
+    assert!(counters(&island).is_empty());
+}
+
+/// The home blocks with the title `Calendar` of the tab `Home`.
+fn home_blocks(island: &IslandWindow) -> Vec<ElementHandle> {
+    open_home(island);
+    ElementQuery::from_root(island)
+        .match_inherits("HomeBlock")
+        .find_all()
+        .into_iter()
+        .filter(|block| labels(&with_id(block, "HomeBlock::title-text")) == ["Calendar"])
+        .collect()
+}
+
+fn with_id(block: &ElementHandle, id: &str) -> Vec<ElementHandle> {
+    block.query_descendants().match_id(id).find_all()
+}
+
+#[test]
+fn t34_the_first_account_displays_the_home_block() {
+    let bench = bench_with(&[]);
+    let island = bench.start().unwrap();
+    assert!(home_blocks(&island).is_empty());
+
+    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+
+    let blocks = home_blocks(&island);
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(with_id(&blocks[0], "HomeBlock::block-icon").len(), 1);
+    assert_eq!(
+        labels(&with_id(&blocks[0], "HomeBlock::empty-text")),
+        ["No event"]
+    );
+    assert!(home_items(&island).is_empty());
+}
+
+#[test]
+fn t35_the_home_block_contains_the_first_three_event_items() {
+    let (_bench, island) = started(&[ADA, BOB], &[1, 2, 3, 4], time(10, 0, 0));
+
+    assert_eq!(home_blocks(&island).len(), 1);
+    assert_eq!(
+        home_items(&island),
+        [
+            item("Meeting", "now", "Work", ItemColor::Green),
+            item("Dentist", "in 15 min", "Personal", ItemColor::Blue),
+            item("Review", "in 1 h 30 min", "Work", ItemColor::Green),
+        ]
+    );
+}
+
+#[test]
+fn t36_the_home_block_contains_the_disconnected_account_first() {
+    let (bench, island) = started(&[ADA, BOB], &[1, 2], time(10, 0, 0));
+    assert_eq!(titles(&island), titles_of(&[1, 2]));
+
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+
+    let items = home_items(&island);
+    assert_eq!(items.len(), 2);
+    assert_eq!((&*items[0].0, &*items[0].2), (SIGN_IN_AGAIN, ADA));
+    assert_eq!(items[1].0, "Meeting");
+}
+
+#[test]
+fn t37_a_click_on_an_event_of_the_home_block_opens_its_link() {
+    let (bench, island) = started(&[ADA], &[2], time(10, 0, 0));
+    open_home(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(*bench.opened.borrow(), ["https://example.com/2"]);
+}
+
+#[test]
+fn t38_a_click_on_a_disconnected_account_of_the_home_block_opens_its_sign_in_page() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    open_home(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(*bench.opened.borrow(), [format!("{SIGN_IN_PAGE}{ADA}")]);
+}
+
+#[test]
+fn t39_the_home_block_is_none_without_account() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    assert_eq!(home_blocks(&island).len(), 1);
+
+    click_button(&island, "Remove ada@example.com");
+
+    assert!(home_blocks(&island).is_empty());
+}

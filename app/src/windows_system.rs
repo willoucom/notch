@@ -62,7 +62,7 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{IslandWindow, NotificationWindow, Screen, System, credentials, email::KeptSignIn};
+use crate::{IslandWindow, KeptSignIn, NotificationWindow, Screen, System, credentials};
 
 /// Whether this is the development version: Cargo enables the debug assertions
 /// in its `dev` profile, and not in its `release` profile.
@@ -202,16 +202,16 @@ impl System for WindowsSystem {
         }
     }
 
-    fn kept_sign_ins(&self) -> Vec<KeptSignIn> {
-        credentials::read_all()
+    fn kept_sign_ins(&self, source: &str) -> Vec<KeptSignIn> {
+        credentials::read_all(source)
     }
 
-    fn keep_sign_in(&self, kept: &KeptSignIn) {
-        credentials::write(kept);
+    fn keep_sign_in(&self, source: &str, kept: &KeptSignIn) {
+        credentials::write(source, kept);
     }
 
-    fn delete_sign_in(&self, address: &str) {
-        credentials::delete(address);
+    fn delete_sign_in(&self, source: &str, address: &str) {
+        credentials::delete(source, address);
     }
 
     fn open_in_browser(&self, url: &str) {

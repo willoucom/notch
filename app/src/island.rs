@@ -7,8 +7,11 @@ use slint::{
 
 use crate::{
     IslandWindow, Screen, System,
-    email::{self, DataSource, EmailDomain},
-    format, options,
+    calendar::{self, CalendarDomain},
+    email::{self, EmailDomain},
+    format,
+    notifier::Notifier,
+    options,
     update::{self, Releases},
 };
 
@@ -16,7 +19,8 @@ use crate::{
 /// another instance of the same version runs.
 pub fn start(
     system: Rc<dyn System>,
-    source: Rc<dyn DataSource>,
+    email_source: Rc<dyn email::DataSource>,
+    calendar_source: Rc<dyn calendar::DataSource>,
     releases: Rc<dyn Releases>,
 ) -> Result<Option<IslandWindow>, PlatformError> {
     if !system.take_single_instance() {
@@ -26,8 +30,11 @@ pub fn start(
     let notification = system.create_notification(&island)?;
     options::start(&island, &notification, system.clone());
     let weak_notification = notification.as_weak();
-    let email = email::start(&island, notification, system.clone(), source);
-    update_time(&island, email, system.clone());
+    let notifier = Notifier::new(&island, notification, system.clone());
+    let email = email::start(&island, notifier.clone(), system.clone(), email_source);
+    let calendar = calendar::start(&island, notifier, system.clone(), calendar_source);
+    watch_checks(&email, &calendar, &*system);
+    update_time(&island, email, calendar, system.clone());
 
     let weak = island.as_weak();
     let stopping = system.clone();
@@ -101,18 +108,38 @@ fn close_list(island: &IslandWindow) {
     window.dispatch_event(WindowEvent::KeyReleased { text });
 }
 
-/// Displays the local time and the dates of the emails, then again at each
-/// second: they also follow a change of the time, of the time zone or of the
-/// formats of Windows.
-fn update_time(island: &IslandWindow, email: Rc<EmailDomain>, system: Rc<dyn System>) {
+/// Runs a check of each domain when the computer resumes from sleep and when the
+/// network returns.
+fn watch_checks(email: &Rc<EmailDomain>, calendar: &Rc<CalendarDomain>, system: &dyn System) {
+    let (email, calendar) = (Rc::downgrade(email), Rc::downgrade(calendar));
+    let check = move || {
+        if let (Some(email), Some(calendar)) = (email.upgrade(), calendar.upgrade()) {
+            email.check();
+            calendar.check();
+        }
+    };
+    system.watch_resume(Box::new(check.clone()));
+    system.watch_network(Box::new(check));
+}
+
+/// Displays the local time, the dates of the emails and what the calendar
+/// domain displays, then again at each second: they also follow a change of the
+/// time, of the time zone or of the formats of Windows.
+fn update_time(
+    island: &IslandWindow,
+    email: Rc<EmailDomain>,
+    calendar: Rc<CalendarDomain>,
+    system: Rc<dyn System>,
+) {
     let time = system.local_time();
     island.set_clock(format::short_time(&time, &system.short_time_format()).into());
     email.display();
+    calendar.update();
     let weak = island.as_weak();
     let next_second = Duration::from_millis(1000 - u64::from(time.wMilliseconds));
     Timer::single_shot(next_second, move || {
         if let Some(island) = weak.upgrade() {
-            update_time(&island, email, system);
+            update_time(&island, email, calendar, system);
         }
     });
 }

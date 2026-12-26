@@ -3,11 +3,12 @@
 
 import { Palette } from "std-widgets.slint";
 import { Island, ItemColor, Panel, TabWidget, Theme } from "@design-system";
+import { CalendarDisplay, CalendarHomeBlock, CalendarTab, DisplayedEvent } from "calendar.slint";
 import { DisconnectedMailbox, DisplayedEmail, EmailDisplay, EmailHomeBlock, EmailTab } from "email.slint";
 import { NotificationWindow } from "notification.slint";
 import { Options } from "options.slint";
 
-export { DisconnectedMailbox, DisplayedEmail, EmailDisplay, ItemColor, NotificationWindow, Palette, Theme }
+export { CalendarDisplay, DisconnectedMailbox, DisplayedEmail, DisplayedEvent, EmailDisplay, ItemColor, NotificationWindow, Palette, Theme }
 
 export component IslandWindow inherits Window {
     in property <string> clock;
@@ -25,6 +26,9 @@ export component IslandWindow inherits Window {
     out property <int> theme <=> options.theme;
     in-out property <bool> startup <=> options.startup;
     in-out property <bool> permanent-reduction <=> options.permanent-reduction;
+
+    property <bool> has-email-tab: EmailDisplay.mailboxes.length > 0;
+    property <bool> has-calendar-tab: CalendarDisplay.accounts.length > 0;
 
     callback panel-displayed-changed(bool);
     callback island-size-changed();
@@ -50,6 +54,14 @@ export component IslandWindow inherits Window {
             tab-widget.current-index = 1;
         }
         root.panel-displayed-changed(self.panel-displayed);
+    }
+
+    // The tab `Email` takes the index of the tab `Calendar`, which stays
+    // selected.
+    changed has-email-tab => {
+        if (self.has-email-tab && tab-widget.current-index == 2) {
+            tab-widget.current-index = 3;
+        }
     }
 
     // The clock, the counters and the reduction give the island its size.
@@ -82,6 +94,7 @@ export component IslandWindow inherits Window {
         // The island does not display a counter whose number is 0.
         counters: [
             { icon: @image-url("../../assets/email.svg"), number: EmailDisplay.unread-total },
+            { icon: @image-url("../../assets/calendar.svg"), number: CalendarDisplay.current-total },
         ];
 
         panel := Panel {
@@ -92,12 +105,20 @@ export component IslandWindow inherits Window {
             }
 
             tab-widget := TabWidget {
-                // The tab `Email` is the last one: the indexes of the other
-                // ones do not depend on it.
-                tabs: EmailDisplay.mailboxes.length > 0 ? [
+                // An expression of Slint cannot add a tab to a list.
+                tabs: root.has-email-tab && root.has-calendar-tab ? [
                     { icon: @image-url("../../assets/options.svg") },
                     { title: "Home", icon: @image-url("../../assets/home.svg") },
                     { title: "Email", icon: @image-url("../../assets/email.svg") },
+                    { title: "Calendar", icon: @image-url("../../assets/calendar.svg") },
+                ] : root.has-email-tab ? [
+                    { icon: @image-url("../../assets/options.svg") },
+                    { title: "Home", icon: @image-url("../../assets/home.svg") },
+                    { title: "Email", icon: @image-url("../../assets/email.svg") },
+                ] : root.has-calendar-tab ? [
+                    { icon: @image-url("../../assets/options.svg") },
+                    { title: "Home", icon: @image-url("../../assets/home.svg") },
+                    { title: "Calendar", icon: @image-url("../../assets/calendar.svg") },
                 ] : [
                     { icon: @image-url("../../assets/options.svg") },
                     { title: "Home", icon: @image-url("../../assets/home.svg") },
@@ -107,12 +128,27 @@ export component IslandWindow inherits Window {
                     visible: tab-widget.current-index == 0;
                 }
 
-                EmailHomeBlock {
-                    visible: tab-widget.current-index == 1 && EmailDisplay.mailboxes.length > 0;
+                VerticalLayout {
+                    visible: tab-widget.current-index == 1
+                        && (root.has-email-tab || root.has-calendar-tab);
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 16px;
+
+                        if root.has-email-tab: EmailHomeBlock { }
+
+                        if root.has-calendar-tab: CalendarHomeBlock { }
+                    }
                 }
 
                 EmailTab {
-                    visible: tab-widget.current-index == 2;
+                    visible: root.has-email-tab && tab-widget.current-index == 2;
+                }
+
+                CalendarTab {
+                    visible: root.has-calendar-tab
+                        && tab-widget.current-index == (root.has-email-tab ? 3 : 2);
                 }
             }
         }
