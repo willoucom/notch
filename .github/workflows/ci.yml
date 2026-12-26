@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt
+
+      - name: Check the format of the design system
+        run: cargo fmt --manifest-path design-system/Cargo.toml --check
+
+      - name: Check the format of the application
+        run: cargo fmt --manifest-path app/Cargo.toml --check
+
+  markdown:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lint the Markdown files
+        run: npx --yes markdownlint-cli2@0.25.0 "**/*.md"
+
+  rust:
+    name: ${{ matrix.check }} (${{ matrix.crate }})
+    runs-on: windows-latest
+    strategy:
+      # A failure does not hide the results of the other checks.
+      fail-fast: false
+      matrix:
+        crate: [app, design-system]
+        check: [clippy, test]
+        include:
+          - check: clippy
+            command: clippy --all-targets --locked -- -D warnings
+          - check: test
+            command: test --locked
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy
+
+      # The compilation of the application decrypts `secrets/`.
+      - name: Install SOPS
+        if: matrix.crate == 'app'
+        env:
+          VERSION: v3.13.3
+        run: |
+          $release = "https://github.com/getsops/sops/releases/download/$env:VERSION"
+          $file = "sops-$env:VERSION.amd64.exe"
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\sops"
+          Invoke-WebRequest "$release/$file" -OutFile "$folder\sops.exe"
+          Invoke-WebRequest "$release/sops-$env:VERSION.checksums.txt" -OutFile "$folder\checksums.txt"
+          $hash = (Get-FileHash "$folder\sops.exe" -Algorithm SHA256).Hash
+          if (-not (Select-String "$folder\checksums.txt" -Pattern "$hash  $file" -SimpleMatch -Quiet)) {
+            throw "$file does not match its checksum"
+          }
+          "$folder" >> $env:GITHUB_PATH
+
+      - name: Run the check
+        working-directory: ${{ matrix.crate }}
+        env:
+          SOPS_AGE_KEY: ${{ matrix.crate == 'app' && secrets.SOPS_AGE_KEY || '' }}
+        run: cargo ${{ matrix.command }}
