@@ -7,6 +7,7 @@ use std::{
     cell::{Cell, RefCell},
     fs,
     path::{Path, PathBuf},
+    process,
     rc::Rc,
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -17,6 +18,7 @@ use notch::{
     IslandWindow, NotificationWindow, Palette, Screen, System, Theme,
     email::{Check, DataSource, Email, Event, KeptSignIn, SignIn},
     start,
+    update::{Releases, Version},
 };
 use slint::{
     Color, ComponentHandle, LogicalPosition, PlatformError, Weak,
@@ -75,17 +77,43 @@ pub struct Bench {
     provided: RefCell<Option<Provided>>,
     resumed: RefCell<Option<Box<dyn Fn()>>>,
     network_returned: RefCell<Option<Box<dyn Fn()>>>,
+    pub application_version: Cell<&'static str>,
+    /// The version of the latest release; `None` when GitHub does not answer.
+    pub latest_version: Cell<Option<&'static str>>,
+    /// The installer of the latest release, if it can be downloaded.
+    pub installer: Cell<Option<&'static str>>,
+    /// The checksum of the latest release, if it can be downloaded.
+    pub checksum: Cell<Option<&'static str>>,
+    /// The number of the requests of the latest version that GitHub received.
+    pub searches: Cell<u32>,
+    /// The files asked of GitHub.
+    pub downloads: RefCell<Vec<String>>,
+    /// The folder that stands in for the one of the downloaded installer.
+    pub installer_folder: PathBuf,
+    /// The files of the started installers.
+    pub started_installers: RefCell<Vec<String>>,
 }
+
+/// The content that stands in for the installer.
+const INSTALLER: &str = "abc";
+
+/// The checksum of `INSTALLER`: its hash is the one of the example of the
+/// standard of SHA-256.
+const CHECKSUM: &str =
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  installer.exe\n";
 
 impl Bench {
     /// No other instance; local time 2 March 2026 09:05:30; short time format
     /// `HH:mm`; short date format `dd/MM/yyyy`; settings file and its folder
     /// absent; startup entry absent; app mode light; no full-screen
     /// application; no kept sign-in; a data source without email, whose unread
-    /// counts are 0, which answers the checks.
+    /// counts are 0, which answers the checks; version of the application
+    /// `0.1.0`; no latest version; an installer and its checksum; folder of the
+    /// downloaded installer absent.
     pub fn new() -> Rc<Self> {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
+        let folder = test_folder();
         Rc::new(Self {
             same_version_runs: Cell::new(false),
             local_time: Cell::new(time(9, 5, 30)),
@@ -97,7 +125,7 @@ impl Bench {
             full_screen_changed: RefCell::default(),
             panel_in_region: Cell::new(false),
             stopped: Cell::new(false),
-            settings_file: absent_settings_file(),
+            settings_file: folder.join("Notch").join("settings.json"),
             startup_entry: Cell::new(false),
             kept_sign_ins: RefCell::default(),
             opened: RefCell::default(),
@@ -109,6 +137,14 @@ impl Bench {
             provided: RefCell::default(),
             resumed: RefCell::default(),
             network_returned: RefCell::default(),
+            application_version: Cell::new("0.1.0"),
+            latest_version: Cell::new(None),
+            installer: Cell::new(Some(INSTALLER)),
+            checksum: Cell::new(Some(CHECKSUM)),
+            searches: Cell::new(0),
+            downloads: RefCell::default(),
+            installer_folder: folder.join("Temp").join("Notch"),
+            started_installers: RefCell::default(),
         })
     }
 
@@ -126,7 +162,7 @@ impl Bench {
 
     /// Starts the application; `None` when it stops at once.
     pub fn start(self: &Rc<Self>) -> Option<IslandWindow> {
-        start(self.clone(), self.clone()).expect("the application starts")
+        start(self.clone(), self.clone(), self.clone()).expect("the application starts")
     }
 
     /// The window of the notification, displayed or not.
@@ -343,6 +379,43 @@ impl DataSource for Bench {
     }
 }
 
+impl Releases for Bench {
+    fn application_version(&self) -> Version {
+        Version::parse(self.application_version.get()).unwrap()
+    }
+
+    fn run(&self, search: fn(&dyn Releases)) {
+        search(self);
+    }
+
+    fn latest_version(&self) -> Option<Version> {
+        self.searches.set(self.searches.get() + 1);
+        Some(Version::parse(self.latest_version.get()?).unwrap())
+    }
+
+    fn download(&self, version: Version, file: &str) -> Option<Vec<u8>> {
+        self.downloads.borrow_mut().push(file.into());
+        let installer = format!("notch-setup-{version}.exe");
+        let content = if file == installer {
+            self.installer.get()
+        } else {
+            assert_eq!(file, format!("{installer}.sha256"));
+            self.checksum.get()
+        };
+        content.map(Into::into)
+    }
+
+    fn installer_folder(&self) -> PathBuf {
+        self.installer_folder.clone()
+    }
+
+    fn start_installer(&self, installer: &Path) {
+        assert_eq!(fs::read(installer).unwrap(), INSTALLER.as_bytes());
+        let file = installer.file_name().unwrap().to_str().unwrap();
+        self.started_installers.borrow_mut().push(file.into());
+    }
+}
+
 /// The time from the origin of the clock of Windows to the Unix one, in units
 /// of 100 ns.
 const UNIX_EPOCH_INTERVALS: u64 = 116_444_736_000_000_000;
@@ -355,15 +428,18 @@ pub fn moment(local: SYSTEMTIME) -> SystemTime {
     UNIX_EPOCH + Duration::from_nanos((intervals - UNIX_EPOCH_INTERVALS) * 100)
 }
 
-/// The path of a settings file of the running test, absent with its folder.
-fn absent_settings_file() -> PathBuf {
+/// The path of the folder of the running test, absent. Each process has its own:
+/// several test benches can run at the same time.
+fn test_folder() -> PathBuf {
     let thread = thread::current();
     let test = thread.name().expect("the thread has the name of its test");
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(process::id().to_string())
+        .join(test);
     if folder.exists() {
         fs::remove_dir_all(&folder).unwrap();
     }
-    folder.join("Notch").join("settings.json")
+    folder
 }
 
 /// The app mode of the personalization settings of Windows, as Slint receives
