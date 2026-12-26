@@ -10,6 +10,7 @@ DisableProgramGroupPage=yes
 ; The code below closes the application: Inno Setup would ask the user.
 CloseApplications=no
 OutputBaseFilename=notch-setup
+SetupIconFile=..\assets\notch.ico
 
 [Files]
 Source: "..\app\target\release\notch.exe"; DestDir: "{app}"; Flags: ignoreversion
