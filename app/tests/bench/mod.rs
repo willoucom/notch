@@ -578,6 +578,12 @@ pub fn open_options(island: &IslandWindow) {
     tabs(island)[0].mock_single_click(PointerEventButton::Left);
 }
 
+/// Displays the panel, then selects its tab `Home`.
+pub fn open_home(island: &IslandWindow) {
+    point_at_island(island);
+    tabs(island)[1].mock_single_click(PointerEventButton::Left);
+}
+
 /// Displays the panel, and returns its tab `Email`, if it has one.
 pub fn email_tab(island: &IslandWindow) -> Option<ElementHandle> {
     point_at_island(island);

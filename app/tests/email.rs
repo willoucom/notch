@@ -6,7 +6,7 @@ use std::{rc::Rc, time::Duration};
 
 use bench::{
     Bench, SIGN_IN_PAGE, Stacked, counters, email_tab, labels, moment, notification_theme,
-    open_email, open_options, panel, time,
+    open_email, open_home, open_options, panel, time,
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use notch::{
@@ -160,8 +160,7 @@ fn set_emails(bench: &Bench, numbers: &[u16]) {
         .replace(numbers.iter().map(|number| email(*number)).collect());
 }
 
-/// An email item of the tab `Email`: its subject, its date, its sender, its
-/// mailbox and its color.
+/// An email item: its subject, its date, its sender, its mailbox and its color.
 type Item = (String, String, String, String, ItemColor);
 
 fn item(subject: &str, date: &str, sender: &str, mailbox: &str, color: ItemColor) -> Item {
@@ -178,6 +177,17 @@ fn item(subject: &str, date: &str, sender: &str, mailbox: &str, color: ItemColor
 /// bottom.
 fn email_items(island: &IslandWindow) -> Vec<Item> {
     open_email(island);
+    displayed_items(island, usize::MAX)
+}
+
+/// The email items of the home block, from top to bottom.
+fn home_items(island: &IslandWindow) -> Vec<Item> {
+    open_home(island);
+    displayed_items(island, 3)
+}
+
+/// The email items of the selected tab, which displays at most `limit` of them.
+fn displayed_items(island: &IslandWindow, limit: usize) -> Vec<Item> {
     let texts = |name: &str| -> Vec<String> {
         ElementHandle::find_by_element_id(island, &format!("EmailItem::{name}-text"))
             .map(|text| text.accessible_label().unwrap_or_default().into())
@@ -202,6 +212,7 @@ fn email_items(island: &IslandWindow) -> Vec<Item> {
         .iter()
         .map(|mailbox| mailbox.item_color)
         .chain(emails.iter().map(|email| email.item_color))
+        .take(limit)
         .collect();
     assert_eq!(subjects.len(), colors.len());
     (0..subjects.len())
@@ -226,7 +237,7 @@ fn areas(island: &IslandWindow) -> Vec<ElementHandle> {
     ElementHandle::find_by_element_id(island, "EmailItem::area").collect()
 }
 
-/// The buttons of the group box `Gmail` of the options.
+/// The buttons of the group box `Email` of the options.
 fn buttons(island: &IslandWindow) -> Vec<ElementHandle> {
     open_options(island);
     let group_boxes = panel(island)
@@ -236,7 +247,7 @@ fn buttons(island: &IslandWindow) -> Vec<ElementHandle> {
         .find_all();
     group_boxes
         .iter()
-        .find(|group_box| group_box.accessible_label().unwrap() == "Gmail")
+        .find(|group_box| group_box.accessible_label().unwrap() == "Email")
         .expect("the options contain the group box")
         .query_descendants()
         .match_accessible_role(AccessibleRole::Button)
@@ -979,4 +990,115 @@ fn l8_the_counter_is_none_without_unread_email() {
     let island = bench.start().unwrap();
 
     assert!(counters(&island).is_empty());
+}
+
+/// The home blocks of the tab `Home`.
+fn home_blocks(island: &IslandWindow) -> Vec<ElementHandle> {
+    open_home(island);
+    ElementQuery::from_root(island)
+        .match_inherits("HomeBlock")
+        .find_all()
+}
+
+#[test]
+fn t40_the_first_mailbox_displays_the_home_block() {
+    let bench = bench_with(&[]);
+    let island = bench.start().unwrap();
+    assert!(home_blocks(&island).is_empty());
+
+    bench.provide(Event::Accepted(new_sign_in(ADA)));
+
+    let blocks = home_blocks(&island);
+    assert_eq!(blocks.len(), 1);
+    let with_id = |id| blocks[0].query_descendants().match_id(id).find_all();
+    assert_eq!(with_id("HomeBlock::block-icon").len(), 1);
+    assert_eq!(labels(&with_id("HomeBlock::title-text")), ["Email"]);
+    assert_eq!(
+        labels(&with_id("HomeBlock::empty-text")),
+        ["No unread email"]
+    );
+    assert!(home_items(&island).is_empty());
+}
+
+#[test]
+fn t41_the_home_block_contains_the_first_three_email_items() {
+    let bench = bench_with(&[ADA, BOB]);
+    set_emails(&bench, &[1, 2, 3, 4]);
+
+    let island = bench.start().unwrap();
+
+    assert_eq!(home_blocks(&island).len(), 1);
+    assert_eq!(
+        home_items(&island),
+        [
+            item("Lunch", "09:05", "Marie Dupont", ADA, ItemColor::Blue),
+            item(
+                "Invoice",
+                "08:30",
+                "billing@example.com",
+                BOB,
+                ItemColor::Red
+            ),
+            item("Minutes", "01/03/2026", "Paul Martin", ADA, ItemColor::Blue),
+        ]
+    );
+}
+
+#[test]
+fn t42_the_home_block_contains_the_disconnected_mailbox_first() {
+    let bench = bench_with(&[ADA, BOB]);
+    set_emails(&bench, &[1, 2]);
+    let island = bench.start().unwrap();
+    assert_eq!(subjects(&island), ["Lunch", "Invoice"]);
+
+    bench.provide(Event::Refused(sign_in(ADA)));
+
+    assert_eq!(
+        home_items(&island),
+        [
+            item(SIGN_IN_AGAIN, "", "", ADA, ItemColor::Blue),
+            item(
+                "Invoice",
+                "08:30",
+                "billing@example.com",
+                BOB,
+                ItemColor::Red
+            ),
+        ]
+    );
+}
+
+#[test]
+fn t43_a_click_on_an_email_of_the_home_block_opens_its_link() {
+    let bench = bench_with(&[ADA]);
+    set_emails(&bench, &[1]);
+    let island = bench.start().unwrap();
+    open_home(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(*bench.opened.borrow(), ["https://example.com/1"]);
+}
+
+#[test]
+fn t44_a_click_on_a_disconnected_mailbox_of_the_home_block_opens_its_sign_in_page() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    bench.provide(Event::Refused(sign_in(ADA)));
+    open_home(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(*bench.opened.borrow(), [format!("{SIGN_IN_PAGE}{ADA}")]);
+}
+
+#[test]
+fn t45_the_home_block_is_none_without_mailbox() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    assert_eq!(home_blocks(&island).len(), 1);
+
+    click_button(&island, "Remove ada@example.com");
+
+    assert!(home_blocks(&island).is_empty());
 }

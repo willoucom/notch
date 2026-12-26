@@ -3,7 +3,7 @@
 
 import { Palette } from "std-widgets.slint";
 import { Island, ItemColor, Panel, TabWidget, Theme } from "@design-system";
-import { DisconnectedMailbox, DisplayedEmail, EmailDisplay, EmailTab } from "email.slint";
+import { DisconnectedMailbox, DisplayedEmail, EmailDisplay, EmailHomeBlock, EmailTab } from "email.slint";
 import { NotificationWindow } from "notification.slint";
 import { Options } from "options.slint";
 
@@ -105,6 +105,10 @@ export component IslandWindow inherits Window {
 
                 options := Options {
                     visible: tab-widget.current-index == 0;
+                }
+
+                EmailHomeBlock {
+                    visible: tab-widget.current-index == 1 && EmailDisplay.mailboxes.length > 0;
                 }
 
                 EmailTab {
