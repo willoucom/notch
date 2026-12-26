@@ -17,7 +17,7 @@ The colors of the `Palette` of the Fluent style of Slint, in the current theme, 
 | Color | Use |
 | --- | --- |
 | Surface color | the background of the island, of the panel and of the notification |
-| `Palette.foreground` | every text outside the controls; the icon of a counter of the island |
+| `Palette.foreground` | every text outside the controls; the icon of a counter of the island; the icon of a home block |
 | `Palette.border` | the border of the notification |
 | `Palette.accent-background` | the background of the selected tab |
 | `Palette.accent-foreground` | the icon and the title of the selected tab |
@@ -49,7 +49,7 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 | Style | Weight | Use |
 | --- | --- | --- |
 | Body strong | Semibold | every text outside the controls, except the ones in Body |
-| Body | Regular | the number of a counter of the island; the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item; the count and the empty text of a column of the kanban; the number and the board of a ticket of the kanban |
+| Body | Regular | the number of a counter of the island; the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item; the count and the empty text of a column of the kanban; the number and the board of a ticket of the kanban; the empty text of a home block |
 
 ## Island
 
@@ -130,11 +130,11 @@ The notification is a floating surface, detached from the island, displayed in f
 
 ## Email item
 
-The email item is the summary of a received email, displayed in a tab of the panel. The email items of a tab are in one or several grids of two columns, one below the other.
+The email item is the summary of a received email, displayed in a tab of the panel. Outside a home block, the email items of a tab are in one or several grids of two columns, one below the other.
 
 | Property | Value |
 | --- | --- |
-| Width | the width of its column |
+| Width | the width of its column; in a home block, the width of the home block |
 | Height | 56 epx |
 | Background | none |
 | Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the item colors |
@@ -155,7 +155,7 @@ The event item is the summary of an event of a calendar, displayed in a tab of t
 
 | Property | Value |
 | --- | --- |
-| Width | the width of the content of the tab |
+| Width | the width of the content of the tab; in a home block, the width of the home block |
 | Height | 56 epx |
 | Background | none |
 | Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the item colors |
@@ -195,7 +195,7 @@ The kanban is a group of tickets sorted into three columns, displayed in a tab o
 
 | Property | Value |
 | --- | --- |
-| Width | the width of the column, minus 14 epx on the right, the place of the scroll bar |
+| Width | the width of the column, minus 14 epx on the right, the place of the scroll bar; in a home block, the width of the home block |
 | Height | 56 epx |
 | Background | none |
 | Padding | top and bottom: 8 epx; left and right: 0 |
@@ -204,6 +204,23 @@ The kanban is a group of tickets sorted into three columns, displayed in a tab o
 
 - The kanban displays the texts it is given, and its tickets in the order it is given.
 - A click anywhere on a ticket runs the action of the ticket, which opens the URL of the ticket in the default browser, and does nothing else.
+
+## Home block
+
+The home block is a group of items under a title, displayed in a tab of the panel. A tab displays one to three home blocks, side by side.
+
+| Property | Value |
+| --- | --- |
+| Width | the home blocks of a tab have equal widths, 16 epx apart, and share the width of the content of the tab: a single home block takes the whole width |
+| Height | the height of its content, the top edges of the home blocks aligned |
+| Background | none |
+| Icon | at the top, on the left edge, 16 × 16 epx, centered vertically on the title, drawn in `Palette.foreground` |
+| Title | 8 epx to the right of the icon, aligned to the left, over the width that the icon leaves |
+| Items | 8 epx below the title, one to three email items, event items or tickets of the kanban, all of the same kind, one below the other, 8 epx apart |
+| Empty text | in a home block without item, in the place of the items, aligned to the left, over the whole width |
+
+- The home block displays the icon, the texts and the items it is given, in the order it is given.
+- A click on the home block, outside its items, does nothing.
 
 ## Controls
 
@@ -274,13 +291,18 @@ The showcase is the island, the panel and the notification of this document, wor
 
 - The island displays the clock `14:00` and four counters, given in this order: the icon `assets/email.svg` with the number 3, `assets/calendar.svg` with 12, `assets/kanban.svg` with 120, then `assets/email.svg` again with 7.
 - The panel is displayed while the pointer is over the island or the panel.
-- The tab widget of the panel has six tabs, `Options`, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
-- Every tab has its name as title, except `Options`, which has an icon and no title. Four tabs have an icon, at the root of the repository, drawn with strokes 1.5 epx thick with round ends, in a square of 16 epx:
+- The tab widget of the panel has seven tabs, `Options`, `Home`, `Controls`, `Email`, `Calendar`, `Kanban` then `Empty`. `Controls` is selected at start; a click selects a tab.
+- Every tab has its name as title, except `Options`, which has an icon and no title. Five tabs have an icon, at the root of the repository, drawn with strokes 1.5 epx thick with round ends, in a square of 16 epx:
   - `Options`: `assets/options.svg`, a gear;
+  - `Home`: `assets/home.svg`, a house;
   - `Email`: `assets/email.svg`, a closed envelope;
   - `Calendar`: `assets/calendar.svg`, a page of a calendar, with its two rings;
   - `Kanban`: `assets/kanban.svg`, three columns of different heights, their top edges aligned.
 - `Options` shows one group box, `Showcase`, which contains one combo box, then the switch `Reduced island`, both enabled.
+- `Home` shows three home blocks, in this order, each one with the icon of the tab of the same name:
+  - `Email`, with the first three email items of the first table below;
+  - `Calendar`, without item, with the empty text `No event`;
+  - `Kanban`, with the tickets `#109` and `#110` of the third table below.
 - `Controls` shows two group boxes, `Inputs` on the left and `Buttons` on the right, all their controls enabled:
   - `Inputs` contains one checkbox, one switch, one text field, then one combo box. The text of the checkbox and of the switch is `Label`. The items of the combo box are `Item 1`, `Item 2` and `Item 3`; `Item 1` is selected at start. These controls change nothing else in the showcase.
   - `Buttons` contains one button, one icon button, then the button `Send a notification`. The text of the first button is `Label`. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
@@ -339,4 +361,4 @@ cargo run --manifest-path design-system/Cargo.toml
 
 ## Code
 
-The `design-system` crate: its library provides the island, the panel, the notification, the email item, the event item, the kanban and the tab widget as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
+The `design-system` crate: its library provides the island, the panel, the notification, the email item, the event item, the kanban, the home block and the tab widget as components of Slint; its `showcase` binary is the showcase. It depends on Slint.
