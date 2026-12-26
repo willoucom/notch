@@ -21,7 +21,7 @@ cargo build --release --manifest-path app/Cargo.toml
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\notch.iss
 ```
 
-The path of `ISCC.exe` is the one of an installation of Inno Setup for the current user. The installer is `installer/Output/notch-setup.exe`.
+The path of `ISCC.exe` is the one of an installation of Inno Setup for the current user. The installer is `installer/Output/notch-setup-0.1.0.exe`: `0.1.0` is the version of every compilation other than the one of a release.
 
 ## Tests
 
