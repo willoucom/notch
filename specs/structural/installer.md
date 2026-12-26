@@ -7,6 +7,7 @@ The installer installs, updates and uninstalls the production version of the app
 - **D1.** The installer shall be made with Inno Setup. Verification: Review.
 - **D2.** The script of the installer shall be `installer/notch.iss`, at the root of the repository. Verification: Review.
 - **D3.** The installer shall have the version of the `notch` crate. Verification: Review.
+- **D4.** The executable of the installer shall have the icon `assets/notch.ico`, at the root of the repository. Verification: Inno Setup.
 
 ## Function
 
