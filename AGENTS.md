@@ -24,6 +24,7 @@ cargo run --manifest-path design-system/Cargo.toml    # showcase of the design s
 - `installer/`: the script of the installer, made with Inno Setup.
 - `secrets/`: the OAuth clients of the application, encrypted with SOPS, which the compilation of `app/` decrypts.
 - `specs/`: the guide, the glossary, the templates and the specs.
-- `.github/workflows/`: the checks that GitHub Actions runs on each pull request and on `main`.
+- `.github/workflows/`: the checks that GitHub Actions runs on each pull request and on `main`, and the daily release.
+- `.github/actions/`: the steps that the workflows share.
 - `.claude/rules/`: the rules of the project for agents.
 - `.claude/skills/`: the skills that run the steps of `specs/guide.md`.

@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  schedule:
+    # Not on the hour, when GitHub can delay or drop the scheduled runs.
+    - cron: "37 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+      # Empty when `main` has not changed since the last release.
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A run started by hand can be on another branch.
+          ref: main
+          # With the tags.
+          fetch-depth: 0
+
+      # `<year>.<month>.<number>`, in UTC: the number follows the one of the
+      # last tag of the month, or is 0.
+      - name: Choose the version
+        id: version
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $release = '^v\d+\.\d+\.\d+$'
+          if (@(git tag --points-at HEAD) -match $release) {
+            Write-Host "main has not changed since the last release"
+            exit 0
+          }
+          $month = [datetime]::UtcNow.ToString("yyyy.M", [cultureinfo]::InvariantCulture)
+          $last = @(git tag --list "v$month.*") -match $release |
+            ForEach-Object { [int]$_.Split(".")[2] } |
+            Measure-Object -Maximum
+          $number = if ($last.Count) { $last.Maximum + 1 } else { 0 }
+          "version=$month.$number" >> $env:GITHUB_OUTPUT
+          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+          Write-Host "Notch $month.$number"
+
+  release:
+    needs: version
+    if: needs.version.outputs.version
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install SOPS
+        uses: ./.github/actions/install-sops
+
+      # In this checkout only. Cargo.lock also holds the version of the crate.
+      - name: Set the version
+        run: |
+          $manifest = Get-Content app\Cargo.toml -Raw
+          $manifest -replace '(?m)^version = "0\.1\.0"', "version = `"$env:VERSION`"" |
+            Set-Content app\Cargo.toml -NoNewline
+          cargo update --workspace --manifest-path app\Cargo.toml
+
+      - name: Compile the production version
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+        run: cargo build --release --locked --manifest-path app\Cargo.toml
+
+      - name: Make the installer
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\notch.iss'
+
+      - name: Make the checksum
+        working-directory: installer\Output
+        run: |
+          $file = "notch-setup-$env:VERSION.exe"
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          "$hash  $file" | Set-Content "$file.sha256"
+
+      # The tag is created with the publication, once both files are uploaded.
+      - name: Publish the release
+        working-directory: installer\Output
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: |
+          $file = "notch-setup-$env:VERSION.exe"
+          gh release create "v$env:VERSION" $file "$file.sha256" --target $env:COMMIT --title "v$env:VERSION" --notes "" --latest

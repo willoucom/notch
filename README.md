@@ -23,6 +23,16 @@ cargo build --release --manifest-path app/Cargo.toml
 
 The path of `ISCC.exe` is the one of an installation of Inno Setup for the current user. The installer is `installer/Output/notch-setup-0.1.0.exe`: `0.1.0` is the version of every compilation other than the one of a release.
 
+## Releases
+
+The workflow `.github/workflows/release.yml` publishes a [release](https://github.com/willoucom/notch/releases) every day when `main` has changed since the last one. It can also be started by hand:
+
+```powershell
+gh workflow run release.yml
+```
+
+A release holds the installer and its checksum. The installed application updates itself from the latest release.
+
 ## Tests
 
 ```powershell
