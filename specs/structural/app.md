@@ -26,13 +26,14 @@ The application is the program that displays the island and the panel. It relies
 - **D20.** When the application receives the answer of a sign-in page of Google, the application shall close the port of this sign-in. Verification: Review.
 - **D21.** If the application has not received the answer of a sign-in page of Google 10 minutes after the opening of this page, then the application shall close the port of this sign-in. Verification: Review.
 - **D22.** The executable of the application shall have the icon `assets/notch.ico`, at the root of the repository. Verification: Review.
-- **D23.** The application shall display what the domains add to the island, to the panel and to the options in this order of the domains: Email, Calendar. Verification: Review.
+- **D23.** The application shall display what the domains add to the island and to the panel in this order of the domains: Email, Calendar. Verification: Review.
 - **D24.** The application shall obtain and renew its access to the data sources of Microsoft with the class `WebAuthenticationCoreManager` of Windows, in `app/src/microsoft.rs`. Verification: Review.
 - **D25.** When the user adds an account of a data source of Microsoft, or signs in again to one that Windows does not find, the application shall open the window `AccountsSettingsPane` of Windows, with two providers: the personal accounts of Microsoft, authority `consumers`, and the work or school accounts, authority `organizations`. Verification: Review.
 - **D26.** When the user signs in again to an account of a data source of Microsoft that Windows finds, the application shall open the window in which Windows asks for the sign-in of this account. Verification: Review.
 - **D27.** A kept sign-in to a data source of Microsoft shall contain the identifier that Windows gives to the account, and no token. Verification: Review.
 - **D28.** The application shall take a kept sign-in to a data source of Microsoft as refused only when Windows does not find its account, or answers a request for a token without a window with the status `UserInteractionRequired`. Verification: Review.
 - **D29.** The address of an account of a data source of Microsoft shall be the user name that Windows gives to this account. Verification: Review.
+- **D30.** The application shall display what the domains add to the options in this order of the domains: Calendar, Email. Verification: Review.
 
 ## Function
 
