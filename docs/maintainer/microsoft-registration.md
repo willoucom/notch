@@ -4,7 +4,7 @@ Microsoft Graph, which gives the emails and the events of Outlook, only answers 
 
 The registration gives an application ID, kept encrypted in `secrets/microsoft.enc.env`.
 
-No data source of the application uses this registration yet.
+The data sources Outlook, of the emails, and Outlook Calendar, of the events, use this registration.
 
 ## 1. Directory
 
@@ -37,7 +37,7 @@ In **API permissions**, select **Add a permission > Microsoft Graph > Delegated 
 | Permission | What it gives |
 | --- | --- |
 | `Mail.ReadBasic` | The emails of the user, without their body and without their attachments |
-| `Calendars.ReadBasic` | The calendars and the events of the user, without the body and the attachments of the events |
+| `Calendars.Read` | The calendars and the events of the user |
 
 Keep `User.Read`, which Microsoft adds to every registration.
 

@@ -10,7 +10,12 @@ oauth2 = { version = "5.0.0", default-features = false, features = ["native-tls"
 reqwest = { version = "0.12.28", features = ["blocking", "json"] }
 serde_json = "1.0.157"
 slint = { version = "1.19.1", features = ["unstable-winit-030"] }
+url = "2.5.9"
 windows = { version = "0.101.0", features = [
+    "Foundation",
+    "Security_Authentication_Web_Core",
+    "Security_Credentials",
+    "UI_ApplicationSettings",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Gdi",
@@ -24,11 +29,13 @@ windows = { version = "0.101.0", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Time",
+    "Win32_System_WinRT",
     "Win32_UI_Accessibility",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows-future = "0.101.0"
 
 [build-dependencies]
 design-system = { path = "../design-system" }

@@ -12,11 +12,12 @@ use serde_json::Value;
 
 use super::{Answer, Calendar, Check, DataSource, Event, Kind, Period, SourceEvent, Status, When};
 use crate::{
-    SignIn,
+    Access, IslandWindow, SignIn, System,
     oauth::{Provider, RenewalError, get, google_parameters, http_client},
 };
 
-/// The name of this data source in the names of the credentials.
+/// The name of this data source, in the options and in the names of the
+/// credentials.
 pub const NAME: &str = "Google Calendar";
 
 /// Google, asked for reading the list of the calendars and the events.
@@ -34,32 +35,36 @@ const CALENDARS: &str = "https://www.googleapis.com/calendar/v3/calendars";
 pub struct GoogleCalendar;
 
 impl DataSource for GoogleCalendar {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
     fn watch(&self, provided: Box<dyn Fn(SourceEvent)>) {
         PROVIDED.set(Some(provided));
     }
 
-    fn sign_in_page(&self, address: Option<&str>) -> String {
-        GOOGLE
-            .sign_in_page(&google_parameters(address), |access| {
-                let Some(access) = access else {
-                    provide(SourceEvent::Declined);
-                    return;
-                };
-                if let Some(address) = address_of(&http_client(), &access.access_token) {
-                    provide(SourceEvent::Accepted(SignIn {
-                        address,
-                        refresh_token: access.refresh_token,
-                    }));
-                }
-            })
-            .into()
+    fn open_sign_in_screen(&self, _: &IslandWindow, system: &dyn System, again: Option<&SignIn>) {
+        let address = again.map(|sign_in| &*sign_in.address);
+        let page = GOOGLE.sign_in_page(&google_parameters(address), |tokens| {
+            let Some(tokens) = tokens else {
+                provide(SourceEvent::Declined);
+                return;
+            };
+            if let Some(address) = address_of(&http_client(), &tokens.access_token) {
+                provide(SourceEvent::Accepted(SignIn {
+                    address,
+                    access: Access::RefreshToken(tokens.refresh_token),
+                }));
+            }
+        });
+        system.open_in_browser(page.as_str());
     }
 
     fn check(&self, sign_in: &SignIn, check: Check) {
         let sign_in = sign_in.clone();
         thread::spawn(move || {
             let http = http_client();
-            match GOOGLE.renew(&http, &sign_in.refresh_token) {
+            match GOOGLE.renew(&http, &sign_in) {
                 Ok(access_token) => {
                     if let Some(calendars) = calendars(&http, &access_token, &sign_in.address) {
                         provide(SourceEvent::Checked {
@@ -69,7 +74,7 @@ impl DataSource for GoogleCalendar {
                         });
                     }
                 }
-                Err(RenewalError::Refused) => provide(SourceEvent::Refused(sign_in)),
+                Err(RenewalError::Refused) => provide(SourceEvent::Refused { sign_in, check }),
                 Err(RenewalError::Failed) => {}
             }
         });

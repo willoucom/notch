@@ -13,6 +13,7 @@ pub mod email;
 mod format;
 mod github;
 mod island;
+mod microsoft;
 mod notifier;
 mod oauth;
 mod options;
@@ -22,8 +23,9 @@ mod windows_system;
 
 slint::include_modules!();
 
-pub use credentials::{KeptSignIn, SignIn};
+pub use credentials::{Access, KeptSignIn, SignIn};
 pub use github::GitHub;
 pub use island::start;
+pub use microsoft::Authority;
 pub use system::{Screen, System};
 pub use windows_system::{WindowsSystem, window_attributes};

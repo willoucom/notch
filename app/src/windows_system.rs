@@ -803,6 +803,11 @@ fn put_in_front(window: &slint::Window) {
     .expect("Windows puts the window in front");
 }
 
+/// The window of the island, once Windows has created it.
+pub fn window_of(island: &IslandWindow) -> Option<HWND> {
+    island.window().with_winit_window(hwnd)
+}
+
 fn hwnd(window: &Window) -> HWND {
     let handle = window.window_handle().expect("the window has a handle");
     let RawWindowHandle::Win32(handle) = handle.as_raw() else {

@@ -5,13 +5,13 @@ mod bench;
 use std::{rc::Rc, time::Duration};
 
 use bench::{
-    Bench, SIGN_IN_PAGE, Stacked, counters, email_tab, labels, moment, notification_theme,
-    open_email, open_home, open_options, panel, time,
+    Bench, Stacked, counters, email_tab, labels, moment, notification_theme, open_email, open_home,
+    open_options, panel, sign_in_page, time,
 };
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use notch::{
-    EmailDisplay, IslandWindow, ItemColor, KeptSignIn, SignIn,
-    email::{Email, Event},
+    Access, Authority, EmailDisplay, IslandWindow, ItemColor, KeptSignIn, SignIn,
+    email::{Email, Event, GMAIL, OUTLOOK},
 };
 use slint::{ComponentHandle, Model, platform::PointerEventButton};
 use windows::Win32::Foundation::SYSTEMTIME;
@@ -22,17 +22,26 @@ const BOB: &str = "bob@example.com";
 const SIGN_IN_AGAIN: &str = "Sign in again to see the emails";
 
 /// The local time of the tests is 2 March 2026 10:00:00. The kept sign-ins
-/// are the ones of these addresses, in the order of the addition.
+/// are the ones of Gmail for these addresses, in the order of the addition.
 fn bench_with(addresses: &[&str]) -> Rc<Bench> {
+    let kept: Vec<_> = addresses
+        .iter()
+        .map(|address| (GMAIL, sign_in(address)))
+        .collect();
+    bench_with_sign_ins(&kept)
+}
+
+/// The same, with these kept sign-ins, each one with its data source.
+fn bench_with_sign_ins(sign_ins: &[(&str, SignIn)]) -> Rc<Bench> {
     let bench = Bench::new();
     bench.local_time.set(time(10, 0, 0));
-    let kept = addresses
-        .iter()
-        .zip(0..)
-        .map(|(address, minute)| KeptSignIn {
-            sign_in: sign_in(address),
+    let kept = sign_ins.iter().zip(0..).map(|((source, sign_in), minute)| {
+        let kept = KeptSignIn {
+            sign_in: sign_in.clone(),
             added: moment(time(8, minute, 0)),
-        });
+        };
+        ((*source).into(), kept)
+    });
     bench.kept_sign_ins.replace(kept.collect());
     bench
 }
@@ -41,7 +50,7 @@ fn bench_with(addresses: &[&str]) -> Rc<Bench> {
 fn sign_in(address: &str) -> SignIn {
     SignIn {
         address: address.into(),
-        refresh_token: format!("token of {address}"),
+        access: Access::RefreshToken(format!("token of {address}")),
     }
 }
 
@@ -49,19 +58,25 @@ fn sign_in(address: &str) -> SignIn {
 fn new_sign_in(address: &str) -> SignIn {
     SignIn {
         address: address.into(),
-        refresh_token: format!("new token of {address}"),
+        access: Access::RefreshToken(format!("new token of {address}")),
     }
 }
 
-/// The sign-ins kept for this address.
-fn kept(bench: &Bench, address: &str) -> Vec<SignIn> {
-    bench
-        .kept_sign_ins
-        .borrow()
-        .iter()
-        .filter(|kept| kept.sign_in.address == address)
-        .map(|kept| kept.sign_in.clone())
-        .collect()
+/// The sign-in of the account of Microsoft of this address.
+fn microsoft_sign_in(address: &str) -> SignIn {
+    SignIn {
+        address: address.into(),
+        access: Access::WindowsAccount {
+            id: format!("identifier of {address}"),
+            authority: Authority::Consumers,
+        },
+    }
+}
+
+/// The sign-ins kept for this data source and this address.
+fn kept(bench: &Bench, source: &str, address: &str) -> Vec<SignIn> {
+    let kept = bench.kept(source, address);
+    kept.into_iter().map(|kept| kept.sign_in).collect()
 }
 
 /// The emails E1 to E10 of the fixed data, by their number, with the address of
@@ -275,16 +290,24 @@ fn mailboxes(island: &IslandWindow) -> Vec<(String, bool)> {
     labels(&buttons(island))
         .iter()
         .filter_map(|text| text.strip_prefix("Remove "))
-        .map(|address| (address.into(), !disconnected.contains(&address.into())))
+        .map(|account| {
+            let (address, _) = account.split_once(' ').unwrap();
+            (account.into(), !disconnected.contains(&address.into()))
+        })
         .collect()
 }
 
 fn connected(address: &str) -> (String, bool) {
-    (address.into(), true)
+    connected_to(GMAIL, address)
+}
+
+/// The mailbox of this address, whose data source is this one, Connected.
+fn connected_to(source: &str, address: &str) -> (String, bool) {
+    (format!("{address} ({source})"), true)
 }
 
 fn disconnected(address: &str) -> (String, bool) {
-    (address.into(), false)
+    (format!("{address} ({})", GMAIL), false)
 }
 
 fn pass_15_seconds() {
@@ -297,27 +320,29 @@ fn t1_an_accepted_sign_in_adds_the_mailbox() {
     let island = bench.start().unwrap();
     assert!(mailboxes(&island).is_empty());
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     assert_eq!(mailboxes(&island), [connected(ADA)]);
-    assert_eq!(kept(&bench, ADA), [new_sign_in(ADA)]);
+    assert_eq!(kept(&bench, GMAIL, ADA), [new_sign_in(ADA)]);
 }
 
 #[test]
 fn t2_the_mailboxes_of_the_kept_sign_ins_are_connected() {
-    let bench = bench_with(&[BOB, ADA]);
-    // The Credential Manager gives them in another order than the addition.
-    bench.kept_sign_ins.borrow_mut().reverse();
+    let bench = bench_with_sign_ins(&[(OUTLOOK, microsoft_sign_in(BOB)), (GMAIL, sign_in(ADA))]);
 
     let island = bench.start().unwrap();
 
-    assert_eq!(mailboxes(&island), [connected(BOB), connected(ADA)]);
+    assert_eq!(
+        mailboxes(&island),
+        [connected_to(OUTLOOK, BOB), connected(ADA)]
+    );
     assert_eq!(
         labels(&buttons(&island)),
         [
-            "Remove bob@example.com",
-            "Remove ada@example.com",
-            "Add an account"
+            "Remove bob@example.com (Outlook)",
+            "Remove ada@example.com (Gmail)",
+            "Add a Gmail account",
+            "Add an Outlook account"
         ]
     );
 }
@@ -328,7 +353,7 @@ fn t3_a_refusal_disconnects_the_mailbox() {
     let island = bench.start().unwrap();
     assert_eq!(mailboxes(&island), [connected(ADA)]);
 
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
 
     assert_eq!(mailboxes(&island), [disconnected(ADA)]);
     assert_eq!(
@@ -341,13 +366,13 @@ fn t3_a_refusal_disconnects_the_mailbox() {
 fn t4_an_accepted_sign_in_connects_the_disconnected_mailbox() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
     assert_eq!(mailboxes(&island), [disconnected(ADA)]);
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     assert_eq!(mailboxes(&island), [connected(ADA)]);
-    assert_eq!(kept(&bench, ADA), [new_sign_in(ADA)]);
+    assert_eq!(kept(&bench, GMAIL, ADA), [new_sign_in(ADA)]);
     assert!(email_items(&island).is_empty());
 }
 
@@ -357,45 +382,48 @@ fn t5_the_button_removes_a_connected_mailbox() {
     let island = bench.start().unwrap();
     assert_eq!(mailboxes(&island), [connected(ADA)]);
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Gmail)");
 
     assert!(mailboxes(&island).is_empty());
-    assert!(kept(&bench, ADA).is_empty());
-    assert_eq!(labels(&buttons(&island)), ["Add an account"]);
+    assert!(kept(&bench, GMAIL, ADA).is_empty());
+    assert_eq!(
+        labels(&buttons(&island)),
+        ["Add a Gmail account", "Add an Outlook account"]
+    );
 }
 
 #[test]
 fn t6_the_button_removes_a_disconnected_mailbox() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
     assert_eq!(mailboxes(&island), [disconnected(ADA)]);
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Gmail)");
 
     assert!(mailboxes(&island).is_empty());
-    assert!(kept(&bench, ADA).is_empty());
+    assert!(kept(&bench, GMAIL, ADA).is_empty());
     assert!(email_tab(&island).is_none());
 }
 
 #[test]
-fn t7_add_an_account_opens_the_sign_in_page() {
+fn t7_add_a_gmail_account_opens_the_sign_in_page() {
     let bench = bench_with(&[]);
     let island = bench.start().unwrap();
 
-    click_button(&island, "Add an account");
+    click_button(&island, "Add a Gmail account");
 
-    assert_eq!(*bench.opened.borrow(), [SIGN_IN_PAGE]);
+    assert_eq!(*bench.opened.borrow(), [sign_in_page(GMAIL, None)]);
 }
 
 #[test]
 fn t8_a_declined_sign_in_changes_nothing() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    click_button(&island, "Add an account");
+    click_button(&island, "Add a Gmail account");
     let kept_sign_ins = bench.kept_sign_ins.borrow().clone();
 
-    bench.provide(Event::Declined);
+    bench.provide(GMAIL, Event::Declined);
 
     assert_eq!(mailboxes(&island), [connected(ADA)]);
     assert_eq!(*bench.kept_sign_ins.borrow(), kept_sign_ins);
@@ -406,7 +434,7 @@ fn t9_the_second_mailbox_is_in_red() {
     let bench = bench_with(&[ADA, BOB]);
     let island = bench.start().unwrap();
 
-    bench.provide(Event::Refused(sign_in(BOB)));
+    bench.refuse(GMAIL, sign_in(BOB));
 
     assert_eq!(
         email_items(&island),
@@ -415,12 +443,15 @@ fn t9_the_second_mailbox_is_in_red() {
 }
 
 #[test]
-fn t10_without_mailbox_there_is_a_single_button_and_no_tab() {
+fn t10_without_mailbox_there_are_only_the_buttons_that_add_one_and_no_tab() {
     let bench = bench_with(&[]);
 
     let island = bench.start().unwrap();
 
-    assert_eq!(labels(&buttons(&island)), ["Add an account"]);
+    assert_eq!(
+        labels(&buttons(&island)),
+        ["Add a Gmail account", "Add an Outlook account"]
+    );
     assert!(email_tab(&island).is_none());
 }
 
@@ -429,8 +460,8 @@ fn t11_the_disconnected_mailboxes_are_in_the_order_of_the_mailboxes() {
     let bench = bench_with(&[ADA, BOB]);
     let island = bench.start().unwrap();
 
-    bench.provide(Event::Refused(sign_in(BOB)));
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(BOB));
+    bench.refuse(GMAIL, sign_in(ADA));
 
     let mailboxes: Vec<_> = email_items(&island)
         .into_iter()
@@ -443,31 +474,51 @@ fn t11_the_disconnected_mailboxes_are_in_the_order_of_the_mailboxes() {
 fn t12_a_click_on_a_disconnected_mailbox_opens_its_sign_in_page() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
     open_email(&island);
 
     areas(&island)[0].mock_single_click(PointerEventButton::Left);
 
-    assert_eq!(*bench.opened.borrow(), [format!("{SIGN_IN_PAGE}{ADA}")]);
+    assert_eq!(*bench.opened.borrow(), [sign_in_page(GMAIL, Some(ADA))]);
+}
+
+#[test]
+fn t46_add_an_outlook_account_opens_the_sign_in_window() {
+    let bench = bench_with(&[]);
+    let island = bench.start().unwrap();
+
+    click_button(&island, "Add an Outlook account");
+
+    assert_eq!(*bench.sign_in_windows.borrow(), [(OUTLOOK, None)]);
+}
+
+#[test]
+fn t47_a_click_on_a_disconnected_mailbox_of_outlook_opens_the_sign_in_window() {
+    let bench = bench_with_sign_ins(&[(OUTLOOK, microsoft_sign_in(ADA))]);
+    let island = bench.start().unwrap();
+    bench.refuse(OUTLOOK, microsoft_sign_in(ADA));
+    open_email(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(
+        *bench.sign_in_windows.borrow(),
+        [(OUTLOOK, Some(ADA.into()))]
+    );
 }
 
 #[test]
 fn l1_another_sign_in_of_a_mailbox_does_not_change_its_place() {
     let bench = bench_with(&[ADA, BOB]);
     let island = bench.start().unwrap();
-    let added = bench.kept_sign_ins.borrow()[0].added;
+    let added = bench.kept(GMAIL, ADA)[0].added;
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     assert_eq!(mailboxes(&island), [connected(ADA), connected(BOB)]);
-    assert_eq!(kept(&bench, ADA), [new_sign_in(ADA)]);
+    assert_eq!(kept(&bench, GMAIL, ADA), [new_sign_in(ADA)]);
     // The place is kept at the next start too.
-    let kept_sign_ins = bench.kept_sign_ins.borrow();
-    let kept_ada = kept_sign_ins
-        .iter()
-        .find(|kept| kept.sign_in.address == ADA)
-        .unwrap();
-    assert_eq!(kept_ada.added, added);
+    assert_eq!(bench.kept(GMAIL, ADA)[0].added, added);
 }
 
 #[test]
@@ -476,7 +527,7 @@ fn l2_the_sixth_mailbox_is_in_blue_again() {
     let bench = bench_with(&addresses.each_ref().map(String::as_str));
     let island = bench.start().unwrap();
 
-    bench.provide(Event::Refused(sign_in("f@example.com")));
+    bench.refuse(GMAIL, sign_in("f@example.com"));
 
     assert_eq!(
         email_items(&island),
@@ -488,6 +539,39 @@ fn l2_the_sixth_mailbox_is_in_blue_again() {
             ItemColor::Blue
         )]
     );
+}
+
+#[test]
+fn l9_the_same_address_in_two_data_sources_is_two_mailboxes() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    let kept_by_gmail = bench.kept(GMAIL, ADA);
+
+    bench.provide(OUTLOOK, Event::Accepted(microsoft_sign_in(ADA)));
+
+    assert_eq!(
+        mailboxes(&island),
+        [connected(ADA), connected_to(OUTLOOK, ADA)]
+    );
+    assert_eq!(bench.kept(GMAIL, ADA), kept_by_gmail);
+    assert_eq!(kept(&bench, OUTLOOK, ADA), [microsoft_sign_in(ADA)]);
+}
+
+#[test]
+fn l10_the_button_removes_the_mailbox_of_its_data_source_only() {
+    let bench = bench_with_sign_ins(&[(GMAIL, sign_in(ADA)), (OUTLOOK, microsoft_sign_in(ADA))]);
+    let island = bench.start().unwrap();
+    assert_eq!(
+        mailboxes(&island),
+        [connected(ADA), connected_to(OUTLOOK, ADA)]
+    );
+    let kept_by_outlook = bench.kept(OUTLOOK, ADA);
+
+    click_button(&island, "Remove ada@example.com (Gmail)");
+
+    assert_eq!(mailboxes(&island), [connected_to(OUTLOOK, ADA)]);
+    assert!(kept(&bench, GMAIL, ADA).is_empty());
+    assert_eq!(bench.kept(OUTLOOK, ADA), kept_by_outlook);
 }
 
 #[test]
@@ -546,7 +630,7 @@ fn t15_the_emails_of_a_removed_mailbox_are_no_longer_displayed() {
     let island = bench.start().unwrap();
     assert_eq!(subjects(&island), ["Lunch", "Invoice"]);
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Gmail)");
 
     assert_eq!(subjects(&island), ["Invoice"]);
 }
@@ -558,7 +642,7 @@ fn t16_the_emails_of_a_disconnected_mailbox_are_no_longer_displayed() {
     let island = bench.start().unwrap();
     assert_eq!(subjects(&island), ["Lunch", "Invoice"]);
 
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
 
     let items = email_items(&island);
     assert_eq!(items.len(), 2);
@@ -577,7 +661,7 @@ fn t17_a_check_runs_when_a_mailbox_becomes_connected() {
     let island = bench.start().unwrap();
     assert!(mailboxes(&island).is_empty());
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     assert_eq!(subjects(&island), ["Lunch"]);
 }
@@ -638,11 +722,11 @@ fn t22_the_emails_known_before_the_refusal_are_not_displayed_again() {
     set_emails(&bench, &[1]);
     let island = bench.start().unwrap();
     assert_eq!(subjects(&island), ["Lunch"]);
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
     assert_eq!(mailboxes(&island), [disconnected(ADA)]);
     bench.source_answers.set(false);
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     assert_eq!(mailboxes(&island), [connected(ADA)]);
     assert!(email_items(&island).is_empty());
@@ -885,11 +969,11 @@ fn l6_an_email_older_than_the_known_one_is_new() {
 #[test]
 fn l7_the_emails_of_the_first_check_after_a_sign_in_are_announced() {
     let (bench, island) = started();
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
     assert_eq!(mailboxes(&island), [disconnected(ADA), connected(BOB)]);
     set_emails(&bench, &[7]);
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     assert_eq!(notification(&bench), announcing("Paul Martin", "Contract"));
     assert_eq!(subjects(&island), ["Contract"]);
@@ -942,7 +1026,7 @@ fn t35_the_counter_is_none_when_the_total_becomes_0() {
 fn t36_a_disconnected_mailbox_does_not_count() {
     let (bench, island) = started_with_unread_counts();
 
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
 
     assert_eq!(counters(&island), ["4"]);
 }
@@ -951,7 +1035,7 @@ fn t36_a_disconnected_mailbox_does_not_count() {
 fn t37_a_removed_mailbox_does_not_count() {
     let (_bench, island) = started_with_unread_counts();
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Gmail)");
 
     assert_eq!(counters(&island), ["4"]);
 }
@@ -973,11 +1057,11 @@ fn t39_the_unread_count_known_before_the_refusal_does_not_count_again() {
     bench.unread_counts.replace(vec![(ADA, 3)]);
     let island = bench.start().unwrap();
     assert_eq!(counters(&island), ["3"]);
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
     assert_eq!(mailboxes(&island), [disconnected(ADA)]);
     bench.source_answers.set(false);
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     assert!(counters(&island).is_empty());
 }
@@ -1006,7 +1090,7 @@ fn t40_the_first_mailbox_displays_the_home_block() {
     let island = bench.start().unwrap();
     assert!(home_blocks(&island).is_empty());
 
-    bench.provide(Event::Accepted(new_sign_in(ADA)));
+    bench.provide(GMAIL, Event::Accepted(new_sign_in(ADA)));
 
     let blocks = home_blocks(&island);
     assert_eq!(blocks.len(), 1);
@@ -1051,7 +1135,7 @@ fn t42_the_home_block_contains_the_disconnected_mailbox_first() {
     let island = bench.start().unwrap();
     assert_eq!(subjects(&island), ["Lunch", "Invoice"]);
 
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
 
     assert_eq!(
         home_items(&island),
@@ -1084,12 +1168,12 @@ fn t43_a_click_on_an_email_of_the_home_block_opens_its_link() {
 fn t44_a_click_on_a_disconnected_mailbox_of_the_home_block_opens_its_sign_in_page() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    bench.provide(Event::Refused(sign_in(ADA)));
+    bench.refuse(GMAIL, sign_in(ADA));
     open_home(&island);
 
     areas(&island)[0].mock_single_click(PointerEventButton::Left);
 
-    assert_eq!(*bench.opened.borrow(), [format!("{SIGN_IN_PAGE}{ADA}")]);
+    assert_eq!(*bench.opened.borrow(), [sign_in_page(GMAIL, Some(ADA))]);
 }
 
 #[test]
@@ -1098,7 +1182,7 @@ fn t45_the_home_block_is_none_without_mailbox() {
     let island = bench.start().unwrap();
     assert_eq!(home_blocks(&island).len(), 1);
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Gmail)");
 
     assert!(home_blocks(&island).is_empty());
 }

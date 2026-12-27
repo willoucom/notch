@@ -2,6 +2,7 @@ use std::{collections::HashMap, process::Command};
 
 fn main() {
     export_oauth_client("google");
+    export_oauth_client("microsoft");
     embed_icon();
 
     let config = slint_build::CompilerConfiguration::new()
@@ -24,9 +25,9 @@ fn embed_icon() {
         .expect("the icon compiles");
 }
 
-/// Gives the code, as environment variables of its compilation, the identifier
-/// and the secret of the OAuth client that the encrypted file of `provider`
-/// holds.
+/// Gives the code, as environment variables of its compilation, the OAuth client
+/// that the encrypted file of `provider` holds: its identifier, and its secret
+/// when it has one.
 fn export_oauth_client(provider: &str) {
     let file = format!("../secrets/{provider}.enc.env");
     println!("cargo:rerun-if-changed={file}");

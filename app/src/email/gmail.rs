@@ -11,11 +11,12 @@ use serde_json::Value;
 
 use super::{Check, DataSource, Email, Event, LATEST};
 use crate::{
-    SignIn,
+    Access, IslandWindow, SignIn, System,
     oauth::{self, Provider, RenewalError, google_parameters, http_client},
 };
 
-/// The name of this data source in the names of the credentials.
+/// The name of this data source, in the options and in the names of the
+/// credentials.
 pub const NAME: &str = "Gmail";
 
 /// Google, asked for the headers and the labels of the emails, not their
@@ -30,32 +31,36 @@ const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
 pub struct Gmail;
 
 impl DataSource for Gmail {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
     fn watch(&self, provided: Box<dyn Fn(Event)>) {
         PROVIDED.set(Some(provided));
     }
 
-    fn sign_in_page(&self, address: Option<&str>) -> String {
-        GOOGLE
-            .sign_in_page(&google_parameters(address), |access| {
-                let Some(access) = access else {
-                    provide(Event::Declined);
-                    return;
-                };
-                if let Some(address) = address_of(&http_client(), &access.access_token) {
-                    provide(Event::Accepted(SignIn {
-                        address,
-                        refresh_token: access.refresh_token,
-                    }));
-                }
-            })
-            .into()
+    fn open_sign_in_screen(&self, _: &IslandWindow, system: &dyn System, again: Option<&SignIn>) {
+        let address = again.map(|sign_in| &*sign_in.address);
+        let page = GOOGLE.sign_in_page(&google_parameters(address), |tokens| {
+            let Some(tokens) = tokens else {
+                provide(Event::Declined);
+                return;
+            };
+            if let Some(address) = address_of(&http_client(), &tokens.access_token) {
+                provide(Event::Accepted(SignIn {
+                    address,
+                    access: Access::RefreshToken(tokens.refresh_token),
+                }));
+            }
+        });
+        system.open_in_browser(page.as_str());
     }
 
     fn check(&self, sign_in: &SignIn, check: Check) {
         let sign_in = sign_in.clone();
         thread::spawn(move || {
             let http = http_client();
-            match GOOGLE.renew(&http, &sign_in.refresh_token) {
+            match GOOGLE.renew(&http, &sign_in) {
                 Ok(access_token) => {
                     if let Some(emails) = emails(&http, &access_token, &sign_in.address)
                         && let Some(unread_count) = unread_count(&http, &access_token)
@@ -68,7 +73,7 @@ impl DataSource for Gmail {
                         });
                     }
                 }
-                Err(RenewalError::Refused) => provide(Event::Refused(sign_in)),
+                Err(RenewalError::Refused) => provide(Event::Refused { sign_in, check }),
                 Err(RenewalError::Failed) => {}
             }
         });

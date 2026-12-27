@@ -4,7 +4,7 @@ A Windows application that displays the clock in an island at the top of the mai
 
 ## Build
 
-The compilation decrypts `secrets/google.enc.env` with [SOPS](https://getsops.io): `sops` must be in the `PATH`, with access to the age key of `.sops.yaml`. `docs/maintainer/google-registration.md` describes how this file is made, from the registration of the application with Google.
+The compilation decrypts `secrets/google.enc.env` and `secrets/microsoft.enc.env` with [SOPS](https://getsops.io): `sops` must be in the `PATH`, with access to the age key of `.sops.yaml`. `docs/maintainer/google-registration.md` and `docs/maintainer/microsoft-registration.md` describe how these files are made, from the registration of the application with Google and with Microsoft.
 
 ```powershell
 cargo build --manifest-path app/Cargo.toml

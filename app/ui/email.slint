@@ -4,7 +4,14 @@ import { Button } from "std-widgets.slint";
 import { EmailItem, HomeBlock, ItemColor } from "@design-system";
 import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 
+export struct ListedMailbox {
+    // The name of its data source.
+    data-source: string,
+    address: string,
+}
+
 export struct DisconnectedMailbox {
+    data-source: string,
     address: string,
     item-color: ItemColor,
 }
@@ -19,8 +26,8 @@ export struct DisplayedEmail {
 }
 
 export global EmailDisplay {
-    // The addresses of the mailboxes, in their order.
-    in property <[string]> mailboxes;
+    // The mailboxes, in their order.
+    in property <[ListedMailbox]> mailboxes;
     // The Disconnected mailboxes, in their order.
     in property <[DisconnectedMailbox]> disconnected-mailboxes;
     // The Displayed emails, from the most recent to the oldest.
@@ -28,9 +35,9 @@ export global EmailDisplay {
     // The sum of the unread counts of the Connected mailboxes.
     in property <int> unread-total;
 
-    callback add-mailbox();
-    callback remove-mailbox(address: string);
-    callback sign-in-again(address: string);
+    callback add-mailbox(data-source: string);
+    callback remove-mailbox(data-source: string, address: string);
+    callback sign-in-again(data-source: string, address: string);
     callback open-email(link: string);
 }
 
@@ -38,20 +45,29 @@ export global EmailDisplay {
 export component EmailGroupBox inherits ColumnGroupBox {
     title: "Email";
 
-    for address in EmailDisplay.mailboxes: DefaultSize {
+    for mailbox in EmailDisplay.mailboxes: DefaultSize {
         Button {
-            text: "Remove " + address;
+            text: "Remove \{mailbox.address} (\{mailbox.data-source})";
             clicked => {
-                EmailDisplay.remove-mailbox(address);
+                EmailDisplay.remove-mailbox(mailbox.data-source, mailbox.address);
             }
         }
     }
 
     DefaultSize {
         Button {
-            text: "Add an account";
+            text: "Add a Gmail account";
             clicked => {
-                EmailDisplay.add-mailbox();
+                EmailDisplay.add-mailbox("Gmail");
+            }
+        }
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add an Outlook account";
+            clicked => {
+                EmailDisplay.add-mailbox("Outlook");
             }
         }
     }
@@ -65,7 +81,7 @@ component DisconnectedMailboxItem inherits EmailItem {
     mailbox: root.disconnected-mailbox.address;
     item-color: root.disconnected-mailbox.item-color;
     action-run => {
-        EmailDisplay.sign-in-again(root.disconnected-mailbox.address);
+        EmailDisplay.sign-in-again(root.disconnected-mailbox.data-source, root.disconnected-mailbox.address);
     }
 }
 
