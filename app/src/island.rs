@@ -19,8 +19,8 @@ use crate::{
 /// another instance of the same version runs.
 pub fn start(
     system: Rc<dyn System>,
-    email_source: Rc<dyn email::DataSource>,
-    calendar_source: Rc<dyn calendar::DataSource>,
+    email_sources: Vec<Rc<dyn email::DataSource>>,
+    calendar_sources: Vec<Rc<dyn calendar::DataSource>>,
     releases: Rc<dyn Releases>,
 ) -> Result<Option<IslandWindow>, PlatformError> {
     if !system.take_single_instance() {
@@ -31,8 +31,8 @@ pub fn start(
     let options = options::start(&island, &notification, system.clone());
     let weak_notification = notification.as_weak();
     let notifier = Notifier::new(&island, notification, system.clone());
-    let email = email::start(&island, notifier.clone(), system.clone(), email_source);
-    let calendar = calendar::start(&island, options, notifier, system.clone(), calendar_source);
+    let email = email::start(&island, notifier.clone(), system.clone(), email_sources);
+    let calendar = calendar::start(&island, options, notifier, system.clone(), calendar_sources);
     watch_checks(&email, &calendar, &*system);
     update_time(&island, email, calendar, system.clone());
 

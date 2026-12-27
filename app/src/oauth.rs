@@ -1,4 +1,5 @@
-//! The OAuth access of the application to the data sources.
+//! The OAuth access of the application to the data sources of Google, and what
+//! the clients of the APIs of all the data sources share.
 
 use std::{
     collections::HashMap,
@@ -16,6 +17,8 @@ use oauth2::{
 };
 use reqwest::{IntoUrl, Url, blocking::Client, redirect::Policy};
 use serde_json::Value;
+
+use crate::{SignIn, credentials::Access};
 
 /// How long the application waits for the answer of a sign-in page.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -40,15 +43,15 @@ pub struct Provider {
     pub scope: &'static str,
 }
 
-/// What an accepted sign-in gives.
-pub struct Access {
+/// The tokens that an accepted sign-in gives.
+pub struct Tokens {
     pub access_token: String,
     pub refresh_token: String,
 }
 
 /// Why an access is not renewed.
 pub enum RenewalError {
-    /// The refresh token has expired or is revoked.
+    /// The kept sign-in has expired or is revoked.
     Refused,
     Failed,
 }
@@ -72,13 +75,13 @@ impl Provider {
 
     /// The URL of the sign-in page, with these parameters besides the ones of
     /// OAuth. Once the user has answered on it, `answered` receives, in
-    /// another thread, the access, or `None` when they declined. It is not
-    /// called when they do not answer in time, or when the access cannot be
+    /// another thread, the tokens, or `None` when they declined. It is not
+    /// called when they do not answer in time, or when the tokens cannot be
     /// obtained.
     pub fn sign_in_page(
         &self,
         parameters: &[(&'static str, &str)],
-        answered: impl FnOnce(Option<Access>) + Send + 'static,
+        answered: impl FnOnce(Option<Tokens>) + Send + 'static,
     ) -> Url {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .expect("Windows gives a port to the application");
@@ -111,8 +114,8 @@ impl Provider {
             match answer.remove("code") {
                 None => answered(None),
                 Some(code) => {
-                    if let Some(access) = exchange(&client, code, verifier) {
-                        answered(Some(access));
+                    if let Some(tokens) = exchange(&client, code, verifier) {
+                        answered(Some(tokens));
                     }
                 }
             }
@@ -121,10 +124,13 @@ impl Provider {
     }
 
     /// A new access token, from the refresh token of an accepted sign-in.
-    pub fn renew(&self, http: &Client, refresh_token: &str) -> Result<String, RenewalError> {
+    pub fn renew(&self, http: &Client, sign_in: &SignIn) -> Result<String, RenewalError> {
+        let Access::RefreshToken(refresh_token) = &sign_in.access else {
+            unreachable!("a sign-in to a data source of Google is a refresh token");
+        };
         let answer = self
             .client()
-            .exchange_refresh_token(&RefreshToken::new(refresh_token.into()))
+            .exchange_refresh_token(&RefreshToken::new(refresh_token.clone()))
             .request(http);
         match answer {
             Ok(tokens) => Ok(tokens.access_token().secret().clone()),
@@ -188,14 +194,14 @@ pub fn http_client() -> Client {
         .expect("the HTTP client is created")
 }
 
-/// The access that the code of an accepted sign-in gives, if it is obtained.
-fn exchange(client: &ProviderClient, code: String, verifier: PkceCodeVerifier) -> Option<Access> {
+/// The tokens that the code of an accepted sign-in gives, if they are obtained.
+fn exchange(client: &ProviderClient, code: String, verifier: PkceCodeVerifier) -> Option<Tokens> {
     let tokens = client
         .exchange_code(AuthorizationCode::new(code))
         .set_pkce_verifier(verifier)
         .request(&http_client())
         .ok()?;
-    Some(Access {
+    Some(Tokens {
         access_token: tokens.access_token().secret().clone(),
         refresh_token: tokens.refresh_token()?.secret().clone(),
     })

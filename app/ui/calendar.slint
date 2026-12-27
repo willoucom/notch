@@ -4,6 +4,12 @@ import { Button, Switch } from "std-widgets.slint";
 import { EventItem, HomeBlock, ItemColor } from "@design-system";
 import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 
+export struct DisconnectedAccount {
+    // The name of its data source.
+    data-source: string,
+    address: string,
+}
+
 export struct DisplayedEvent {
     title: string,
     time-left: string,
@@ -16,7 +22,9 @@ export struct DisplayedEvent {
 // removes an account.
 export struct CalendarControl {
     is-switch: bool,
-    // The address of the account, or of the account of the calendar.
+    // The name of the data source and the address of the account, or of the
+    // account of the calendar.
+    data-source: string,
     address: string,
     // The next ones are the ones of the calendar of a switch.
     calendar-id: string,
@@ -28,8 +36,8 @@ export global CalendarDisplay {
     // The button of each account, in their order, followed by the switches of
     // its calendars. A switch changes the value `watched` of its own row.
     in property <[CalendarControl]> controls;
-    // The addresses of the Disconnected accounts, in their order.
-    in property <[string]> disconnected-accounts;
+    // The Disconnected accounts, in their order.
+    in property <[DisconnectedAccount]> disconnected-accounts;
     // The Displayed events, in the order of their start.
     in property <[DisplayedEvent]> events;
     // The number of the current events.
@@ -37,11 +45,11 @@ export global CalendarDisplay {
     // The color of the event items of the Disconnected accounts.
     out property <ItemColor> disconnected-color: ItemColor.red;
 
-    callback add-account();
-    callback remove-account(address: string);
+    callback add-account(data-source: string);
+    callback remove-account(data-source: string, address: string);
     // The user turns the switch of a calendar on or off.
-    callback watch-changed(address: string, calendar-id: string, watched: bool);
-    callback sign-in-again(address: string);
+    callback watch-changed(data-source: string, address: string, calendar-id: string, watched: bool);
+    callback sign-in-again(data-source: string, address: string);
     callback open-event(link: string);
 }
 
@@ -51,9 +59,9 @@ export component CalendarGroupBox inherits ColumnGroupBox {
 
     for control in CalendarDisplay.controls: DefaultSize {
         if !control.is-switch: Button {
-            text: "Remove " + control.address;
+            text: "Remove \{control.address} (\{control.data-source})";
             clicked => {
-                CalendarDisplay.remove-account(control.address);
+                CalendarDisplay.remove-account(control.data-source, control.address);
             }
         }
 
@@ -61,16 +69,25 @@ export component CalendarGroupBox inherits ColumnGroupBox {
             text: control.calendar-name;
             checked <=> control.watched;
             toggled => {
-                CalendarDisplay.watch-changed(control.address, control.calendar-id, self.checked);
+                CalendarDisplay.watch-changed(control.data-source, control.address, control.calendar-id, self.checked);
             }
         }
     }
 
     DefaultSize {
         Button {
-            text: "Add an account";
+            text: "Add a Google account";
             clicked => {
-                CalendarDisplay.add-account();
+                CalendarDisplay.add-account("Google Calendar");
+            }
+        }
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add an Outlook account";
+            clicked => {
+                CalendarDisplay.add-account("Outlook Calendar");
             }
         }
     }
@@ -78,13 +95,13 @@ export component CalendarGroupBox inherits ColumnGroupBox {
 
 // The event item of a Disconnected account.
 component DisconnectedAccountItem inherits EventItem {
-    in property <string> address;
+    in property <DisconnectedAccount> account;
 
     title: "Sign in again to see the events";
-    calendar: root.address;
+    calendar: root.account.address;
     item-color: CalendarDisplay.disconnected-color;
     action-run => {
-        CalendarDisplay.sign-in-again(root.address);
+        CalendarDisplay.sign-in-again(root.account.data-source, root.account.address);
     }
 }
 
@@ -106,8 +123,8 @@ export component CalendarTab inherits VerticalLayout {
     alignment: start;
     spacing: 8px;
 
-    for address in CalendarDisplay.disconnected-accounts: DisconnectedAccountItem {
-        address: address;
+    for account in CalendarDisplay.disconnected-accounts: DisconnectedAccountItem {
+        account: account;
     }
 
     for event in CalendarDisplay.events: DisplayedEventItem {
@@ -128,7 +145,7 @@ export component CalendarHomeBlock inherits HomeBlock {
     empty-text: "No event";
 
     for i in root.account-count: DisconnectedAccountItem {
-        address: CalendarDisplay.disconnected-accounts[i];
+        account: CalendarDisplay.disconnected-accounts[i];
     }
 
     for i in root.event-count: DisplayedEventItem {

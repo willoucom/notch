@@ -3,7 +3,10 @@
 use std::rc::Rc;
 
 use notch::{
-    GitHub, WindowsSystem, calendar::GoogleCalendar, email::Gmail, start, window_attributes,
+    GitHub, WindowsSystem,
+    calendar::{GoogleCalendar, OutlookCalendar},
+    email::{Gmail, Outlook},
+    start, window_attributes,
 };
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -14,8 +17,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // The island is displayed as long as it is held.
     let Some(_island) = start(
         Rc::new(WindowsSystem),
-        Rc::new(Gmail),
-        Rc::new(GoogleCalendar),
+        vec![Rc::new(Gmail), Rc::new(Outlook)],
+        vec![Rc::new(GoogleCalendar), Rc::new(OutlookCalendar)],
         Rc::new(GitHub),
     )?
     else {

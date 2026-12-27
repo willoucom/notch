@@ -116,5 +116,5 @@ Pass the key with `--body`: piped from Windows PowerShell, it gives a secret tha
 ## 6. Check
 
 1. Compile and start Notch: `cargo run --manifest-path app/Cargo.toml`.
-2. In the options, click `Add an account` in the group box `Email`, then in the group box `Calendar`, and accept each sign-in page with a Google account that the publishing status allows.
+2. In the options, click `Add a Gmail account` in the group box `Email`, then `Add a Google account` in the group box `Calendar`, and accept each sign-in page with a Google account that the publishing status allows.
 3. The tabs `Email` and `Calendar` of the panel contain the unread emails and the next events of this account.

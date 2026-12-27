@@ -5,6 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     process,
@@ -16,8 +17,8 @@ use std::{
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use notch::{
     IslandWindow, KeptSignIn, NotificationWindow, Palette, Screen, SignIn, System, Theme,
-    calendar::{self, Calendar, GOOGLE_CALENDAR, SourceEvent},
-    email::{Check, DataSource, Email, Event, GMAIL},
+    calendar::{self, Calendar, GOOGLE_CALENDAR, OUTLOOK_CALENDAR, SourceEvent},
+    email::{self, Email, Event, GMAIL, OUTLOOK},
     start,
     update::{Releases, Version},
 };
@@ -40,10 +41,10 @@ pub enum Stacked {
     Topmost(&'static str),
 }
 
-/// What the data source of the emails calls with each event.
+/// What a data source of the emails calls with each event.
 type Provided = Box<dyn Fn(Event)>;
 
-/// What the data source of the calendars calls with each event.
+/// What a data source of the calendars calls with each event.
 type CalendarProvided = Box<dyn Fn(SourceEvent)>;
 
 pub struct Bench {
@@ -65,26 +66,32 @@ pub struct Bench {
     pub settings_file: PathBuf,
     /// The startup entry is present.
     pub startup_entry: Cell<bool>,
-    pub kept_sign_ins: RefCell<Vec<KeptSignIn>>,
-    /// The kept sign-ins of the calendar domain.
-    pub kept_calendar_sign_ins: RefCell<Vec<KeptSignIn>>,
+    /// The kept sign-ins, with the name of their data source.
+    pub kept_sign_ins: RefCell<Vec<(String, KeptSignIn)>>,
     /// The URLs opened in the default browser.
     pub opened: RefCell<Vec<String>>,
-    /// The emails that the data source has, with the address of their mailbox.
+    /// The openings of the sign-in window of Windows: the name of the data source,
+    /// and the address of the account when there is one.
+    pub sign_in_windows: RefCell<Vec<(&'static str, Option<String>)>>,
+    /// The emails that the data sources have, with the address of their mailbox.
     pub emails: RefCell<Vec<(&'static str, Email)>>,
-    /// The unread counts that the data source has, with the address of their
+    /// The unread counts that the data sources have, with the address of their
     /// mailbox; 0 for the other mailboxes.
     pub unread_counts: RefCell<Vec<(&'static str, u32)>>,
-    /// The calendars that the data source has, with the address of their
-    /// account.
-    pub calendars: RefCell<Vec<(&'static str, Calendar)>>,
-    /// The data source answers the checks.
+    /// The calendars that the data sources have, with the name of their data
+    /// source and the address of their account.
+    pub calendars: RefCell<Vec<(&'static str, &'static str, Calendar)>>,
+    /// The data sources answer the checks.
     pub source_answers: Cell<bool>,
     /// The only mailbox whose checks the data source answers, if there is one.
     pub only_mailbox: Cell<Option<&'static str>>,
     notification: RefCell<Weak<NotificationWindow>>,
-    provided: RefCell<Option<Provided>>,
-    calendar_provided: RefCell<Option<CalendarProvided>>,
+    /// By the name of the data source.
+    provided: RefCell<HashMap<&'static str, Provided>>,
+    calendar_provided: RefCell<HashMap<&'static str, CalendarProvided>>,
+    /// The last checks that the domains asked for.
+    email_check: Cell<Option<email::Check>>,
+    calendar_check: Cell<Option<calendar::Check>>,
     resumed: RefCell<Option<Box<dyn Fn()>>>,
     network_returned: RefCell<Option<Box<dyn Fn()>>>,
     pub application_version: Cell<&'static str>,
@@ -119,10 +126,10 @@ impl Bench {
     /// No other instance; local time 2 March 2026 09:05:30; short time format
     /// `HH:mm`; short date format `dd/MM/yyyy`; settings file and its folder
     /// absent; startup entry absent; app mode light; no full-screen
-    /// application; no kept sign-in; a data source without email, whose unread
-    /// counts are 0, and without calendar, which answers the checks; version of the application
-    /// `0.1.0`; no latest version; an installer and its checksum; folder of the
-    /// downloaded installer absent.
+    /// application; no kept sign-in; data sources without email, whose unread
+    /// counts are 0, and without calendar, which answer the checks; version of the
+    /// application `0.1.0`; no latest version; an installer and its checksum;
+    /// folder of the downloaded installer absent.
     pub fn new() -> Rc<Self> {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
@@ -141,8 +148,8 @@ impl Bench {
             settings_file: folder.join("Notch").join("settings.json"),
             startup_entry: Cell::new(false),
             kept_sign_ins: RefCell::default(),
-            kept_calendar_sign_ins: RefCell::default(),
             opened: RefCell::default(),
+            sign_in_windows: RefCell::default(),
             emails: RefCell::default(),
             unread_counts: RefCell::default(),
             calendars: RefCell::default(),
@@ -151,6 +158,8 @@ impl Bench {
             notification: RefCell::default(),
             provided: RefCell::default(),
             calendar_provided: RefCell::default(),
+            email_check: Cell::default(),
+            calendar_check: Cell::default(),
             resumed: RefCell::default(),
             network_returned: RefCell::default(),
             application_version: Cell::new("0.1.0"),
@@ -178,8 +187,17 @@ impl Bench {
 
     /// Starts the application; `None` when it stops at once.
     pub fn start(self: &Rc<Self>) -> Option<IslandWindow> {
-        start(self.clone(), self.clone(), self.clone(), self.clone())
-            .expect("the application starts")
+        let source = |name| {
+            let bench = self.clone();
+            Rc::new(StandIn { bench, name })
+        };
+        start(
+            self.clone(),
+            vec![source(GMAIL), source(OUTLOOK)],
+            vec![source(GOOGLE_CALENDAR), source(OUTLOOK_CALENDAR)],
+            self.clone(),
+        )
+        .expect("the application starts")
     }
 
     /// The window of the notification, displayed or not.
@@ -207,31 +225,43 @@ impl Bench {
         update_timers_and_animations();
     }
 
-    /// The sign-ins kept for the data source of this name.
-    fn sign_ins_of(&self, source: &str) -> &RefCell<Vec<KeptSignIn>> {
-        match source {
-            GMAIL => &self.kept_sign_ins,
-            GOOGLE_CALENDAR => &self.kept_calendar_sign_ins,
-            _ => panic!("no data source has the name {source}"),
-        }
-    }
-
-    /// The data source of the calendars provides this event.
-    pub fn provide_calendar(&self, event: SourceEvent) {
+    /// This data source of the calendars provides this event.
+    pub fn provide_calendar(&self, source: &str, event: SourceEvent) {
         let provided = self.calendar_provided.borrow();
         provided
-            .as_ref()
+            .get(source)
             .expect("the application watches the data source")(event);
         update_timers_and_animations();
     }
 
-    /// The data source of the emails provides this event.
-    pub fn provide(&self, event: Event) {
+    /// This data source of the calendars provides a refusal of this kept sign-in,
+    /// during the last check.
+    pub fn refuse_calendar(&self, source: &str, sign_in: SignIn) {
+        let check = self.calendar_check.get().expect("a check has run");
+        self.provide_calendar(source, SourceEvent::Refused { sign_in, check });
+    }
+
+    /// This data source of the emails provides this event.
+    pub fn provide(&self, source: &str, event: Event) {
         let provided = self.provided.borrow();
         provided
-            .as_ref()
+            .get(source)
             .expect("the application watches the data source")(event);
         update_timers_and_animations();
+    }
+
+    /// This data source of the emails provides a refusal of this kept sign-in,
+    /// during the last check.
+    pub fn refuse(&self, source: &str, sign_in: SignIn) {
+        let check = self.email_check.get().expect("a check has run");
+        self.provide(source, Event::Refused { sign_in, check });
+    }
+
+    /// The sign-ins kept for this data source and this address.
+    pub fn kept(&self, source: &str, address: &str) -> Vec<KeptSignIn> {
+        let mut kept = self.kept_sign_ins(source);
+        kept.retain(|kept| kept.sign_in.address == address);
+        kept
     }
 
     pub fn resume_from_sleep(&self) {
@@ -301,18 +331,23 @@ impl System for Bench {
     }
 
     fn kept_sign_ins(&self, source: &str) -> Vec<KeptSignIn> {
-        self.sign_ins_of(source).borrow().clone()
+        let kept = self.kept_sign_ins.borrow();
+        kept.iter()
+            .filter(|(name, _)| name == source)
+            .map(|(_, kept)| kept.clone())
+            .collect()
     }
 
     fn keep_sign_in(&self, source: &str, kept: &KeptSignIn) {
         self.delete_sign_in(source, &kept.sign_in.address);
-        self.sign_ins_of(source).borrow_mut().push(kept.clone());
+        let mut sign_ins = self.kept_sign_ins.borrow_mut();
+        sign_ins.push((source.into(), kept.clone()));
     }
 
     fn delete_sign_in(&self, source: &str, address: &str) {
-        self.sign_ins_of(source)
+        self.kept_sign_ins
             .borrow_mut()
-            .retain(|kept| kept.sign_in.address != address);
+            .retain(|(name, kept)| name != source || kept.sign_in.address != address);
     }
 
     fn open_in_browser(&self, url: &str) {
@@ -368,45 +403,77 @@ impl System for Bench {
     }
 }
 
-/// The sign-in page of the data source.
-pub const SIGN_IN_PAGE: &str = "https://sign-in.example.com/";
+/// The URL of the sign-in page of this data source, for this address when there is
+/// one.
+pub fn sign_in_page(source: &str, address: Option<&str>) -> String {
+    format!(
+        "https://sign-in.example.com/{source}/{}",
+        address.unwrap_or_default()
+    )
+}
 
-impl DataSource for Bench {
+/// What stands in for the data source of this name.
+struct StandIn {
+    bench: Rc<Bench>,
+    name: &'static str,
+}
+
+impl StandIn {
+    /// Opens the sign-in page of Google in the default browser, or the sign-in
+    /// window of Windows.
+    fn open_sign_in_screen(&self, system: &dyn System, again: Option<&SignIn>) {
+        let address = again.map(|sign_in| &*sign_in.address);
+        if [GMAIL, GOOGLE_CALENDAR].contains(&self.name) {
+            system.open_in_browser(&sign_in_page(self.name, address));
+        } else {
+            let mut windows = self.bench.sign_in_windows.borrow_mut();
+            windows.push((self.name, address.map(Into::into)));
+        }
+    }
+}
+
+impl email::DataSource for StandIn {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
     fn watch(&self, provided: Provided) {
-        self.provided.replace(Some(provided));
+        let mut watching = self.bench.provided.borrow_mut();
+        watching.insert(self.name, provided);
     }
 
-    fn sign_in_page(&self, address: Option<&str>) -> String {
-        format!("{SIGN_IN_PAGE}{}", address.unwrap_or_default())
+    fn open_sign_in_screen(&self, _: &IslandWindow, system: &dyn System, again: Option<&SignIn>) {
+        self.open_sign_in_screen(system, again);
     }
 
-    fn check(&self, sign_in: &SignIn, check: Check) {
-        let answers = match self.only_mailbox.get() {
+    fn check(&self, sign_in: &SignIn, check: email::Check) {
+        let bench = &self.bench;
+        bench.email_check.set(Some(check));
+        let answers = match bench.only_mailbox.get() {
             Some(mailbox) => mailbox == sign_in.address,
-            None => self.source_answers.get(),
+            None => bench.source_answers.get(),
         };
         if !answers {
             return;
         }
-        let emails = self
+        let emails = bench
             .emails
             .borrow()
             .iter()
             .filter(|(mailbox, _)| *mailbox == sign_in.address)
             .map(|(_, email)| email.clone())
             .collect();
-        let unread_count = self
+        let unread_count = bench
             .unread_counts
             .borrow()
             .iter()
             .find(|(mailbox, _)| *mailbox == sign_in.address)
             .map_or(0, |(_, count)| *count);
-        let sign_in = sign_in.clone();
-        let provided = self.provided.borrow();
+        let provided = bench.provided.borrow();
         provided
-            .as_ref()
+            .get(self.name)
             .expect("the application watches the data source")(Event::Checked {
-            sign_in,
+            sign_in: sign_in.clone(),
             check,
             emails,
             unread_count,
@@ -414,29 +481,36 @@ impl DataSource for Bench {
     }
 }
 
-impl calendar::DataSource for Bench {
-    fn watch(&self, provided: CalendarProvided) {
-        self.calendar_provided.replace(Some(provided));
+impl calendar::DataSource for StandIn {
+    fn name(&self) -> &'static str {
+        self.name
     }
 
-    fn sign_in_page(&self, address: Option<&str>) -> String {
-        format!("{SIGN_IN_PAGE}{}", address.unwrap_or_default())
+    fn watch(&self, provided: CalendarProvided) {
+        let mut watching = self.bench.calendar_provided.borrow_mut();
+        watching.insert(self.name, provided);
+    }
+
+    fn open_sign_in_screen(&self, _: &IslandWindow, system: &dyn System, again: Option<&SignIn>) {
+        self.open_sign_in_screen(system, again);
     }
 
     fn check(&self, sign_in: &SignIn, check: calendar::Check) {
-        if !self.source_answers.get() {
+        let bench = &self.bench;
+        bench.calendar_check.set(Some(check));
+        if !bench.source_answers.get() {
             return;
         }
-        let calendars = self
+        let calendars = bench
             .calendars
             .borrow()
             .iter()
-            .filter(|(account, _)| *account == sign_in.address)
-            .map(|(_, calendar)| calendar.clone())
+            .filter(|(source, account, _)| (*source, *account) == (self.name, &*sign_in.address))
+            .map(|(.., calendar)| calendar.clone())
             .collect();
-        let provided = self.calendar_provided.borrow();
+        let provided = bench.calendar_provided.borrow();
         provided
-            .as_ref()
+            .get(self.name)
             .expect("the application watches the data source")(SourceEvent::Checked {
             sign_in: sign_in.clone(),
             check,

@@ -5,14 +5,17 @@ mod bench;
 use std::{fs, os::windows::fs::OpenOptionsExt, rc::Rc, time::Duration};
 
 use bench::{
-    Bench, FILE_SHARE_READ, SIGN_IN_PAGE, click_switch, counters, displayed_texts, labels, moment,
-    open_home, open_options, panel, select_item, switch_is_on, time,
+    Bench, FILE_SHARE_READ, click_switch, counters, displayed_texts, labels, moment, open_home,
+    open_options, panel, select_item, sign_in_page, switch_is_on, time,
 };
 use chrono::NaiveDate;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, mock_elapsed_time};
 use notch::{
-    CalendarDisplay, IslandWindow, ItemColor, KeptSignIn, SignIn,
-    calendar::{Answer, Calendar, Event, Kind, Period, SourceEvent, Status, When},
+    Access, Authority, CalendarDisplay, IslandWindow, ItemColor, KeptSignIn, SignIn,
+    calendar::{
+        Answer, Calendar, Event, GOOGLE_CALENDAR, Kind, OUTLOOK_CALENDAR, Period, SourceEvent,
+        Status, When,
+    },
 };
 use serde_json::json;
 use slint::{ComponentHandle, Model, platform::PointerEventButton};
@@ -24,19 +27,28 @@ const BOB: &str = "bob@example.com";
 const SIGN_IN_AGAIN: &str = "Sign in again to see the events";
 
 /// The local time of the tests is 2 March 2026 10:00:00. The kept sign-ins
-/// are the ones of these addresses, in the order of the addition. The accounts
-/// have neither calendar nor event.
+/// are the ones of Google Calendar for these addresses, in the order of the
+/// addition. The accounts have neither calendar nor event.
 fn bench_with(addresses: &[&str]) -> Rc<Bench> {
+    let kept: Vec<_> = addresses
+        .iter()
+        .map(|address| (GOOGLE_CALENDAR, sign_in(address)))
+        .collect();
+    bench_with_sign_ins(&kept)
+}
+
+/// The same, with these kept sign-ins, each one with its data source.
+fn bench_with_sign_ins(sign_ins: &[(&str, SignIn)]) -> Rc<Bench> {
     let bench = Bench::new();
     bench.local_time.set(time(10, 0, 0));
-    let kept = addresses
-        .iter()
-        .zip(0..)
-        .map(|(address, minute)| KeptSignIn {
-            sign_in: sign_in(address),
+    let kept = sign_ins.iter().zip(0..).map(|((source, sign_in), minute)| {
+        let kept = KeptSignIn {
+            sign_in: sign_in.clone(),
             added: moment(time(8, minute, 0)),
-        });
-    bench.kept_calendar_sign_ins.replace(kept.collect());
+        };
+        ((*source).into(), kept)
+    });
+    bench.kept_sign_ins.replace(kept.collect());
     bench
 }
 
@@ -77,7 +89,7 @@ fn start_with(
 fn sign_in(address: &str) -> SignIn {
     SignIn {
         address: address.into(),
-        refresh_token: format!("token of {address}"),
+        access: Access::RefreshToken(format!("token of {address}")),
     }
 }
 
@@ -85,19 +97,25 @@ fn sign_in(address: &str) -> SignIn {
 fn new_sign_in(address: &str) -> SignIn {
     SignIn {
         address: address.into(),
-        refresh_token: format!("new token of {address}"),
+        access: Access::RefreshToken(format!("new token of {address}")),
     }
 }
 
-/// The sign-ins kept for this address.
-fn kept(bench: &Bench, address: &str) -> Vec<SignIn> {
-    bench
-        .kept_calendar_sign_ins
-        .borrow()
-        .iter()
-        .filter(|kept| kept.sign_in.address == address)
-        .map(|kept| kept.sign_in.clone())
-        .collect()
+/// The sign-in of the account of Microsoft of this address.
+fn microsoft_sign_in(address: &str) -> SignIn {
+    SignIn {
+        address: address.into(),
+        access: Access::WindowsAccount {
+            id: format!("identifier of {address}"),
+            authority: Authority::Consumers,
+        },
+    }
+}
+
+/// The sign-ins kept for this data source and this address.
+fn kept(bench: &Bench, source: &str, address: &str) -> Vec<SignIn> {
+    let kept = bench.kept(source, address);
+    kept.into_iter().map(|kept| kept.sign_in).collect()
 }
 
 /// This day of March 2026, at `hour`:`minute`.
@@ -182,7 +200,7 @@ fn set_events(bench: &Bench, numbers: &[usize]) {
                         .map(|(_, event)| event.clone())
                         .collect(),
                 };
-                (account, calendar)
+                (GOOGLE_CALENDAR, account, calendar)
             })
             .collect(),
     );
@@ -193,9 +211,9 @@ fn set_events(bench: &Bench, numbers: &[usize]) {
 fn set_personal_events(bench: &Bench, events: Vec<Event>) {
     set_events(bench, &[]);
     let mut calendars = bench.calendars.borrow_mut();
-    let (_, personal) = calendars
+    let (.., personal) = calendars
         .iter_mut()
-        .find(|(_, calendar)| calendar.name == "Personal")
+        .find(|(.., calendar)| calendar.name == "Personal")
         .expect("the fixed data have the calendar");
     personal.events = events;
 }
@@ -354,16 +372,24 @@ fn accounts(island: &IslandWindow) -> Vec<(String, bool)> {
     labels(&buttons(island))
         .iter()
         .filter_map(|text| text.strip_prefix("Remove "))
-        .map(|address| (address.into(), !disconnected.contains(&address.into())))
+        .map(|account| {
+            let (address, _) = account.split_once(' ').unwrap();
+            (account.into(), !disconnected.contains(&address.into()))
+        })
         .collect()
 }
 
 fn connected(address: &str) -> (String, bool) {
-    (address.into(), true)
+    connected_to(GOOGLE_CALENDAR, address)
+}
+
+/// The account of this address, whose data source is this one, Connected.
+fn connected_to(source: &str, address: &str) -> (String, bool) {
+    (format!("{address} ({source})"), true)
 }
 
 fn disconnected(address: &str) -> (String, bool) {
-    (address.into(), false)
+    (format!("{address} ({})", GOOGLE_CALENDAR), false)
 }
 
 /// 5 minutes pass since the last check, which ran at 10:00:00.
@@ -384,27 +410,32 @@ fn t1_an_accepted_sign_in_adds_the_account() {
     let island = bench.start().unwrap();
     assert!(accounts(&island).is_empty());
 
-    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+    bench.provide_calendar(GOOGLE_CALENDAR, SourceEvent::Accepted(new_sign_in(ADA)));
 
     assert_eq!(accounts(&island), [connected(ADA)]);
-    assert_eq!(kept(&bench, ADA), [new_sign_in(ADA)]);
+    assert_eq!(kept(&bench, GOOGLE_CALENDAR, ADA), [new_sign_in(ADA)]);
 }
 
 #[test]
 fn t2_the_accounts_of_the_kept_sign_ins_are_connected() {
-    let bench = bench_with(&[BOB, ADA]);
-    // The Credential Manager gives them in another order than the addition.
-    bench.kept_calendar_sign_ins.borrow_mut().reverse();
+    let bench = bench_with_sign_ins(&[
+        (OUTLOOK_CALENDAR, microsoft_sign_in(BOB)),
+        (GOOGLE_CALENDAR, sign_in(ADA)),
+    ]);
 
     let island = bench.start().unwrap();
 
-    assert_eq!(accounts(&island), [connected(BOB), connected(ADA)]);
+    assert_eq!(
+        accounts(&island),
+        [connected_to(OUTLOOK_CALENDAR, BOB), connected(ADA)]
+    );
     assert_eq!(
         labels(&controls(&island)),
         [
-            "Remove bob@example.com",
-            "Remove ada@example.com",
-            "Add an account"
+            "Remove bob@example.com (Outlook Calendar)",
+            "Remove ada@example.com (Google Calendar)",
+            "Add a Google account",
+            "Add an Outlook account"
         ]
     );
 }
@@ -415,7 +446,7 @@ fn t3_a_refusal_disconnects_the_account() {
     let island = bench.start().unwrap();
     assert_eq!(accounts(&island), [connected(ADA)]);
 
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
 
     assert_eq!(accounts(&island), [disconnected(ADA)]);
     assert_eq!(
@@ -428,13 +459,13 @@ fn t3_a_refusal_disconnects_the_account() {
 fn t4_an_accepted_sign_in_connects_the_disconnected_account() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
     assert_eq!(accounts(&island), [disconnected(ADA)]);
 
-    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+    bench.provide_calendar(GOOGLE_CALENDAR, SourceEvent::Accepted(new_sign_in(ADA)));
 
     assert_eq!(accounts(&island), [connected(ADA)]);
-    assert_eq!(kept(&bench, ADA), [new_sign_in(ADA)]);
+    assert_eq!(kept(&bench, GOOGLE_CALENDAR, ADA), [new_sign_in(ADA)]);
     assert!(event_items(&island).is_empty());
 }
 
@@ -444,57 +475,66 @@ fn t5_the_button_removes_a_connected_account() {
     let island = bench.start().unwrap();
     assert_eq!(accounts(&island), [connected(ADA)]);
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Google Calendar)");
 
     assert!(accounts(&island).is_empty());
-    assert!(kept(&bench, ADA).is_empty());
-    assert_eq!(labels(&controls(&island)), ["Add an account"]);
+    assert!(kept(&bench, GOOGLE_CALENDAR, ADA).is_empty());
+    assert_eq!(
+        labels(&controls(&island)),
+        ["Add a Google account", "Add an Outlook account"]
+    );
 }
 
 #[test]
 fn t6_the_button_removes_a_disconnected_account() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
     assert_eq!(accounts(&island), [disconnected(ADA)]);
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Google Calendar)");
 
     assert!(accounts(&island).is_empty());
-    assert!(kept(&bench, ADA).is_empty());
+    assert!(kept(&bench, GOOGLE_CALENDAR, ADA).is_empty());
     assert!(calendar_tab(&island).is_none());
 }
 
 #[test]
-fn t7_add_an_account_opens_the_sign_in_page() {
+fn t7_add_a_google_account_opens_the_sign_in_page() {
     let bench = bench_with(&[]);
     let island = bench.start().unwrap();
 
-    click_button(&island, "Add an account");
+    click_button(&island, "Add a Google account");
 
-    assert_eq!(*bench.opened.borrow(), [SIGN_IN_PAGE]);
+    assert_eq!(
+        *bench.opened.borrow(),
+        [sign_in_page(GOOGLE_CALENDAR, None)]
+    );
 }
 
 #[test]
 fn t8_a_declined_sign_in_changes_nothing() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    click_button(&island, "Add an account");
-    let kept_sign_ins = bench.kept_calendar_sign_ins.borrow().clone();
+    click_button(&island, "Add a Google account");
+    let kept_sign_ins = bench.kept_sign_ins.borrow().clone();
 
-    bench.provide_calendar(SourceEvent::Declined);
+    bench.provide_calendar(GOOGLE_CALENDAR, SourceEvent::Declined);
 
     assert_eq!(accounts(&island), [connected(ADA)]);
-    assert_eq!(*bench.kept_calendar_sign_ins.borrow(), kept_sign_ins);
+    assert_eq!(*bench.kept_sign_ins.borrow(), kept_sign_ins);
 }
 
 #[test]
-fn t9_without_account_there_is_a_single_button_and_no_tab() {
+fn t9_without_account_there_are_only_the_buttons_that_add_one_and_no_tab() {
     let bench = bench_with(&[]);
 
     let island = bench.start().unwrap();
 
-    assert_eq!(labels(&controls(&island)), ["Add an account"]);
+    assert_eq!(
+        labels(&controls(&island)),
+        ["Add a Google account", "Add an Outlook account"]
+    );
     assert!(calendar_tab(&island).is_none());
 }
 
@@ -502,12 +542,88 @@ fn t9_without_account_there_is_a_single_button_and_no_tab() {
 fn t10_a_click_on_a_disconnected_account_opens_its_sign_in_page() {
     let bench = bench_with(&[ADA]);
     let island = bench.start().unwrap();
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
     open_calendar(&island);
 
     areas(&island)[0].mock_single_click(PointerEventButton::Left);
 
-    assert_eq!(*bench.opened.borrow(), [format!("{SIGN_IN_PAGE}{ADA}")]);
+    assert_eq!(
+        *bench.opened.borrow(),
+        [sign_in_page(GOOGLE_CALENDAR, Some(ADA))]
+    );
+}
+
+#[test]
+fn t49_add_an_outlook_account_opens_the_sign_in_window() {
+    let bench = bench_with(&[]);
+    let island = bench.start().unwrap();
+
+    click_button(&island, "Add an Outlook account");
+
+    assert_eq!(*bench.sign_in_windows.borrow(), [(OUTLOOK_CALENDAR, None)]);
+}
+
+#[test]
+fn t50_a_click_on_a_disconnected_account_of_outlook_opens_the_sign_in_window() {
+    let bench = bench_with_sign_ins(&[(OUTLOOK_CALENDAR, microsoft_sign_in(ADA))]);
+    let island = bench.start().unwrap();
+    bench.refuse_calendar(OUTLOOK_CALENDAR, microsoft_sign_in(ADA));
+    open_calendar(&island);
+
+    areas(&island)[0].mock_single_click(PointerEventButton::Left);
+
+    assert_eq!(
+        *bench.sign_in_windows.borrow(),
+        [(OUTLOOK_CALENDAR, Some(ADA.into()))]
+    );
+}
+
+/// The kept sign-ins of the two accounts `ADA`: the one of Google Calendar, then
+/// the one of Outlook Calendar.
+fn sign_ins_of_ada() -> [(&'static str, SignIn); 2] {
+    [
+        (GOOGLE_CALENDAR, sign_in(ADA)),
+        (OUTLOOK_CALENDAR, microsoft_sign_in(ADA)),
+    ]
+}
+
+#[test]
+fn l4_the_same_address_in_two_data_sources_is_two_accounts() {
+    let bench = bench_with(&[ADA]);
+    let island = bench.start().unwrap();
+    let kept_by_google = bench.kept(GOOGLE_CALENDAR, ADA);
+
+    bench.provide_calendar(
+        OUTLOOK_CALENDAR,
+        SourceEvent::Accepted(microsoft_sign_in(ADA)),
+    );
+
+    assert_eq!(
+        accounts(&island),
+        [connected(ADA), connected_to(OUTLOOK_CALENDAR, ADA)]
+    );
+    assert_eq!(bench.kept(GOOGLE_CALENDAR, ADA), kept_by_google);
+    assert_eq!(
+        kept(&bench, OUTLOOK_CALENDAR, ADA),
+        [microsoft_sign_in(ADA)]
+    );
+}
+
+#[test]
+fn l5_the_button_removes_the_account_of_its_data_source_only() {
+    let bench = bench_with_sign_ins(&sign_ins_of_ada());
+    let island = bench.start().unwrap();
+    assert_eq!(
+        accounts(&island),
+        [connected(ADA), connected_to(OUTLOOK_CALENDAR, ADA)]
+    );
+    let kept_by_outlook = bench.kept(OUTLOOK_CALENDAR, ADA);
+
+    click_button(&island, "Remove ada@example.com (Google Calendar)");
+
+    assert_eq!(accounts(&island), [connected_to(OUTLOOK_CALENDAR, ADA)]);
+    assert!(kept(&bench, GOOGLE_CALENDAR, ADA).is_empty());
+    assert_eq!(bench.kept(OUTLOOK_CALENDAR, ADA), kept_by_outlook);
 }
 
 #[test]
@@ -582,7 +698,7 @@ fn t16_the_events_of_a_removed_account_are_no_longer_displayed() {
     let (_bench, island) = started(&[ADA, BOB], &[1, 2], time(10, 0, 0));
     assert_eq!(titles(&island), titles_of(&[1, 2]));
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Google Calendar)");
 
     assert_eq!(titles(&island), titles_of(&[1]));
 }
@@ -592,7 +708,7 @@ fn t17_the_events_of_a_disconnected_account_are_no_longer_displayed() {
     let (bench, island) = started(&[ADA, BOB], &[1, 2], time(10, 0, 0));
     assert_eq!(titles(&island), titles_of(&[1, 2]));
 
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
 
     let items = event_items(&island);
     assert_eq!(items.len(), 2);
@@ -605,7 +721,7 @@ fn t18_a_check_runs_when_an_account_becomes_connected() {
     let (bench, island) = started(&[], &[2], time(10, 0, 0));
     assert!(accounts(&island).is_empty());
 
-    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+    bench.provide_calendar(GOOGLE_CALENDAR, SourceEvent::Accepted(new_sign_in(ADA)));
 
     assert_eq!(titles(&island), titles_of(&[2]));
 }
@@ -865,7 +981,7 @@ fn t34_the_first_account_displays_the_home_block() {
     let (bench, island) = started(&[], &[], time(10, 0, 0));
     assert!(home_blocks(&island).is_empty());
 
-    bench.provide_calendar(SourceEvent::Accepted(new_sign_in(ADA)));
+    bench.provide_calendar(GOOGLE_CALENDAR, SourceEvent::Accepted(new_sign_in(ADA)));
 
     let blocks = home_blocks(&island);
     assert_eq!(blocks.len(), 1);
@@ -897,7 +1013,7 @@ fn t36_the_home_block_contains_the_disconnected_account_first() {
     let (bench, island) = started(&[ADA, BOB], &[1, 2], time(10, 0, 0));
     assert_eq!(titles(&island), titles_of(&[1, 2]));
 
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
 
     let items = home_items(&island);
     assert_eq!(items.len(), 2);
@@ -918,12 +1034,15 @@ fn t37_a_click_on_an_event_of_the_home_block_opens_its_link() {
 #[test]
 fn t38_a_click_on_a_disconnected_account_of_the_home_block_opens_its_sign_in_page() {
     let (bench, island) = started(&[ADA], &[], time(10, 0, 0));
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
     open_home(&island);
 
     areas(&island)[0].mock_single_click(PointerEventButton::Left);
 
-    assert_eq!(*bench.opened.borrow(), [format!("{SIGN_IN_PAGE}{ADA}")]);
+    assert_eq!(
+        *bench.opened.borrow(),
+        [sign_in_page(GOOGLE_CALENDAR, Some(ADA))]
+    );
 }
 
 #[test]
@@ -931,7 +1050,7 @@ fn t39_the_home_block_is_none_without_account() {
     let (_bench, island) = started(&[ADA], &[], time(10, 0, 0));
     assert_eq!(home_blocks(&island).len(), 1);
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Google Calendar)");
 
     assert!(home_blocks(&island).is_empty());
 }
@@ -959,12 +1078,13 @@ fn t40_the_calendars_are_watched_without_kept_choice() {
     assert_eq!(
         labels(&controls(&island)),
         [
-            "Remove ada@example.com",
+            "Remove ada@example.com (Google Calendar)",
             "Personal",
             "Tennis club",
-            "Remove bob@example.com",
+            "Remove bob@example.com (Google Calendar)",
             "Work",
-            "Add an account"
+            "Add a Google account",
+            "Add an Outlook account"
         ]
     );
     assert_eq!(
@@ -1034,7 +1154,7 @@ fn t44_a_calendar_that_is_no_longer_known_has_no_switch() {
     bench
         .calendars
         .borrow_mut()
-        .retain(|(_, calendar)| calendar.name != "Tennis club");
+        .retain(|(.., calendar)| calendar.name != "Tennis club");
 
     pass_5_minutes(&bench);
 
@@ -1049,7 +1169,7 @@ fn t45_the_kept_choices_of_a_disconnected_account_are_kept() {
         [off("Personal"), on("Tennis club")]
     );
 
-    bench.provide_calendar(SourceEvent::Refused(sign_in(ADA)));
+    bench.refuse_calendar(GOOGLE_CALENDAR, sign_in(ADA));
 
     assert!(calendar_switches(&island).is_empty());
     assert_eq!(
@@ -1071,7 +1191,7 @@ fn t46_the_kept_choices_of_a_removed_account_are_removed() {
         [off("Personal"), on("Tennis club"), off("Work")]
     );
 
-    click_button(&island, "Remove ada@example.com");
+    click_button(&island, "Remove ada@example.com (Google Calendar)");
 
     assert_eq!(
         bench.saved_settings()["unwatched-calendars"],
@@ -1153,4 +1273,29 @@ fn l3_the_choice_is_kept_when_the_settings_file_cannot_be_written() {
     assert_eq!(displayed_texts(&island), texts);
     assert_eq!(notification(&bench), None);
     assert_eq!(titles(&island), titles_of(&[4]));
+}
+
+#[test]
+fn l6_the_kept_choices_tell_the_data_sources_of_the_same_address() {
+    let bench = bench_with_sign_ins(&sign_ins_of_ada());
+    bench
+        .write_settings(r#"{"unwatched-calendars": {"Outlook Calendar:ada@example.com": ["c3"]}}"#);
+    let calendar = |id: &str, name: &str| Calendar {
+        id: id.into(),
+        name: name.into(),
+        events: Vec::new(),
+    };
+    bench.calendars.replace(vec![
+        (GOOGLE_CALENDAR, ADA, calendar("c1", "Personal")),
+        (OUTLOOK_CALENDAR, ADA, calendar("c3", "Work")),
+    ]);
+
+    let island = bench.start().unwrap();
+    click_calendar(&island, "Personal");
+
+    assert_eq!(calendar_switches(&island), [off("Personal"), off("Work")]);
+    assert_eq!(
+        bench.saved_settings()["unwatched-calendars"],
+        json!({"ada@example.com": ["c1"], "Outlook Calendar:ada@example.com": ["c3"]})
+    );
 }

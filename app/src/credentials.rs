@@ -20,13 +20,23 @@ use windows::{
     core::{HSTRING, PCWSTR, PWSTR, Result},
 };
 
-use crate::windows_system::VERSION_NAME;
+use crate::{microsoft::Authority, windows_system::VERSION_NAME};
 
-/// What gives access to an account of a data source.
+/// The accepted sign-in to an account of a data source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignIn {
     pub address: String,
-    pub refresh_token: String,
+    pub access: Access,
+}
+
+/// What gives access to an account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// For a data source of Google.
+    RefreshToken(String),
+    /// For a data source of Microsoft: the identifier that Windows gives to the
+    /// account.
+    WindowsAccount { id: String, authority: Authority },
 }
 
 /// A sign-in, as the application keeps it.
@@ -66,10 +76,13 @@ pub fn write(source: &str, kept: &KeptSignIn) {
         .added
         .duration_since(UNIX_EPOCH)
         .expect("the clock of Windows is after 1970");
-    let content = json!({
-        "refresh_token": kept.sign_in.refresh_token,
-        "added": added.as_millis() as u64,
-    });
+    let mut content = match &kept.sign_in.access {
+        Access::RefreshToken(token) => json!({"refresh_token": token}),
+        Access::WindowsAccount { id, authority } => {
+            json!({"account_id": id, "authority": authority.name()})
+        }
+    };
+    content["added"] = json!(added.as_millis() as u64);
     let mut content = protect(content.to_string().as_bytes());
     let name = HSTRING::from(credential_name(source, &kept.sign_in.address));
     let user = HSTRING::from(&kept.sign_in.address);
@@ -116,10 +129,17 @@ fn read(source: &str, credential: &CREDENTIALW) -> Option<KeptSignIn> {
         )
     };
     let content: Value = serde_json::from_slice(&unprotect(content).ok()?).ok()?;
+    let access = match content["refresh_token"].as_str() {
+        Some(token) => Access::RefreshToken(token.into()),
+        None => Access::WindowsAccount {
+            id: content["account_id"].as_str()?.into(),
+            authority: Authority::from_name(content["authority"].as_str()?)?,
+        },
+    };
     Some(KeptSignIn {
         sign_in: SignIn {
             address: address.into(),
-            refresh_token: content["refresh_token"].as_str()?.into(),
+            access,
         },
         added: UNIX_EPOCH.checked_add(Duration::from_millis(content["added"].as_u64()?))?,
     })
