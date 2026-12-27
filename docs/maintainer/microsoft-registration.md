@@ -1,6 +1,6 @@
 # Registration of the application with Microsoft
 
-Microsoft Graph, which gives the emails and the events of Outlook, only answers applications registered with Microsoft. The maintainer registers Notch once, in a Microsoft Entra directory; the users only accept the sign-in page of Microsoft in their browser.
+Microsoft Graph, which gives the emails and the events of Outlook, only answers applications registered with Microsoft. The maintainer registers Notch once, in a Microsoft Entra directory; the users only accept the access in the sign-in window of Windows.
 
 The registration gives an application ID, kept encrypted in `secrets/microsoft.enc.env`.
 
@@ -16,7 +16,7 @@ Use a directory that belongs to a personal Microsoft account of the maintainer, 
 
 1. Open **Entra ID > App registrations**, then select **New registration**.
 2. Enter the name `Notch`.
-3. In **Supported account types**, select **Multiple Entra ID tenants**: the work and school accounts of every organization can sign in, the personal Microsoft accounts cannot.
+3. In **Supported account types**, select **Any Entra ID Tenant + Personal Microsoft accounts**: the work and school accounts of every organization and the personal Microsoft accounts can sign in.
 4. Select **Register**.
 5. In **Overview**, keep the **Application (client) ID** for step 5.
 
@@ -24,20 +24,11 @@ Create no client secret: Microsoft [forbids it](https://learn.microsoft.com/en-u
 
 ## 3. Redirect URI
 
-Notch receives the answer of the sign-in page at `http://127.0.0.1`. The admin center refuses this address in its form: it is [added in the manifest](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#prefer-127001-over-localhost).
+Windows signs the users in, with its [account broker](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam), which has its own redirect URI.
 
-1. In the application, open **Manifest**.
-2. Add the address to the attribute `publicClient`, then save:
-
-   ```json
-   "publicClient": {
-       "redirectUris": [
-           "http://127.0.0.1"
-       ]
-   }
-   ```
-
-3. In **Authentication**, set **Allow public client flows** to **Yes**.
+1. In the application, open **Authentication**, select **Add a platform**, then **Mobile and desktop applications**.
+2. Enter the custom redirect URI `ms-appx-web://microsoft.aad.brokerplugin/<Application (client) ID>`, then select **Configure**.
+3. Set **Allow public client flows** to **Yes**, then save.
 
 ## 4. Permissions
 
@@ -45,9 +36,8 @@ In **API permissions**, select **Add a permission > Microsoft Graph > Delegated 
 
 | Permission | What it gives |
 | --- | --- |
-| `Mail.Read` | The emails of the user |
-| `Calendars.Read` | The calendars and the events of the user |
-| `offline_access` | The refresh token, with which a sign-in is kept |
+| `Mail.ReadBasic` | The emails of the user, without their body and without their attachments |
+| `Calendars.ReadBasic` | The calendars and the events of the user, without the body and the attachments of the events |
 
 Keep `User.Read`, which Microsoft adds to every registration.
 
