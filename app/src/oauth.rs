@@ -61,6 +61,8 @@ impl Provider {
     pub const fn google(scope: &'static str) -> Self {
         Self {
             client_id: env!("NOTCH_GOOGLE_CLIENT_ID"),
+            // The documentation of Google calls it optional for a desktop
+            // application, but its token endpoint refuses a request without it.
             client_secret: env!("NOTCH_GOOGLE_CLIENT_SECRET"),
             authorization_url: "https://accounts.google.com/o/oauth2/v2/auth",
             token_url: "https://oauth2.googleapis.com/token",

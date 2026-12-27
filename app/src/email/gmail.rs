@@ -19,7 +19,8 @@ use crate::{
 pub const NAME: &str = "Gmail";
 
 /// Google, asked for the headers and the labels of the emails, not their
-/// content.
+/// content. With this scope, Gmail refuses the search parameter `q`: the emails
+/// are chosen by their labels.
 const GOOGLE: Provider = Provider::google("https://www.googleapis.com/auth/gmail.metadata");
 
 /// The mailbox of the account of the access token.
