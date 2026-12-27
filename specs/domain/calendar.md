@@ -8,7 +8,7 @@ The calendar domain displays the next events of the calendars of the user, the n
 - The user sees their next events, all watched calendars together.
 - The user sees how many current events they have, all watched calendars together.
 - The user is notified of an event at each of its reminders.
-- The user opens an event in the web calendar of its account.
+- The user opens an event in the web calendar of its data source.
 - The user adds and removes accounts.
 
 ## Data sources
@@ -16,20 +16,21 @@ The calendar domain displays the next events of the calendars of the user, the n
 | Data source | Data provided, in the terms of the domain |
 | --- | --- |
 | Google Calendar | The sign-ins, the calendars, the events and the reminders of Google accounts |
+| Outlook Calendar | The sign-ins, the calendars, the events and the reminders of Microsoft accounts, personal, work or school |
 
 ## Feature: Account
 
 ### Definition
 
-An account is an account of a data source, identified by its address, that the user has added to the calendar domain. The feature covers its sign-in, from its addition to its removal.
+An account is an account of a data source, identified by this data source and by its address, that the user has added to the calendar domain. The feature covers its sign-in, from its addition to its removal.
 
 ### Life cycle
 
-- **C1.** While none, when the data source provides an accepted sign-in for the address of the account, the account shall be Connected. Verification: T1.
-- **C2.** While none, when the application starts and a kept sign-in exists for the address of the account, the account shall be Connected. Verification: T2.
-- **C3.** While Connected, when the data source provides a refusal of its kept sign-in, the account shall be Disconnected. Verification: T3.
-- **C4.** While Disconnected, when the data source provides an accepted sign-in for the address of the account, the account shall be Connected. Verification: T4.
-- **C5.** While Connected, when the user clicks the button that removes the account, the account shall be none. Verification: T5.
+- **C1.** While none, when its data source provides an accepted sign-in for its address, the account shall be Connected. Verification: T1, L4.
+- **C2.** While none, when the application starts and a kept sign-in of its data source exists for its address, the account shall be Connected. Verification: T2.
+- **C3.** While Connected, when its data source provides a refusal of its kept sign-in, the account shall be Disconnected. Verification: T3.
+- **C4.** While Disconnected, when its data source provides an accepted sign-in for its address, the account shall be Connected. Verification: T4.
+- **C5.** While Connected, when the user clicks the button that removes the account, the account shall be none. Verification: T5, L5.
 - **C6.** While Disconnected, when the user clicks the button that removes the account, the account shall be none. Verification: T6.
 
 ### Function
@@ -38,43 +39,54 @@ An account is an account of a data source, identified by its address, that the u
 
 | Data | Origin | Possible values |
 | --- | --- | --- |
-| Accepted sign-in | The data source, when the user accepts on its sign-in page | The address of the account, and what gives access to its calendars |
-| Declined sign-in | The data source, when the user declines on its sign-in page | None |
+| Accepted sign-in | The data source, when the user accepts on its sign-in screen | The address of the account, and what gives access to its calendars |
+| Declined sign-in | The data source, when the user declines on its sign-in screen, or closes the sign-in window of Windows | None |
 | Refusal of a kept sign-in | The data source, during a check, when the kept sign-in has expired or is revoked | The address of the account |
 | Kept sign-ins | The Credential Manager of Windows, when the application starts | One per account, with the date and the time of the addition of the account, or none |
 
 #### Rules
 
-- **F1.** When the user clicks the button `Add an account`, the calendar domain shall open the sign-in page of the data source in the default browser. Verification: T7.
-- **F2.** When the data source provides an accepted sign-in, the calendar domain shall keep it in place of the kept sign-in of the same address. Verification: T1, T4.
+The sign-in screen of Google Calendar is its sign-in page, opened in the default browser. The sign-in screen of Outlook Calendar is the sign-in window of Windows.
+
+- **F1.** When the user clicks the button that adds an account of a data source, the calendar domain shall open the sign-in screen of this data source. Verification: T7, T49.
+- **F2.** When the data source provides an accepted sign-in, the calendar domain shall keep it in place of the kept sign-in of the same data source and of the same address. Verification: T1, T4, L4.
 - **F3.** If the data source provides a declined sign-in, then the calendar domain shall change neither the accounts nor the kept sign-ins. Verification: T8.
-- **F4.** When an account becomes none, the calendar domain shall delete its kept sign-in. Verification: T5, T6.
-- **F5.** The calendar domain shall ask the user, on the sign-in page, for no other access than reading their calendars and their events. Verification: Review.
-- **F6.** When the user has accepted or declined on the sign-in page, the calendar domain shall display in the browser a page with the text `You can close this page and go back to Notch.` Verification: Review.
+- **F4.** When an account becomes none, the calendar domain shall delete its kept sign-in. Verification: T5, T6, L5.
+- **F5.** The calendar domain shall ask the user, on the sign-in screen, for no other access than reading their calendars and their events. Verification: Review.
+- **F6.** When the user has accepted or declined on the sign-in page of Google Calendar, the calendar domain shall display in the browser a page with the text `You can close this page and go back to Notch.` Verification: Review.
 - **F7.** The calendar domain shall order the accounts by the date and the time of their addition, from the oldest to the most recent. Verification: T2.
 
 ### Display
 
-- **A1.** The calendar domain shall add to the options one group box of the design system, `Calendar`, which contains, in this order: for each account, in their order, one button, with the text `Remove` followed by a space and the address of the account, then the switches of the calendars of this account; one button, with the text `Add an account`. Verification: T2, T9, T40.
+- **A1.** The calendar domain shall add to the options one group box of the design system, `Calendar`, which contains, in this order: for each account, in their order, one button, with the text `Remove` followed by a space, the address of the account, a space and the name of its data source in parentheses, then the switches of the calendars of this account; one button, with the text `Add a Google account`, which adds an account of Google Calendar; one button, with the text `Add an Outlook account`, which adds an account of Outlook Calendar. Verification: T2, T9, T40.
 - **A2.** While an account is Disconnected, the calendar domain shall display in the tab `Calendar`, above the events, one event item of the design system, with the title `Sign in again to see the events`, without time left, with the address of the account as calendar and in Red. Verification: T3.
-- **A3.** When the user clicks the event item of a Disconnected account, the calendar domain shall open the sign-in page of the data source, for the address of this account, in the default browser. Verification: T10.
+- **A3.** When the user clicks the event item of a Disconnected account, the calendar domain shall open the sign-in screen of its data source, for the address of this account. Verification: T10, T50.
 
 ### Tests
 
-The test bench sets the data received, and stands in for the data source, for the kept sign-ins and for the default browser. The options and the tab `Calendar` are observed in the panel, displayed with the corresponding tab selected. An account is given by its address. In the fixed data, the accounts and the kept sign-ins are in the order of the addition of the accounts, every kept sign-in is accepted by the data source, and the accounts have neither calendar nor event, unless stated otherwise.
+The test bench sets the data received, and stands in for the data sources, for the kept sign-ins, for the default browser and for the sign-in window of Windows. The options and the tab `Calendar` are observed in the panel, displayed with the corresponding tab selected. An account is given by its address; its data source is Google Calendar, unless stated otherwise. The data source of an account provides what the tests say of this account. In the fixed data, the accounts and the kept sign-ins are in the order of the addition of the accounts, every kept sign-in is accepted by its data source, and the accounts have neither calendar nor event, unless stated otherwise.
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | T1 | C1, F2 | Application started; no account | The data source provides an accepted sign-in for `ada@example.com` | `ada@example.com` is Connected; its kept sign-in is the provided one |
-| T2 | C2, F7, A1 | Kept sign-ins of `bob@example.com` and `ada@example.com` | Start the application | Both accounts are Connected; the group box `Calendar` contains the buttons `Remove bob@example.com`, `Remove ada@example.com`, `Add an account`, in this order |
+| T2 | C2, F7, A1 | Kept sign-ins of `bob@example.com`, whose data source is Outlook Calendar, and `ada@example.com` | Start the application | Both accounts are Connected; the group box `Calendar` contains the buttons `Remove bob@example.com (Outlook Calendar)`, `Remove ada@example.com (Google Calendar)`, `Add a Google account`, `Add an Outlook account`, in this order |
 | T3 | C3, A2, A4 | Application started; `ada@example.com` Connected | The data source provides a refusal of the kept sign-in of `ada@example.com` | `ada@example.com` is Disconnected; the tab `Calendar` contains one event item, with the title `Sign in again to see the events`, without time left, with the calendar `ada@example.com`, in Red |
 | T4 | C4, F2 | Application started; `ada@example.com` Disconnected | The data source provides an accepted sign-in for `ada@example.com` | `ada@example.com` is Connected; its kept sign-in is the provided one; the tab `Calendar` contains no event item |
-| T5 | C5, F4 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The account is none; its kept sign-in no longer exists; the group box `Calendar` contains only the button `Add an account` |
-| T6 | C6, F4, A4 | Application started; `ada@example.com` Disconnected | The user clicks `Remove ada@example.com` | The account is none; its kept sign-in no longer exists; the panel has no tab `Calendar` |
-| T7 | F1 | Application started; no account | The user clicks `Add an account` in the group box `Calendar` | The sign-in page of the data source is opened in the default browser |
-| T8 | F3 | Application started; `ada@example.com` Connected; sign-in page opened by `Add an account` | The data source provides a declined sign-in | `ada@example.com` is the only account, Connected; its kept sign-in has not changed |
-| T9 | A1, A4 | No kept sign-in | Start the application | The options contain the group box `Calendar`, with the single button `Add an account`; the panel has no tab `Calendar` |
-| T10 | A3 | Application started; `ada@example.com` Disconnected | The user clicks the event item of `ada@example.com` | The sign-in page of the data source, for the address `ada@example.com`, is opened in the default browser |
+| T5 | C5, F4 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com (Google Calendar)` | The account is none; its kept sign-in no longer exists; the group box `Calendar` contains only the buttons `Add a Google account` and `Add an Outlook account` |
+| T6 | C6, F4, A4 | Application started; `ada@example.com` Disconnected | The user clicks `Remove ada@example.com (Google Calendar)` | The account is none; its kept sign-in no longer exists; the panel has no tab `Calendar` |
+| T7 | F1 | Application started; no account | The user clicks `Add a Google account` | The sign-in page of Google Calendar is opened in the default browser |
+| T8 | F3 | Application started; `ada@example.com` Connected; sign-in page opened by `Add a Google account` | Google Calendar provides a declined sign-in | `ada@example.com` is the only account, Connected; its kept sign-in has not changed |
+| T9 | A1, A4 | No kept sign-in | Start the application | The options contain the group box `Calendar`, with only the buttons `Add a Google account` and `Add an Outlook account`, in this order; the panel has no tab `Calendar` |
+| T10 | A3 | Application started; `ada@example.com` Disconnected | The user clicks the event item of `ada@example.com` | The sign-in page of Google Calendar, for the address `ada@example.com`, is opened in the default browser |
+| T49 | F1 | Application started; no account | The user clicks `Add an Outlook account` in the group box `Calendar` | The sign-in window of Windows is opened for Outlook Calendar |
+| T50 | A3 | Application started; `ada@example.com`, whose data source is Outlook Calendar, Disconnected | The user clicks the event item of `ada@example.com` | The sign-in window of Windows is opened for Outlook Calendar, for the address `ada@example.com` |
+
+### Edge cases
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| L4 | C1, F2 | Application started; `ada@example.com` Connected | Outlook Calendar provides an accepted sign-in for `ada@example.com` | There are two accounts `ada@example.com`, in this order: the one of Google Calendar, then the one of Outlook Calendar, both Connected; the kept sign-in of the one of Google Calendar has not changed; the kept sign-in of the one of Outlook Calendar is the provided one |
+| L5 | C5, F4 | Application started; two accounts `ada@example.com` Connected, in this order: the one of Google Calendar, then the one of Outlook Calendar | The user clicks `Remove ada@example.com (Google Calendar)` | The account of Google Calendar is none and its kept sign-in no longer exists; the account of Outlook Calendar is Connected and its kept sign-in has not changed |
 
 ## Feature: Event
 
@@ -97,23 +109,23 @@ An event is in progress from its start, included, to its end, excluded.
 
 | Data | Origin | Possible values |
 | --- | --- | --- |
-| Calendars of an account | The data source, at each check | The calendars that the user has checked in the list of calendars of the data source, or none |
+| Calendars of an account | The data source, at each check | From Google Calendar, the calendars that the user has checked in its list of calendars; from Outlook Calendar, all the calendars of the account; or none |
 | Name of a calendar | The calendar | The name that the user has given to it in the data source, or its own name when they have given none |
-| Events of a calendar | The data source, at each check | The events that have not ended, each occurrence of a recurring event being an event |
+| Events of a calendar | The data source, at each check | The events that have not ended, each occurrence of a recurring event being an event; from Outlook Calendar, only the ones that start less than 30 days after the check |
 | Title | The event | A text, or none |
 | Start, end | The event | A date and a time; a date without a time for an all-day event |
 | Status | The event | Confirmed, tentative, cancelled |
 | Answer of the user | The event | Accepted, tentative, declined, not answered, or none when the event has no guest |
-| Kind | The event | Meeting, working location, out of office, focus time, or another kind |
+| Kind | The event | Meeting, working location, out of office, focus time, or another kind. From Outlook Calendar, the kind is out of office when the event is shown as `oof`, working location when it is shown as `workingElsewhere`, and meeting otherwise |
 | Reminders | The event | The times, before the start or at the start, at which the data source must remind the user of the event with a notification: the ones of the event, or the default ones of its calendar when the event uses them; or none. The reminders by email are not provided |
-| Link | The event | The URL that opens the event in the web calendar of the data source, in its account |
+| Link | The event | The URL that opens the event in the web calendar of the data source. From Google Calendar, it opens the event in its account. From Outlook Calendar, it is `https://outlook.live.com/calendar/item/` for a personal account, or `https://outlook.office365.com/calendar/item/` for a work or school account, followed by the URL-encoded identifier of the event |
 | Local time | The clock of Windows, in the time zone of Windows | A date and a time, to the second |
 | End of sleep | Windows | None |
 | Return of the network | Windows, when the computer gets access to the Internet back | None |
 
 #### Rules
 
-A check asks the data source for the calendars and the events of every Connected account. The check of an account succeeds when the data source provides its calendars and the events of all of them; otherwise it fails.
+A check asks the data source of every Connected account for the calendars and the events of this account. The check of an account succeeds when its data source provides its calendars and the events of all of them; otherwise it fails.
 
 - **F8.** The calendar domain shall order the calendars that the last successful check of each Connected account provided by the order of their accounts, then, in an account, in the order in which the data source provides them. Verification: T11.
 - **F9.** The calendar domain shall give each Watched calendar an item color of the design system by its place among the Watched calendars, in the order of the calendars: Blue, Red, Green, Yellow, Violet, then Blue again and so on. Verification: T11, T41, T42, T43.
@@ -140,7 +152,7 @@ A check asks the data source for the calendars and the events of every Connected
 
 ### Tests
 
-The tests of this feature follow the rules of the tests of the feature Account. The local time is 2 March 2026 10:00:00, unless stated otherwise. The calendars that the user has checked are `Personal`, then `Tennis club` for `ada@example.com`; `Work` for `bob@example.com`. They are Watched, unless stated otherwise. A given event that is Displayed or known was provided by the last check, which succeeded. The events are confirmed meetings without guest, unless stated otherwise. The events of the fixed data are:
+The tests of this feature follow the rules of the tests of the feature Account. The local time is 2 March 2026 10:00:00, unless stated otherwise. The calendars that the data sources provide are `Personal`, then `Tennis club` for `ada@example.com`; `Work` for `bob@example.com`. They are Watched, unless stated otherwise. A given event that is Displayed or known was provided by the last check, which succeeded. The events are confirmed meetings without guest, unless stated otherwise. The events of the fixed data are:
 
 | Event | Calendar | Title | Start, in the time zone of Windows | End, in the time zone of Windows | Reminders | Link |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -158,7 +170,7 @@ The tests of this feature follow the rules of the tests of the feature Account. 
 | T13 | C7, C8, F11, A6 | Application started; `ada@example.com` and `bob@example.com` Connected; E2, E3, E4, E5 and E6 Displayed; E1 added to its calendar since the last check | 5 minutes pass since the last check | The tab `Calendar` contains E1, E2, E3, E4, E5, in this order |
 | T14 | C7, C8, A8 | Application started; `ada@example.com` and `bob@example.com` Connected; known events E1, E2, E3, E4, E5, E6; local time 2 March 2026 10:29:59 | The local time reaches 10:30:00, without a check | The tab `Calendar` contains E2, E3, E4, E5, E6, in this order; the time left of E3 is `in 1 h` |
 | T15 | A7 | Application started; `ada@example.com` Connected; E2 Displayed; local time 2 March 2026 10:14:59 | The local time reaches 10:15:00, without a check | The time left of E2 is `now` |
-| T16 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The user clicks `Remove ada@example.com` | The tab `Calendar` contains only E1 |
+| T16 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The user clicks `Remove ada@example.com (Google Calendar)` | The tab `Calendar` contains only E1 |
 | T17 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The data source provides a refusal of the kept sign-in of `ada@example.com` | The tab `Calendar` contains the event item of the Disconnected account `ada@example.com`, then E1 |
 | T18 | F12 | Application started; no account; event E2 | The data source provides an accepted sign-in for `ada@example.com` | The tab `Calendar` contains E2 |
 | T19 | F13 | Application started; `ada@example.com` Connected; no event Displayed; E2 added to its calendar since the last check | The computer resumes from sleep | The tab `Calendar` contains E2 |
@@ -272,8 +284,8 @@ The tests of this feature follow the rules of the tests of the feature Event, an
 | T35 | C13, A17 | Kept sign-ins of `ada@example.com` and `bob@example.com`; events E1, E2, E3, E4 | Start the application | The home block contains three event items, in this order: `Meeting`, `now`, `Work`, in Green; `Dentist`, `in 15 min`, `Personal`, in Blue; `Review`, `in 1 h 30 min`, `Work`, in Green |
 | T36 | A17 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The data source provides a refusal of the kept sign-in of `ada@example.com` | The home block contains two event items: the one of the Disconnected account `ada@example.com`, then E1 |
 | T37 | A19 | Application started; `ada@example.com` Connected; E2 Displayed | The user clicks the event item of E2 in the home block | `https://example.com/2` is opened in the default browser |
-| T38 | A19 | Application started; `ada@example.com` Disconnected | The user clicks the event item of `ada@example.com` in the home block | The sign-in page of the data source, for the address `ada@example.com`, is opened in the default browser |
-| T39 | C14 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The tab `Home` contains no home block with the title `Calendar` |
+| T38 | A19 | Application started; `ada@example.com` Disconnected | The user clicks the event item of `ada@example.com` in the home block | The sign-in page of Google Calendar, for the address `ada@example.com`, is opened in the default browser |
+| T39 | C14 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com (Google Calendar)` | The tab `Home` contains no home block with the title `Calendar` |
 
 ## Feature: Watch
 
@@ -283,7 +295,7 @@ The watch is the choice, by the user, of the calendars whose events the calendar
 
 ### Life cycle
 
-The known calendars are the ones that the last successful check of each Connected account, since it became Connected, provided. A calendar is identified by the address of its account and by its identifier. The kept choices are the calendars that the user has chosen not to watch, whether they are known or not.
+The known calendars are the ones that the last successful check of each Connected account, since it became Connected, provided. A calendar is identified by its account and by its identifier. The kept choices are the calendars that the user has chosen not to watch, whether they are known or not.
 
 - **C15.** While none, when the calendar becomes known and is not in the kept choices, the calendar shall be Watched. Verification: T40.
 - **C16.** While none, when the calendar becomes known and is in the kept choices, the calendar shall be Unwatched. Verification: T41.
@@ -305,8 +317,8 @@ The data received are the ones of the feature Event, and the following ones.
 
 #### Rules
 
-- **F19.** The calendar domain shall add to the settings file of the options the key `unwatched-calendars`, whose value is a JSON object with one key for each account that has at least one calendar in the kept choices: the address of the account, whose value is the array of the identifiers of these calendars, in any order. Verification: T41, T42, T43, T45, T46, T47.
-- **F20.** When the application starts, the calendar domain shall take as kept choices the ones that the key `unwatched-calendars` gives. Verification: T41.
+- **F19.** The calendar domain shall add to the settings file of the options the key `unwatched-calendars`, whose value is a JSON object with one key for each account that has at least one calendar in the kept choices: the address of the account when its data source is Google Calendar, `Outlook Calendar:` followed by the address of the account when its data source is Outlook Calendar. The value of this key is the array of the identifiers of these calendars, in any order. Verification: T41, T42, T43, T45, T46, T47, L6.
+- **F20.** When the application starts, the calendar domain shall take as kept choices the ones that the key `unwatched-calendars` gives. Verification: T41, L6.
 - **F21.** If the settings file is absent, cannot be read or does not give for the key `unwatched-calendars` a value of the form that F19 describes when the application starts, then the calendar domain shall start without kept choices. Verification: T40, L1, L2.
 - **F22.** When the user turns the switch of a calendar off, the calendar domain shall add this calendar to the kept choices. Verification: T42, L3.
 - **F23.** When the user turns the switch of a calendar on, the calendar domain shall remove this calendar from the kept choices. Verification: T43.
@@ -324,13 +336,13 @@ The tests of this feature follow the rules of the tests of the feature Event, an
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
-| T40 | C15, F21, A1, A20, A21, A22 | Kept sign-ins of `ada@example.com` and `bob@example.com`; settings file `{"theme": "auto"}` | Start the application | The group box `Calendar` contains, in this order: the button `Remove ada@example.com`, the switches `Personal` and `Tennis club`, the button `Remove bob@example.com`, the switch `Work`, the button `Add an account`; the three switches are on |
+| T40 | C15, F21, A1, A20, A21, A22 | Kept sign-ins of `ada@example.com` and `bob@example.com`; settings file `{"theme": "auto"}` | Start the application | The group box `Calendar` contains, in this order: the button `Remove ada@example.com (Google Calendar)`, the switches `Personal` and `Tennis club`, the button `Remove bob@example.com (Google Calendar)`, the switch `Work`, the buttons `Add a Google account` and `Add an Outlook account`; the three switches are on |
 | T41 | C16, F9, F17, F19, F20, A22 | Kept sign-ins of `ada@example.com` and `bob@example.com`; settings file `{"unwatched-calendars": {"ada@example.com": ["c1"]}}`; events E1, E2, E4 | Start the application | The switch `Personal` is off, the switches `Tennis club` and `Work` are on; the tab `Calendar` contains two event items, in this order: E1, in Red; E4, in Blue |
 | T42 | C17, F9, F17, F19, F22, A22 | Application started; `ada@example.com` and `bob@example.com` Connected; E1, E2 and E4 Displayed | The user turns the switch `Personal` off | The switch `Personal` is off; the tab `Calendar` contains two event items, in this order: E1, in Red; E4, in Blue; in the settings file, the key `unwatched-calendars` has the value `{"ada@example.com": ["c1"]}` |
 | T43 | C18, F9, F17, F19, F23, A22 | Application started; `ada@example.com` and `bob@example.com` Connected; `Personal` Unwatched; E1, E2 and E4 provided by the last check | The user turns the switch `Personal` on, without a check | The switch `Personal` is on; the tab `Calendar` contains three event items, in this order: E1, in Green; E2, in Blue; E4, in Red; in the settings file, the key `unwatched-calendars` has the value `{}` |
 | T44 | C19, A20 | Application started; `ada@example.com` Connected; `Tennis club` unchecked by the user in the data source since the last check | 5 minutes pass since the last check | The group box `Calendar` contains only one switch, `Personal` |
 | T45 | C20, F19, A20 | Application started; `ada@example.com` Connected; `Personal` Unwatched | The data source provides a refusal of the kept sign-in of `ada@example.com` | The group box `Calendar` contains no switch; in the settings file, the key `unwatched-calendars` has the value `{"ada@example.com": ["c1"]}` |
-| T46 | F19, F24 | Application started; `ada@example.com` and `bob@example.com` Connected; `Personal` and `Work` Unwatched | The user clicks `Remove ada@example.com` | In the settings file, the key `unwatched-calendars` has the value `{"bob@example.com": ["c3"]}` |
+| T46 | F19, F24 | Application started; `ada@example.com` and `bob@example.com` Connected; `Personal` and `Work` Unwatched | The user clicks `Remove ada@example.com (Google Calendar)` | In the settings file, the key `unwatched-calendars` has the value `{"bob@example.com": ["c3"]}` |
 | T47 | F19 | Application started; `ada@example.com` Connected; `Personal` Unwatched | The user selects `Dark` in the combo box of the options | In the settings file, the key `theme` has the value `"dark"` and the key `unwatched-calendars` the value `{"ada@example.com": ["c1"]}` |
 | T48 | F17 | Application started; `ada@example.com` Connected; `Personal` Unwatched; E2 provided by the last check; local time 2 March 2026 10:04:59 | The local time reaches 10:05:00 | The notification is none; the counter is none; the home block contains no event item |
 
@@ -341,3 +353,4 @@ The tests of this feature follow the rules of the tests of the feature Event, an
 | L1 | F21 | Kept sign-in of `ada@example.com`; settings file absent | Start the application | The switches `Personal` and `Tennis club` are on |
 | L2 | F21 | Kept sign-in of `ada@example.com`; settings file `{"unwatched-calendars": "no"}` | Start the application | The switches `Personal` and `Tennis club` are on |
 | L3 | C17, F22 | Application started; `ada@example.com` Connected; E2 and E4 Displayed; settings file `{"theme": "auto"}`, which cannot be written | The user turns the switch `Personal` off | The switch `Personal` is off; the tab `Calendar` contains only E4; no message is displayed |
+| L6 | F19, F20 | Kept sign-ins of two accounts `ada@example.com`, in this order: the one of Google Calendar, which provides `Personal`, then the one of Outlook Calendar, which provides `Work`; settings file `{"unwatched-calendars": {"Outlook Calendar:ada@example.com": ["c3"]}}` | Start the application, then the user turns the switch `Personal` off | The switches `Personal` and `Work` are off; in the settings file, the key `unwatched-calendars` has the value `{"ada@example.com": ["c1"], "Outlook Calendar:ada@example.com": ["c3"]}` |
