@@ -275,15 +275,15 @@ Each tab:
 
 ### Group box
 
-The group box groups controls under a title, displayed in a tab of the panel. The group boxes of a tab are in a grid of two columns.
+The group box groups controls under a title, displayed in a tab of the panel. The group boxes of a tab are in two columns.
 
 | Property | Value |
 | --- | --- |
 | Width | the width of its column |
 | Content | the controls it groups, one below the other, aligned to the left, 12 epx apart |
 | Columns | two columns of equal width, 16 epx apart, which share the width of the content of the tab, even when the tab has a single group box |
-| Order | from left to right, then from top to bottom |
-| Rows | as high as the highest group box of the row, the top edges of its group boxes aligned; no space between two rows, besides the one that the Fluent style gives above and below each group box |
+| Order | the first group box in the left column, the second in the right column, and so on, alternately; in each column, from top to bottom |
+| Place in the column | from the top of the column, one below the other, whatever the height of the group boxes of the other column; no space between two group boxes, besides the one that the Fluent style gives above and below each group box |
 
 ## Showcase
 
