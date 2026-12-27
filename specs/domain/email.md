@@ -7,7 +7,7 @@ The email domain displays the latest unread emails of the mailboxes of the user,
 - The user sees their latest unread emails, all mailboxes together.
 - The user sees how many unread emails they have, all mailboxes together.
 - The user is notified of the new emails.
-- The user opens an email in the webmail of its mailbox.
+- The user opens an email in the webmail of its data source.
 - The user adds and removes mailboxes.
 
 ## Data sources
@@ -15,20 +15,21 @@ The email domain displays the latest unread emails of the mailboxes of the user,
 | Data source | Data provided, in the terms of the domain |
 | --- | --- |
 | Gmail | The sign-ins, the emails and the unread counts of the mailboxes of Google accounts |
+| Outlook | The sign-ins, the emails and the unread counts of the mailboxes of Microsoft accounts, personal, work or school |
 
 ## Feature: Mailbox
 
 ### Definition
 
-A mailbox is an account of a data source, identified by its address, that the user has added to the application. The feature covers its sign-in, from its addition to its removal.
+A mailbox is an account of a data source, identified by this data source and by its address, that the user has added to the application. The feature covers its sign-in, from its addition to its removal.
 
 ### Life cycle
 
-- **C1.** While none, when the data source provides an accepted sign-in for the address of the mailbox, the mailbox shall be Connected. Verification: T1.
-- **C2.** While none, when the application starts and a kept sign-in exists for the address of the mailbox, the mailbox shall be Connected. Verification: T2.
-- **C3.** While Connected, when the data source provides a refusal of its kept sign-in, the mailbox shall be Disconnected. Verification: T3.
-- **C4.** While Disconnected, when the data source provides an accepted sign-in for the address of the mailbox, the mailbox shall be Connected. Verification: T4.
-- **C5.** While Connected, when the user clicks the button that removes the mailbox, the mailbox shall be none. Verification: T5.
+- **C1.** While none, when its data source provides an accepted sign-in for its address, the mailbox shall be Connected. Verification: T1, L9.
+- **C2.** While none, when the application starts and a kept sign-in of its data source exists for its address, the mailbox shall be Connected. Verification: T2.
+- **C3.** While Connected, when its data source provides a refusal of its kept sign-in, the mailbox shall be Disconnected. Verification: T3.
+- **C4.** While Disconnected, when its data source provides an accepted sign-in for its address, the mailbox shall be Connected. Verification: T4.
+- **C5.** While Connected, when the user clicks the button that removes the mailbox, the mailbox shall be none. Verification: T5, L10.
 - **C6.** While Disconnected, when the user clicks the button that removes the mailbox, the mailbox shall be none. Verification: T6.
 
 ### Function
@@ -37,47 +38,51 @@ A mailbox is an account of a data source, identified by its address, that the us
 
 | Data | Origin | Possible values |
 | --- | --- | --- |
-| Accepted sign-in | The data source, when the user accepts on its sign-in page | The address of the account, and what gives access to its emails |
-| Declined sign-in | The data source, when the user declines on its sign-in page | None |
+| Accepted sign-in | The data source, when the user accepts on its sign-in screen | The address of the account, and what gives access to its emails |
+| Declined sign-in | The data source, when the user declines on its sign-in screen, or closes the sign-in window of Windows | None |
 | Refusal of a kept sign-in | The data source, during a check, when the kept sign-in has expired or is revoked | The address of the mailbox |
 | Kept sign-ins | The Credential Manager of Windows, when the application starts | One per mailbox, with the date and the time of the addition of the mailbox, or none |
 
 #### Rules
 
-- **F1.** When the user clicks the button `Add an account`, the email domain shall open the sign-in page of the data source in the default browser. Verification: T7.
-- **F2.** When the data source provides an accepted sign-in, the email domain shall keep it in place of the kept sign-in of the same address, without changing the date and the time of the addition of a mailbox that is not none. Verification: T1, T4, L1.
+The sign-in screen of Gmail is its sign-in page, opened in the default browser. The sign-in screen of Outlook is the sign-in window of Windows.
+
+- **F1.** When the user clicks the button that adds an account of a data source, the email domain shall open the sign-in screen of this data source. Verification: T7, T46.
+- **F2.** When the data source provides an accepted sign-in, the email domain shall keep it in place of the kept sign-in of the same data source and of the same address, without changing the date and the time of the addition of a mailbox that is not none. Verification: T1, T4, L1, L9.
 - **F3.** If the data source provides a declined sign-in, then the email domain shall change neither the mailboxes nor the kept sign-ins. Verification: T8.
-- **F4.** When a mailbox becomes none, the email domain shall delete its kept sign-in. Verification: T5, T6.
-- **F5.** The email domain shall ask the user, on the sign-in page, for no other access to their emails than reading their headers and their labels. Verification: Review.
-- **F6.** When the user has accepted or declined on the sign-in page, the email domain shall display in the browser a page with the text `You can close this page and go back to Notch.` Verification: Review.
+- **F4.** When a mailbox becomes none, the email domain shall delete its kept sign-in. Verification: T5, T6, L10.
+- **F5.** The email domain shall ask the user, on the sign-in screen, for no other access to their emails than reading them without their body and without their attachments. Verification: Review.
+- **F6.** When the user has accepted or declined on the sign-in page of Gmail, the email domain shall display in the browser a page with the text `You can close this page and go back to Notch.` Verification: Review.
 - **F7.** The email domain shall order the mailboxes by the date and the time of their addition, from the oldest to the most recent. Verification: T2, L1.
 - **F8.** The email domain shall give each mailbox an item color of the design system by its place in the order of the mailboxes: Blue, Red, Green, Yellow, Violet, then Blue again and so on. Verification: T9, L2.
 
 ### Display
 
-- **A1.** The email domain shall add to the options one group box of the design system, `Email`, which contains, in this order: for each mailbox, in their order, one button, with the text `Remove` followed by a space and the address of the mailbox; one button, with the text `Add an account`. Verification: T2, T10.
+- **A1.** The email domain shall add to the options one group box of the design system, `Email`, which contains, in this order: for each mailbox, in their order, one button, with the text `Remove` followed by a space, the address of the mailbox, a space and the name of its data source in parentheses; one button, with the text `Add a Gmail account`, which adds an account of Gmail; one button, with the text `Add an Outlook account`, which adds an account of Outlook. Verification: T2, T10.
 - **A2.** While a mailbox is Disconnected, the email domain shall display in the tab `Email`, above the emails, one email item of the design system, with the subject `Sign in again to see the emails`, without date and without sender, with the address of the mailbox as mailbox and with the color of the mailbox. Verification: T3.
 - **A3.** The email domain shall display the email items of the Disconnected mailboxes in the order of the mailboxes. Verification: T11.
-- **A4.** When the user clicks the email item of a Disconnected mailbox, the email domain shall open the sign-in page of the data source, for the address of this mailbox, in the default browser. Verification: T12.
+- **A4.** When the user clicks the email item of a Disconnected mailbox, the email domain shall open the sign-in screen of its data source, for the address of this mailbox. Verification: T12, T47.
 
 ### Tests
 
-The test bench sets the data received, and stands in for the data source, for the kept sign-ins and for the default browser. The options and the tab `Email` are observed in the panel, displayed with the corresponding tab selected. A mailbox is given by its address. In the fixed data, the mailboxes and the kept sign-ins are in the order of the addition of the mailboxes, every kept sign-in is accepted by the data source, and the mailboxes have no email, unless stated otherwise.
+The test bench sets the data received, and stands in for the data sources, for the kept sign-ins, for the default browser and for the sign-in window of Windows. The options and the tab `Email` are observed in the panel, displayed with the corresponding tab selected. A mailbox is given by its address; its data source is Gmail, unless stated otherwise. The data source of a mailbox provides what the tests say of this mailbox. In the fixed data, the mailboxes and the kept sign-ins are in the order of the addition of the mailboxes, every kept sign-in is accepted by its data source, and the mailboxes have no email, unless stated otherwise.
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | T1 | C1, F2 | Application started; no mailbox | The data source provides an accepted sign-in for `ada@example.com` | `ada@example.com` is Connected; its kept sign-in is the provided one |
-| T2 | C2, F7, A1 | Kept sign-ins of `bob@example.com` and `ada@example.com` | Start the application | Both mailboxes are Connected; the group box `Email` contains the buttons `Remove bob@example.com`, `Remove ada@example.com`, `Add an account`, in this order |
+| T2 | C2, F7, A1 | Kept sign-ins of `bob@example.com`, whose data source is Outlook, and `ada@example.com` | Start the application | Both mailboxes are Connected; the group box `Email` contains the buttons `Remove bob@example.com (Outlook)`, `Remove ada@example.com (Gmail)`, `Add a Gmail account`, `Add an Outlook account`, in this order |
 | T3 | C3, A2, A5 | Application started; `ada@example.com` Connected | The data source provides a refusal of the kept sign-in of `ada@example.com` | `ada@example.com` is Disconnected; the tab `Email` contains one email item, with the subject `Sign in again to see the emails`, without date, without sender, with the mailbox `ada@example.com`, in Blue |
 | T4 | C4, F2 | Application started; `ada@example.com` Disconnected | The data source provides an accepted sign-in for `ada@example.com` | `ada@example.com` is Connected; its kept sign-in is the provided one; the tab `Email` contains no email item |
-| T5 | C5, F4 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The mailbox is none; its kept sign-in no longer exists; the group box `Email` contains only the button `Add an account` |
-| T6 | C6, F4, A5 | Application started; `ada@example.com` Disconnected | The user clicks `Remove ada@example.com` | The mailbox is none; its kept sign-in no longer exists; the panel has no tab `Email` |
-| T7 | F1 | Application started; no mailbox | The user clicks `Add an account` | The sign-in page of the data source is opened in the default browser |
-| T8 | F3 | Application started; `ada@example.com` Connected; sign-in page opened by `Add an account` | The data source provides a declined sign-in | `ada@example.com` is the only mailbox, Connected; its kept sign-in has not changed |
+| T5 | C5, F4 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com (Gmail)` | The mailbox is none; its kept sign-in no longer exists; the group box `Email` contains only the buttons `Add a Gmail account` and `Add an Outlook account` |
+| T6 | C6, F4, A5 | Application started; `ada@example.com` Disconnected | The user clicks `Remove ada@example.com (Gmail)` | The mailbox is none; its kept sign-in no longer exists; the panel has no tab `Email` |
+| T7 | F1 | Application started; no mailbox | The user clicks `Add a Gmail account` | The sign-in page of Gmail is opened in the default browser |
+| T8 | F3 | Application started; `ada@example.com` Connected; sign-in page opened by `Add a Gmail account` | Gmail provides a declined sign-in | `ada@example.com` is the only mailbox, Connected; its kept sign-in has not changed |
 | T9 | F8 | Application started; `ada@example.com` and `bob@example.com` Connected | The data source provides a refusal of the kept sign-in of `bob@example.com` | The email item of `bob@example.com` is in Red |
-| T10 | A1, A5 | No kept sign-in | Start the application | The options contain the group box `Email`, with the single button `Add an account`; the panel has no tab `Email` |
+| T10 | A1, A5 | No kept sign-in | Start the application | The options contain the group box `Email`, with only the buttons `Add a Gmail account` and `Add an Outlook account`, in this order; the panel has no tab `Email` |
 | T11 | A3 | Application started; `ada@example.com` and `bob@example.com` Connected | The data source provides a refusal of the kept sign-in of `bob@example.com`, then of the one of `ada@example.com` | The tab `Email` contains the email item of `ada@example.com`, then the one of `bob@example.com` |
-| T12 | A4 | Application started; `ada@example.com` Disconnected | The user clicks the email item of `ada@example.com` | The sign-in page of the data source, for the address `ada@example.com`, is opened in the default browser |
+| T12 | A4 | Application started; `ada@example.com` Disconnected | The user clicks the email item of `ada@example.com` | The sign-in page of Gmail, for the address `ada@example.com`, is opened in the default browser |
+| T46 | F1 | Application started; no mailbox | The user clicks `Add an Outlook account` | The sign-in window of Windows is opened for Outlook |
+| T47 | A4 | Application started; `ada@example.com`, whose data source is Outlook, Disconnected | The user clicks the email item of `ada@example.com` | The sign-in window of Windows is opened for Outlook, for the address `ada@example.com` |
 
 ### Edge cases
 
@@ -85,6 +90,8 @@ The test bench sets the data received, and stands in for the data source, for th
 | --- | --- | --- | --- | --- |
 | L1 | F2, F7 | Application started; `ada@example.com` and `bob@example.com` Connected | The data source provides another accepted sign-in for `ada@example.com` | The mailboxes are `ada@example.com`, then `bob@example.com`, both Connected; the only kept sign-in of `ada@example.com` is the last one provided |
 | L2 | F8 | Application started; `a@example.com`, `b@example.com`, `c@example.com`, `d@example.com`, `e@example.com` and `f@example.com` Connected | The data source provides a refusal of the kept sign-in of `f@example.com` | The email item of `f@example.com` is in Blue |
+| L9 | C1, F2 | Application started; `ada@example.com` Connected | Outlook provides an accepted sign-in for `ada@example.com` | There are two mailboxes `ada@example.com`, in this order: the one of Gmail, then the one of Outlook, both Connected; the kept sign-in of the one of Gmail has not changed; the kept sign-in of the one of Outlook is the provided one |
+| L10 | C5, F4 | Application started; two mailboxes `ada@example.com` Connected, in this order: the one of Gmail, then the one of Outlook | The user clicks `Remove ada@example.com (Gmail)` | The mailbox of Gmail is none and its kept sign-in no longer exists; the mailbox of Outlook is Connected and its kept sign-in has not changed |
 
 ## Feature: Email
 
@@ -110,7 +117,7 @@ The known emails are the ones that the last successful check of each Connected m
 | Name of the sender | The email | A text, or none |
 | Address of the sender | The email | An address |
 | Reception time | The email | A date and a time |
-| Link | The email | The URL that opens the email in the webmail of the data source, in the account of its mailbox |
+| Link | The email | The URL that opens the email in the webmail of the data source. From Gmail, it opens the email in the account of its mailbox |
 | Local time | The clock of Windows, in the time zone of Windows | A date and a time, to the second |
 | Short time format, short date format | The regional settings of Windows | Any format that Windows accepts |
 | End of sleep | Windows | None |
@@ -118,7 +125,7 @@ The known emails are the ones that the last successful check of each Connected m
 
 #### Rules
 
-A check asks the data source for the emails and the unread count of every Connected mailbox. The check of a mailbox succeeds when the data source provides both; otherwise it fails.
+A check asks the data source of every Connected mailbox for the emails and the unread count of this mailbox. The check of a mailbox succeeds when its data source provides both; otherwise it fails.
 
 - **F9.** When the application starts, the email domain shall run a check. Verification: T13.
 - **F10.** When 15 seconds have passed since the last check, the email domain shall run a check. Verification: T14.
@@ -155,7 +162,7 @@ The tests of this feature follow the rules of the tests of the feature Mailbox. 
 | --- | --- | --- | --- | --- |
 | T13 | C7, F9, A5, A6, A7, A8, A9, A10 | Kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1, E2, E3 | Start the application | The panel has a tab with the title `Email` and an icon; it contains three email items, in this order: `Lunch`, `09:05`, `Marie Dupont`, `ada@example.com`, in Blue; `Invoice`, `08:30`, `billing@example.com`, `bob@example.com`, in Red; `Minutes`, `01/03/2026`, `Paul Martin`, `ada@example.com`, in Blue |
 | T14 | C7, C8, F10, A7 | Application started; `ada@example.com` and `bob@example.com` Connected; E2, E3, E4, E5 and E6 Displayed; E1 arrived in the mailbox since the last check | 15 seconds pass since the last check | The tab `Email` contains E1, E2, E3, E4, E5, in this order |
-| T15 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The user clicks `Remove ada@example.com` | The tab `Email` contains only E2 |
+| T15 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The user clicks `Remove ada@example.com (Gmail)` | The tab `Email` contains only E2 |
 | T16 | C8 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The data source provides a refusal of the kept sign-in of `ada@example.com` | The tab `Email` contains the email item of the Disconnected mailbox `ada@example.com`, then E2 |
 | T17 | F11 | Application started; no mailbox; email E1 | The data source provides an accepted sign-in for `ada@example.com` | The tab `Email` contains E1 |
 | T18 | F12 | Application started; `ada@example.com` Connected; no email Displayed; E1 arrived in the mailbox since the last check | The computer resumes from sleep | The tab `Email` contains E1 |
@@ -276,7 +283,7 @@ The tests of this feature follow the rules of the tests of the feature Mailbox. 
 | T34 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the unread count of `ada@example.com` is now 5 | 15 seconds pass since the last check | The counter is Displayed, with the number 9 |
 | T35 | C12 | Application started; `ada@example.com` Connected; unread count provided by the last check: 1; the unread count is now 0 | 15 seconds pass since the last check | The counter is none |
 | T36 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com` | The data source provides a refusal of the kept sign-in of `ada@example.com` | The counter is Displayed, with the number 4 |
-| T37 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com` | The user clicks `Remove ada@example.com` | The counter is Displayed, with the number 4 |
+| T37 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com` | The user clicks `Remove ada@example.com (Gmail)` | The counter is Displayed, with the number 4 |
 | T38 | A15 | Application started; `ada@example.com` and `bob@example.com` Connected; unread counts provided by the last check: 3 for `ada@example.com`, 4 for `bob@example.com`; the data source does not answer for `ada@example.com`; the unread count of `bob@example.com` is now 6 | 15 seconds pass since the last check | The counter is Displayed, with the number 9 |
 | T39 | C11 | Application started; `ada@example.com` Disconnected; unread count provided by the last successful check, before the refusal: 3; the data source does not answer the checks | The data source provides an accepted sign-in for `ada@example.com` | The counter is none |
 
@@ -316,5 +323,5 @@ The tests of this feature follow the rules of the tests of the feature Email, an
 | T41 | C13, A17 | Kept sign-ins of `ada@example.com` and `bob@example.com`; emails E1, E2, E3, E4 | Start the application | The home block contains three email items, in this order: `Lunch`, `09:05`, `Marie Dupont`, `ada@example.com`, in Blue; `Invoice`, `08:30`, `billing@example.com`, `bob@example.com`, in Red; `Minutes`, `01/03/2026`, `Paul Martin`, `ada@example.com`, in Blue |
 | T42 | A17 | Application started; `ada@example.com` and `bob@example.com` Connected; E1 and E2 Displayed | The data source provides a refusal of the kept sign-in of `ada@example.com` | The home block contains two email items: the one of the Disconnected mailbox `ada@example.com`, then E2 |
 | T43 | A19 | Application started; `ada@example.com` Connected; E1 Displayed | The user clicks the email item of E1 in the home block | `https://example.com/1` is opened in the default browser |
-| T44 | A19 | Application started; `ada@example.com` Disconnected | The user clicks the email item of `ada@example.com` in the home block | The sign-in page of the data source, for the address `ada@example.com`, is opened in the default browser |
-| T45 | C14 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com` | The tab `Home` contains no home block |
+| T44 | A19 | Application started; `ada@example.com` Disconnected | The user clicks the email item of `ada@example.com` in the home block | The sign-in page of Gmail, for the address `ada@example.com`, is opened in the default browser |
+| T45 | C14 | Application started; `ada@example.com` Connected | The user clicks `Remove ada@example.com (Gmail)` | The tab `Home` contains no home block |
