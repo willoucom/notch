@@ -20,7 +20,7 @@ use notch::{
     calendar::{self, Calendar, GOOGLE_CALENDAR, OUTLOOK_CALENDAR, SourceEvent},
     email::{self, Email, Event, GMAIL, OUTLOOK},
     start,
-    update::{Releases, Version},
+    update::{Outcome, Releases, Version},
 };
 use slint::{
     Color, ComponentHandle, LogicalPosition, PlatformError, Weak,
@@ -46,6 +46,12 @@ type Provided = Box<dyn Fn(Event)>;
 
 /// What a data source of the calendars calls with each event.
 type CalendarProvided = Box<dyn Fn(SourceEvent)>;
+
+/// A search that waits for the answer of GitHub, with what it calls at its end.
+type WaitingSearch = (
+    fn(&dyn Releases) -> Outcome,
+    Box<dyn FnOnce(Outcome) + Send>,
+);
 
 pub struct Bench {
     /// Another instance of the same version of the application runs.
@@ -101,12 +107,18 @@ pub struct Bench {
     pub installer: Cell<Option<&'static str>>,
     /// The checksum of the latest release, if it can be downloaded.
     pub checksum: Cell<Option<&'static str>>,
-    /// The number of the requests of the latest version that GitHub received.
+    /// GitHub answers at once. Otherwise, it answers at `answer_search`.
+    pub github_answers: Cell<bool>,
+    waiting_search: RefCell<Option<WaitingSearch>>,
+    /// The number of the searches: each one sends GitHub one request of the latest
+    /// version.
     pub searches: Cell<u32>,
     /// The files asked of GitHub.
     pub downloads: RefCell<Vec<String>>,
     /// The folder that stands in for the one of the downloaded installer.
     pub installer_folder: PathBuf,
+    /// The installer can be started.
+    pub installer_starts: Cell<bool>,
     /// The files of the started installers.
     pub started_installers: RefCell<Vec<String>>,
 }
@@ -128,8 +140,9 @@ impl Bench {
     /// absent; startup entry absent; app mode light; no full-screen
     /// application; no kept sign-in; data sources without email, whose unread
     /// counts are 0, and without calendar, which answer the checks; version of the
-    /// application `0.1.0`; no latest version; an installer and its checksum;
-    /// folder of the downloaded installer absent.
+    /// application `0.1.0`; no latest version; GitHub answers at once; an
+    /// installer, which can be started, and its checksum; folder of the
+    /// downloaded installer absent.
     pub fn new() -> Rc<Self> {
         i_slint_backend_testing::init_no_event_loop();
         set_app_mode(ColorScheme::Light);
@@ -166,9 +179,12 @@ impl Bench {
             latest_version: Cell::new(None),
             installer: Cell::new(Some(INSTALLER)),
             checksum: Cell::new(Some(CHECKSUM)),
+            github_answers: Cell::new(true),
+            waiting_search: RefCell::default(),
             searches: Cell::new(0),
             downloads: RefCell::default(),
             installer_folder: folder.join("Temp").join("Notch"),
+            installer_starts: Cell::new(true),
             started_installers: RefCell::default(),
         })
     }
@@ -275,6 +291,13 @@ impl Bench {
         returned
             .as_ref()
             .expect("the application watches the network")();
+        update_timers_and_animations();
+    }
+
+    /// GitHub answers the search that waits for it, with the current data.
+    pub fn answer_search(&self) {
+        let (search, ended) = self.waiting_search.take().expect("a search waits");
+        ended(search(self));
         update_timers_and_animations();
     }
 
@@ -524,12 +547,16 @@ impl Releases for Bench {
         Version::parse(self.application_version.get()).unwrap()
     }
 
-    fn run(&self, search: fn(&dyn Releases)) {
-        search(self);
+    fn run(&self, search: fn(&dyn Releases) -> Outcome, ended: Box<dyn FnOnce(Outcome) + Send>) {
+        self.searches.set(self.searches.get() + 1);
+        if self.github_answers.get() {
+            ended(search(self));
+        } else {
+            self.waiting_search.replace(Some((search, ended)));
+        }
     }
 
     fn latest_version(&self) -> Option<Version> {
-        self.searches.set(self.searches.get() + 1);
         Some(Version::parse(self.latest_version.get()?).unwrap())
     }
 
@@ -549,10 +576,14 @@ impl Releases for Bench {
         self.installer_folder.clone()
     }
 
-    fn start_installer(&self, installer: &Path) {
+    fn start_installer(&self, installer: &Path) -> bool {
+        if !self.installer_starts.get() {
+            return false;
+        }
         assert_eq!(fs::read(installer).unwrap(), INSTALLER.as_bytes());
         let file = installer.file_name().unwrap().to_str().unwrap();
         self.started_installers.borrow_mut().push(file.into());
+        true
     }
 }
 
@@ -742,6 +773,31 @@ pub fn open_email(island: &IslandWindow) {
     email_tab(island)
         .expect("the panel has the tab")
         .mock_single_click(PointerEventButton::Left);
+}
+
+/// The group boxes that the panel displays, in the order of the design system:
+/// alternately in the left column and in the right one, each from top to bottom.
+pub fn group_boxes(island: &IslandWindow) -> Vec<ElementHandle> {
+    let mut group_boxes = panel(island)
+        .expect("the panel is displayed")
+        .query_descendants()
+        .match_accessible_role(AccessibleRole::Groupbox)
+        .find_all();
+    let x = |group_box: &ElementHandle| group_box.absolute_position().x;
+    let y = |group_box: &ElementHandle| group_box.absolute_position().y;
+    group_boxes.sort_by(|a, b| y(a).total_cmp(&y(b)));
+    let left_edge = group_boxes.iter().map(x).fold(f32::INFINITY, f32::min);
+    let (left, right): (Vec<_>, Vec<_>) = group_boxes
+        .into_iter()
+        .partition(|group_box| x(group_box) == left_edge);
+    let mut right = right.into_iter();
+    let mut ordered = Vec::new();
+    for group_box in left {
+        ordered.push(group_box);
+        ordered.extend(right.next());
+    }
+    assert!(right.next().is_none());
+    ordered
 }
 
 /// The combo boxes that the panel displays.

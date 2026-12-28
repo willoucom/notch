@@ -11,7 +11,7 @@ use reqwest::{blocking::Client, header::LOCATION};
 
 use crate::{
     oauth::http_client,
-    update::{Releases, SEARCH_INTERVAL, Version},
+    update::{Outcome, Releases, SEARCH_INTERVAL, Version},
 };
 
 /// The address of the releases.
@@ -25,8 +25,13 @@ impl Releases for GitHub {
         Version::parse(env!("CARGO_PKG_VERSION")).expect("the version of the crate is valid")
     }
 
-    fn run(&self, search: fn(&dyn Releases)) {
-        thread::spawn(move || search(&GitHub));
+    fn run(&self, search: fn(&dyn Releases) -> Outcome, ended: Box<dyn FnOnce(Outcome) + Send>) {
+        thread::spawn(move || {
+            let outcome = search(&GitHub);
+            // It fails only once the event loop has stopped, with the
+            // application.
+            let _ = slint::invoke_from_event_loop(move || ended(outcome));
+        });
     }
 
     fn latest_version(&self) -> Option<Version> {
@@ -64,10 +69,10 @@ impl Releases for GitHub {
         PathBuf::from(temp).join("Notch")
     }
 
-    fn start_installer(&self, installer: &Path) {
-        // When it fails, the next search tries again.
-        let _ = Command::new(installer)
+    fn start_installer(&self, installer: &Path) -> bool {
+        Command::new(installer)
             .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
-            .spawn();
+            .spawn()
+            .is_ok()
     }
 }
