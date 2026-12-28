@@ -1055,9 +1055,9 @@ mod tests {
                 assert_close(ticket_right, column_left + column_width - 14.);
                 assert_close(ticket_top, title_bottom + 8. + 64. * row as f32);
                 assert_close(ticket_bottom - ticket_top, 56.);
-                assert_close(edges(&numbers[i])[0], ticket_left);
+                assert_close(edges(&numbers[i])[0], ticket_left + 8.);
                 assert_close(edges(&boards[i])[0], edges(&numbers[i])[2] + 8.);
-                assert_close(edges(&boards[i])[2], ticket_right);
+                assert_close(edges(&boards[i])[2], ticket_right - 8.);
             }
         }
     }

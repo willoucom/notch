@@ -356,8 +356,10 @@ export component EmailItem inherits Rectangle {
     callback action-run();
 
     height: 56px;
+    background: area.has-hover ? Palette.foreground.with-alpha(10%) : transparent;
 
     area := TouchArea {
+        mouse-cursor: pointer;
         clicked => {
             root.action-run();
         }
@@ -426,8 +428,10 @@ export component EventItem inherits Rectangle {
     callback action-run();
 
     height: 56px;
+    background: area.has-hover ? Palette.foreground.with-alpha(10%) : transparent;
 
     area := TouchArea {
+        mouse-cursor: pointer;
         clicked => {
             root.action-run();
         }
@@ -476,15 +480,16 @@ export component TicketItem inherits Rectangle {
     callback action-run();
 
     height: 56px;
+    background: area.has-hover ? Palette.foreground.with-alpha(10%) : transparent;
 
     area := TouchArea {
+        mouse-cursor: pointer;
         clicked => {
             root.action-run();
         }
 
         VerticalLayout {
-            padding-top: 8px;
-            padding-bottom: 8px;
+            padding: 8px;
 
             title-text := BodyStrong {
                 text: root.ticket.title;
