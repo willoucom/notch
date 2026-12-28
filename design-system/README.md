@@ -171,7 +171,7 @@ The event item is the summary of an event of a calendar, displayed in a tab of t
 
 ## Kanban
 
-The kanban is a group of tickets sorted into three columns, displayed in a tab of the panel. A tab can display several kanbans, one below the other.
+The kanban is a group of tickets sorted into three columns, displayed in a tab of the panel. A tab can display several kanbans, one below the other, and buttons above them.
 
 | Property | Value |
 | --- | --- |
@@ -181,6 +181,7 @@ The kanban is a group of tickets sorted into three columns, displayed in a tab o
 | Title | at the top, aligned to the left, over the whole width |
 | Columns | 8 epx below the title, three columns of equal width, 16 epx apart, their top edges aligned |
 | Spacing | 16 epx between two kanbans, one below the other |
+| Buttons, optional | above the first kanban, one below the other, aligned to the left, 16 epx apart and 16 epx above the first kanban |
 
 ### Column
 
