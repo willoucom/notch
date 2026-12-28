@@ -34,15 +34,38 @@ The application is the program that displays the island and the panel. It relies
 - **D28.** The application shall take a kept sign-in to a data source of Microsoft as refused only when Windows does not find its account, or answers a request for a token without a window with the status `UserInteractionRequired`. Verification: Review.
 - **D29.** The address of an account of a data source of Microsoft shall be the user name that Windows gives to this account. Verification: Review.
 - **D30.** The application shall display what the domains add to the options in this order of the domains: Calendar, Email. Verification: Review.
+- **D31.** The application shall be drawn with the software renderer of Slint. Verification: Review.
+- **D32.** The log file of the production version shall be `%APPDATA%\Notch\notch.log`. Verification: Review.
+- **D33.** The log file of the development version shall be `%APPDATA%\Notch-dev\notch.log`. Verification: Review.
+- **D34.** The log file shall be a text encoded in UTF-8, in which each entry starts on a new line with the local date and time of the entry, in the form `YYYY-MM-DD hh:mm:ss` on 24 hours, followed by a space and the text of the entry. Verification: T2, T3, T4, T5.
 
 ## Function
 
 ### Rules
 
 - **F1.** If the application starts while another instance of the same version runs, then the application shall stop without displaying anything. Verification: T1.
+- **F2.** While no other instance of the same version runs, when the application starts, the application shall add to the log file the entry `Start` followed by a space and the version of the `notch` crate. Verification: T2.
+- **F3.** When the user selects the item `Quit` of the context menu of the island, the application shall add to the log file the entry `Stop`. Verification: T3.
+- **F4.** If the code of the application panics, then the application shall add to the log file the entry `Panic at <file>:<line>: <message>`, with the file and the line of the code that panics and the message of the panic. Verification: T4.
+- **F5.** If the event loop of Slint stops with an error, then the application shall add to the log file the entry `Error: <message>`, with the message of this error. Verification: Review.
+- **F6.** The application shall add each entry at the end of the log file, which it creates with its folder when it is absent. Verification: T2, T3.
+- **F7.** When Windows ends the session of the user, to sign them out, to shut down or to restart, the application shall add to the log file the entry `Windows session end`. Verification: T5.
+- **F8.** If the log file cannot be written, then the application shall continue without adding the entry, without displaying any message. Verification: L1.
 
 ## Tests
+
+The test bench sets the date and the time, and stands in for the log file and for the end of the session.
 
 | Test | Requirements | Fixed data | Action | Expected result |
 | --- | --- | --- | --- | --- |
 | T1 | F1 | Another instance of the same version of the application runs | Start the application | The application stops without displaying anything |
+| T2 | D34, F2, F6 | Monday 2 March 2026, 14:05:09; version of the `notch` crate `0.1.0`; log file and its folder absent | Start the application | The log file exists; its only line is `2026-03-02 14:05:09 Start 0.1.0` |
+| T3 | D34, F3, F6 | Application started; Monday 2 March 2026, 14:05:09; the last line of the log file is `2026-03-02 09:00:00 Start 0.1.0` | The user selects `Quit` in the context menu of the island | The log file has one more line, the last one: `2026-03-02 14:05:09 Stop`; its other lines are unchanged |
+| T4 | D34, F4 | Application started; Monday 2 March 2026, 14:05:09 | The code panics with the message `test` | The last line of the log file is `2026-03-02 14:05:09 Panic at <file>:<line>: test`, with the file and the line of the code that panics |
+| T5 | D34, F7 | Application started; Monday 2 March 2026, 14:05:09 | Windows ends the session of the user | The last line of the log file is `2026-03-02 14:05:09 Windows session end` |
+
+## Edge cases
+
+| Test | Requirements | Fixed data | Action | Expected result |
+| --- | --- | --- | --- | --- |
+| L1 | F8 | Log file that cannot be written | Start the application | The island is displayed; no message is displayed |
