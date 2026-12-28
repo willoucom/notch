@@ -20,6 +20,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use notch::{
     IslandWindow, KeptSignIn, NotificationWindow, Palette, Panicked, Screen, SignIn, System, Theme,
     calendar::{self, Calendar, GOOGLE_CALENDAR, OUTLOOK_CALENDAR, SourceEvent},
+    code_review::{self, GITHUB, PullRequest, SignInCode},
     email::{self, Email, Event, GMAIL, OUTLOOK},
     start,
     update::{Outcome, Releases, Version},
@@ -48,6 +49,9 @@ type Provided = Box<dyn Fn(Event)>;
 
 /// What a data source of the calendars calls with each event.
 type CalendarProvided = Box<dyn Fn(SourceEvent)>;
+
+/// What the data source of the pull requests calls with each event.
+type CodeReviewProvided = Box<dyn Fn(code_review::Event)>;
 
 /// A search that waits for the answer of GitHub, with what it calls at its end.
 type WaitingSearch = (
@@ -92,7 +96,14 @@ pub struct Bench {
     /// The calendars that the data sources have, with the name of their data
     /// source and the address of their account.
     pub calendars: RefCell<Vec<(&'static str, &'static str, Calendar)>>,
-    /// The data sources answer the checks.
+    /// The pull requests that the data source has, with the address of their
+    /// account.
+    pub pull_requests: RefCell<Vec<(&'static str, PullRequest)>>,
+    /// The next sign-in code of the data source.
+    pub sign_in_code: Cell<&'static str>,
+    /// The text in the clipboard of Windows.
+    pub clipboard: RefCell<String>,
+    /// The data sources answer the checks, and the requests of a sign-in code.
     pub source_answers: Cell<bool>,
     /// The only mailbox whose checks the data source answers, if there is one.
     pub only_mailbox: Cell<Option<&'static str>>,
@@ -100,9 +111,11 @@ pub struct Bench {
     /// By the name of the data source.
     provided: RefCell<HashMap<&'static str, Provided>>,
     calendar_provided: RefCell<HashMap<&'static str, CalendarProvided>>,
+    code_review_provided: RefCell<Option<CodeReviewProvided>>,
     /// The last checks that the domains asked for.
     email_check: Cell<Option<email::Check>>,
     calendar_check: Cell<Option<calendar::Check>>,
+    code_review_check: Cell<Option<code_review::Check>>,
     resumed: RefCell<Option<Box<dyn Fn()>>>,
     network_returned: RefCell<Option<Box<dyn Fn()>>>,
     pub application_version: Cell<&'static str>,
@@ -131,6 +144,12 @@ pub struct Bench {
 /// The share mode of Windows that lets the other handles only read the file.
 pub const FILE_SHARE_READ: u32 = 1;
 
+/// The sign-in page of GitHub.
+pub const GITHUB_PAGE: &str = "https://sign-in.example.com/GitHub";
+
+/// The validity of the sign-in codes.
+pub const CODE_VALIDITY: Duration = Duration::from_secs(15 * 60);
+
 /// The content that stands in for the installer.
 const INSTALLER: &str = "abc";
 
@@ -144,7 +163,8 @@ impl Bench {
     /// `HH:mm`; short date format `dd/MM/yyyy`; settings file, log
     /// file and their folders absent; startup entry absent; app mode light; no full-screen
     /// application; no kept sign-in; data sources without email, whose unread
-    /// counts are 0, and without calendar, which answer the checks; version of the
+    /// counts are 0, without calendar and without pull request, which answer the
+    /// checks; sign-in code `WDJB-MJHT`; empty clipboard; version of the
     /// application `0.1.0`; no latest version; GitHub answers at once; an
     /// installer, which can be started, and its checksum; folder of the
     /// downloaded installer absent.
@@ -173,13 +193,18 @@ impl Bench {
             emails: RefCell::default(),
             unread_counts: RefCell::default(),
             calendars: RefCell::default(),
+            pull_requests: RefCell::default(),
+            sign_in_code: Cell::new("WDJB-MJHT"),
+            clipboard: RefCell::default(),
             source_answers: Cell::new(true),
             only_mailbox: Cell::new(None),
             notification: RefCell::default(),
             provided: RefCell::default(),
             calendar_provided: RefCell::default(),
+            code_review_provided: RefCell::default(),
             email_check: Cell::default(),
             calendar_check: Cell::default(),
+            code_review_check: Cell::default(),
             resumed: RefCell::default(),
             network_returned: RefCell::default(),
             application_version: Cell::new("0.1.0"),
@@ -223,6 +248,7 @@ impl Bench {
             self.clone(),
             vec![source(GMAIL), source(OUTLOOK)],
             vec![source(GOOGLE_CALENDAR), source(OUTLOOK_CALENDAR)],
+            vec![source(GITHUB)],
             self.clone(),
         )
         .expect("the application starts")
@@ -267,6 +293,22 @@ impl Bench {
     pub fn refuse_calendar(&self, source: &str, sign_in: SignIn) {
         let check = self.calendar_check.get().expect("a check has run");
         self.provide_calendar(source, SourceEvent::Refused { sign_in, check });
+    }
+
+    /// The data source of the pull requests provides this event.
+    pub fn provide_code_review(&self, event: code_review::Event) {
+        let provided = self.code_review_provided.borrow();
+        provided
+            .as_ref()
+            .expect("the application watches the data source")(event);
+        update_timers_and_animations();
+    }
+
+    /// The data source of the pull requests provides a refusal of this kept
+    /// sign-in, during the last check.
+    pub fn refuse_code_review(&self, sign_in: SignIn) {
+        let check = self.code_review_check.get().expect("a check has run");
+        self.provide_code_review(code_review::Event::Refused { sign_in, check });
     }
 
     /// This data source of the emails provides this event.
@@ -418,7 +460,12 @@ impl System for Bench {
         self.opened.borrow_mut().push(url.into());
     }
 
-    fn place(&self, _: &IslandWindow) {
+    fn copy_to_clipboard(&self, text: &str) {
+        self.clipboard.replace(text.into());
+    }
+
+    fn place(&self, island: &IslandWindow) {
+        island.set_main_screen_height(1080.);
         self.to_front(Stacked::Island);
     }
 
@@ -591,6 +638,52 @@ impl calendar::DataSource for StandIn {
             check,
             calendars,
         });
+    }
+}
+
+impl code_review::DataSource for StandIn {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn watch(&self, provided: CodeReviewProvided) {
+        self.bench.code_review_provided.replace(Some(provided));
+    }
+
+    fn ask_for_sign_in_code(&self) {
+        if self.bench.source_answers.get() {
+            self.bench
+                .provide_code_review(code_review::Event::CodeProvided(SignInCode {
+                    text: self.bench.sign_in_code.get().into(),
+                    page: GITHUB_PAGE.into(),
+                    validity: CODE_VALIDITY,
+                }));
+        }
+    }
+
+    fn check(&self, sign_in: &SignIn, check: code_review::Check) {
+        let bench = &self.bench;
+        bench.code_review_check.set(Some(check));
+        if !bench.source_answers.get() {
+            return;
+        }
+        let pull_requests = bench
+            .pull_requests
+            .borrow()
+            .iter()
+            .filter(|(account, _)| *account == sign_in.address)
+            .map(|(_, pull_request)| pull_request.clone())
+            .collect();
+        let provided = bench.code_review_provided.borrow();
+        provided
+            .as_ref()
+            .expect("the application watches the data source")(
+            code_review::Event::Checked {
+                sign_in: sign_in.clone(),
+                check,
+                pull_requests,
+            },
+        );
     }
 }
 

@@ -1,0 +1,151 @@
+// What the code review domain, described in `specs/domain/code-review.md`,
+// displays.
+
+import { Button } from "std-widgets.slint";
+import { Kanban, Ticket } from "@design-system";
+import { ColumnGroupBox, DefaultSize } from "group-box.slint";
+
+export struct CodeReviewAccount {
+    // The name of its data source.
+    data-source: string,
+    address: string,
+    // Connected, or Disconnected.
+    connected: bool,
+}
+
+export global CodeReviewDisplay {
+    // The accounts, in their order.
+    in property <[CodeReviewAccount]> accounts;
+    // The Disconnected accounts, in their order.
+    in property <[CodeReviewAccount]> disconnected-accounts;
+    // The Pending sign-in code, or an empty text when there is none.
+    in property <string> sign-in-code;
+    // The tickets of each column, in their order.
+    in property <[Ticket]> feedback-to-address;
+    in property <[Ticket]> approved-ready-to-merge;
+    in property <[Ticket]> waiting;
+    in property <[Ticket]> updated-since-your-feedback;
+    in property <[Ticket]> to-review;
+    in property <[Ticket]> waiting-for-author;
+    out property <string> empty-text: "No pull request";
+
+    // The user adds an account, or signs in again to a Disconnected one.
+    callback sign-in(data-source: string);
+    callback remove-account(data-source: string, address: string);
+    callback copy-code(code: string);
+    callback open-pull-request(link: string);
+}
+
+// The button of a Disconnected account.
+component SignInAgainButton inherits DefaultSize {
+    in property <CodeReviewAccount> account;
+
+    Button {
+        text: "Sign in again to GitHub as \{root.account.address}";
+        clicked => {
+            CodeReviewDisplay.sign-in(root.account.data-source);
+        }
+    }
+}
+
+// The group box that the code review domain adds to the options.
+export component CodeReviewGroupBox inherits ColumnGroupBox {
+    title: "Code review";
+
+    for account in CodeReviewDisplay.accounts: VerticalLayout {
+        spacing: 12px;
+
+        DefaultSize {
+            Button {
+                text: "Remove \{account.address} (\{account.data-source})";
+                clicked => {
+                    CodeReviewDisplay.remove-account(account.data-source, account.address);
+                }
+            }
+        }
+
+        if !account.connected: SignInAgainButton {
+            account: account;
+        }
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add a GitHub account";
+            clicked => {
+                CodeReviewDisplay.sign-in("GitHub");
+            }
+        }
+    }
+
+    if CodeReviewDisplay.sign-in-code != "": DefaultSize {
+        Button {
+            text: "Copy the code \{CodeReviewDisplay.sign-in-code}";
+            clicked => {
+                CodeReviewDisplay.copy-code(CodeReviewDisplay.sign-in-code);
+            }
+        }
+    }
+}
+
+// The content of the tab that the code review domain adds to the panel.
+export component CodeReviewTab inherits VerticalLayout {
+    in property <length> main-screen-height;
+
+    alignment: start;
+    spacing: 16px;
+
+    for account in CodeReviewDisplay.disconnected-accounts: SignInAgainButton {
+        account: account;
+    }
+
+    Kanban {
+        title: "My pull requests";
+        columns: [
+            {
+                title: "Feedback to address",
+                empty-text: CodeReviewDisplay.empty-text,
+                tickets: CodeReviewDisplay.feedback-to-address,
+            },
+            {
+                title: "Approved, ready to merge",
+                empty-text: CodeReviewDisplay.empty-text,
+                tickets: CodeReviewDisplay.approved-ready-to-merge,
+            },
+            {
+                title: "Waiting",
+                empty-text: CodeReviewDisplay.empty-text,
+                tickets: CodeReviewDisplay.waiting,
+            },
+        ];
+        main-screen-height: root.main-screen-height;
+        action-run(link) => {
+            CodeReviewDisplay.open-pull-request(link);
+        }
+    }
+
+    Kanban {
+        title: "Others' pull requests";
+        columns: [
+            {
+                title: "Updated since your feedback",
+                empty-text: CodeReviewDisplay.empty-text,
+                tickets: CodeReviewDisplay.updated-since-your-feedback,
+            },
+            {
+                title: "To review",
+                empty-text: CodeReviewDisplay.empty-text,
+                tickets: CodeReviewDisplay.to-review,
+            },
+            {
+                title: "Waiting for author",
+                empty-text: CodeReviewDisplay.empty-text,
+                tickets: CodeReviewDisplay.waiting-for-author,
+            },
+        ];
+        main-screen-height: root.main-screen-height;
+        action-run(link) => {
+            CodeReviewDisplay.open-pull-request(link);
+        }
+    }
+}

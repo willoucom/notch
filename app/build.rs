@@ -2,6 +2,7 @@ use std::{collections::HashMap, process::Command};
 
 fn main() {
     export_oauth_client("google");
+    export_oauth_client("github");
     export_oauth_client("microsoft");
     embed_icon();
 

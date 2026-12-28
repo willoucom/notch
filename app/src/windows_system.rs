@@ -10,6 +10,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use arboard::Clipboard;
 use slint::{
     ComponentHandle, PhysicalPosition, PlatformError, Timer,
     winit_030::{
@@ -237,6 +238,12 @@ impl System for WindowsSystem {
                 SW_SHOWNORMAL,
             )
         };
+    }
+
+    fn copy_to_clipboard(&self, text: &str) {
+        // It fails while another application keeps the clipboard open: the text
+        // stays displayed, and the user can copy it again.
+        let _ = Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text));
     }
 
     fn place(&self, island: &IslandWindow) {
@@ -798,8 +805,8 @@ fn watch_window(island: &IslandWindow) {
     });
 }
 
-/// Centers the window at the top of the main screen, and adapts the window
-/// region to its scale.
+/// Centers the window at the top of the main screen, adapts the window region
+/// to its scale, and gives the island the height of the main screen.
 fn fit_main_screen(window: &Window, island: &IslandWindow) {
     let scale =
         f64::from(unsafe { GetDpiForWindow(hwnd(window)) }) / f64::from(USER_DEFAULT_SCREEN_DPI);
@@ -811,6 +818,7 @@ fn fit_main_screen(window: &Window, island: &IslandWindow) {
     }
     set_window_region(window, island, island.get_panel_displayed());
     let screen = window.primary_monitor().expect("Windows has a main screen");
+    island.set_main_screen_height(screen.size().to_logical::<f32>(scale).height);
     let width = island.window().size().width as i32;
     let x = screen.position().x + (screen.size().width as i32 - width) / 2;
     let place = PhysicalPosition::new(x, screen.position().y);
