@@ -449,52 +449,62 @@ export component Showcase inherits Window {
                     HorizontalLayout {
                         spacing: 16px;
 
-                        inputs := ColumnGroupBox {
-                            title: "Inputs";
+                        // The left column.
+                        VerticalLayout {
+                            alignment: start;
 
-                            DefaultSize {
-                                CheckBox {
-                                    text: "Label";
+                            inputs := ColumnGroupBox {
+                                title: "Inputs";
+
+                                DefaultSize {
+                                    CheckBox {
+                                        text: "Label";
+                                    }
                                 }
-                            }
 
-                            DefaultSize {
-                                Switch {
-                                    text: "Label";
+                                DefaultSize {
+                                    Switch {
+                                        text: "Label";
+                                    }
                                 }
-                            }
 
-                            DefaultSize {
-                                LineEdit { }
-                            }
+                                DefaultSize {
+                                    LineEdit { }
+                                }
 
-                            DefaultSize {
-                                ComboBox {
-                                    model: ["Item 1", "Item 2", "Item 3"];
+                                DefaultSize {
+                                    ComboBox {
+                                        model: ["Item 1", "Item 2", "Item 3"];
+                                    }
                                 }
                             }
                         }
 
-                        buttons := ColumnGroupBox {
-                            title: "Buttons";
+                        // The right column.
+                        VerticalLayout {
+                            alignment: start;
 
-                            DefaultSize {
-                                Button {
-                                    text: "Label";
+                            buttons := ColumnGroupBox {
+                                title: "Buttons";
+
+                                DefaultSize {
+                                    Button {
+                                        text: "Label";
+                                    }
                                 }
-                            }
 
-                            DefaultSize {
-                                Button {
-                                    icon: @image-url("../../assets/notch.svg");
+                                DefaultSize {
+                                    Button {
+                                        icon: @image-url("../../assets/notch.svg");
+                                    }
                                 }
-                            }
 
-                            DefaultSize {
-                                Button {
-                                    text: "Send a notification";
-                                    clicked => {
-                                        root.send-notification();
+                                DefaultSize {
+                                    Button {
+                                        text: "Send a notification";
+                                        clicked => {
+                                            root.send-notification();
+                                        }
                                     }
                                 }
                             }

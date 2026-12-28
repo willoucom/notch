@@ -809,14 +809,14 @@ mod tests {
             expected.iter().map(|(_, names)| names.len()).sum::<usize>()
         );
         let column_width = (908. - 16.) / 2.;
-        let [_, first_top, _, first_bottom] = edges(&group_boxes[0]);
+        let [_, first_top, _, _] = edges(&group_boxes[0]);
+        let mut spaces_below = Vec::new();
         for (i, (group_box, (title, names))) in group_boxes.iter().zip(expected).enumerate() {
             assert_eq!(group_box.accessible_label().unwrap(), *title);
             let [left, top, right, bottom] = edges(group_box);
             assert_close(left, 16. + i as f32 * (column_width + 16.));
             assert_close(right, left + column_width);
             assert_close(top, first_top);
-            assert_close(bottom, first_bottom);
 
             let mut column: Vec<_> = controls
                 .iter()
@@ -838,6 +838,11 @@ mod tests {
             for pair in column.windows(2) {
                 assert_close(edges(&pair[1].1)[1], edges(&pair[0].1)[3] + 12.);
             }
+            spaces_below.push(bottom - edges(&column.last().unwrap().1)[3]);
+        }
+        // Each group box has the height of its own controls.
+        for space in &spaces_below {
+            assert_close(*space, spaces_below[0]);
         }
     }
 
