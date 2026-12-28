@@ -1,9 +1,12 @@
-use std::{path::PathBuf, time::SystemTime};
+use std::{panic::PanicHookInfo, path::PathBuf, time::SystemTime};
 
 use slint::PlatformError;
 use windows::Win32::Foundation::SYSTEMTIME;
 
 use crate::{IslandWindow, KeptSignIn, NotificationWindow};
+
+/// What the application does with each panic, at this local time.
+pub type Panicked = Box<dyn Fn(SYSTEMTIME, &PanicHookInfo) + Send + Sync>;
 
 /// A screen of Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +32,10 @@ pub trait System {
     fn to_local_time(&self, time: SystemTime) -> SYSTEMTIME;
     /// The path of the settings file, whether it exists or not.
     fn settings_file(&self) -> PathBuf;
+    /// The path of the log file, whether it exists or not.
+    fn log_file(&self) -> PathBuf;
+    /// Calls `panicked` each time the code panics, in the thread that panics.
+    fn watch_panics(&self, panicked: Panicked);
     /// Writes the startup entry, with which Windows starts the application
     /// when the user opens their session.
     fn write_startup_entry(&self);
@@ -75,6 +82,9 @@ pub trait System {
     /// Calls `returned` each time the computer gets access to the Internet
     /// back.
     fn watch_network(&self, returned: Box<dyn Fn()>);
+    /// Calls `ended` when Windows ends the session of the user. Windows can stop
+    /// the application as soon as `ended` returns.
+    fn watch_session_end(&self, island: &IslandWindow, ended: Box<dyn Fn()>);
     /// Stops the application.
     fn stop(&self);
 }

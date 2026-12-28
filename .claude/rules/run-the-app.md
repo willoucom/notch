@@ -9,7 +9,7 @@ The island is topmost on the main screen: launched normally, it shows over what 
 
 - Create the desktop with `CreateDesktopW`, then start `app\target\debug\notch.exe` with `CreateProcessW`, the name of that desktop in the `lpDesktop` field of its `STARTUPINFOW`.
 - Find its windows with `EnumDesktopWindows` on that desktop and `GetWindowThreadProcessId`.
-- See what the island draws with `take_snapshot` of its Slint window, from a temporary example of the crate: `PrintWindow` returns a black image of it.
+- See what the island draws with `PrintWindow`. Its image is opaque: to check the transparency, copy the device context of the window (`GetDC`) with `BitBlt` into a bitmap of 32 bits.
 - Drive it with `PostMessageW` to its window (`WM_MOUSEMOVE`, then `WM_RBUTTONDOWN` and `WM_RBUTTONUP`; `WM_KEYDOWN` and `WM_KEYUP`), with client coordinates in device pixels: the pointer of the user is never moved.
 - Read the exit code after `Quit`: the application has no console, and a panic (code 101) looks like a normal stop.
 - Stop the process at the end of the check.

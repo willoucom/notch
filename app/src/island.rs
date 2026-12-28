@@ -9,7 +9,7 @@ use crate::{
     IslandWindow, Screen, System,
     calendar::{self, CalendarDomain},
     email::{self, EmailDomain},
-    format,
+    format, log,
     notifier::Notifier,
     options,
     update::{self, Releases},
@@ -23,9 +23,14 @@ pub fn start(
     calendar_sources: Vec<Rc<dyn calendar::DataSource>>,
     releases: Rc<dyn Releases>,
 ) -> Result<Option<IslandWindow>, PlatformError> {
+    log::watch_panics(&*system);
     if !system.take_single_instance() {
         return Ok(None);
     }
+    log::add(
+        &*system,
+        &format!("Start {}", releases.application_version()),
+    );
     let island = IslandWindow::new()?;
     let notification = system.create_notification(&island)?;
     let options = options::start(&island, &notification, system.clone());
@@ -39,6 +44,7 @@ pub fn start(
     let weak = island.as_weak();
     let stopping = system.clone();
     island.on_quit(move || {
+        log::add(&*stopping, "Stop");
         let (weak, stopping) = (weak.clone(), stopping.clone());
         // Once the event of the context menu is over: Slint panics when a
         // window is hidden while its context menu calls back.
@@ -87,6 +93,12 @@ pub fn start(
         }
     }));
     update_full_screen(&island, &*system);
+
+    let ending = system.clone();
+    system.watch_session_end(
+        &island,
+        Box::new(move || log::add(&*ending, "Windows session end")),
+    );
 
     island.show()?;
     system.place(&island);

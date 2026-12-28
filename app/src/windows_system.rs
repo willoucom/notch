@@ -2,6 +2,7 @@ use std::{
     cell::{Cell, RefCell},
     env,
     ffi::{OsString, c_void},
+    panic,
     path::PathBuf,
     ptr,
     sync::atomic::{AtomicBool, Ordering},
@@ -48,29 +49,30 @@ use windows::{
             HiDpi::GetDpiForWindow,
             Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
-                CHILDID_SELF, DEVICE_NOTIFY_CALLBACK, EVENT_OBJECT_LOCATIONCHANGE,
-                EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GWLP_HWNDPARENT, GetClassNameW,
-                GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-                HWND_TOPMOST, IsZoomed, MONITORINFOF_PRIMARY, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
-                STYLESTRUCT, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, USER_DEFAULT_SCREEN_DPI,
-                WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_NCACTIVATE,
-                WM_STYLECHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+                CHILDID_SELF, DEVICE_NOTIFY_CALLBACK, ENDSESSION_CLOSEAPP,
+                EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
+                GWLP_HWNDPARENT, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
+                GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsZoomed,
+                MONITORINFOF_PRIMARY, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC, STYLESTRUCT,
+                SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, USER_DEFAULT_SCREEN_DPI,
+                WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_ENDSESSION,
+                WM_NCACTIVATE, WM_STYLECHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
             },
         },
     },
     core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{IslandWindow, KeptSignIn, NotificationWindow, Screen, System, credentials};
+use crate::{IslandWindow, KeptSignIn, NotificationWindow, Panicked, Screen, System, credentials};
 
 /// Whether this is the development version: Cargo enables the debug assertions
 /// in its `dev` profile, and not in its `release` profile.
 const DEVELOPMENT_VERSION: bool = cfg!(debug_assertions);
 
 /// The name that tells this version from the other one: the one of its folder
-/// of settings, of its startup entry, of its credentials and of the class of its
-/// windows.
+/// of settings and of its log file, of its startup entry, of its credentials and
+/// of the class of its windows.
 pub const VERSION_NAME: &str = if DEVELOPMENT_VERSION {
     "Notch-dev"
 } else {
@@ -165,10 +167,19 @@ impl System for WindowsSystem {
     }
 
     fn settings_file(&self) -> PathBuf {
-        let app_data = env::var_os("APPDATA").expect("Windows sets APPDATA");
-        PathBuf::from(app_data)
-            .join(VERSION_NAME)
-            .join("settings.json")
+        version_folder().join("settings.json")
+    }
+
+    fn log_file(&self) -> PathBuf {
+        version_folder().join("notch.log")
+    }
+
+    fn watch_panics(&self, panicked: Panicked) {
+        let default_hook = panic::take_hook();
+        panic::set_hook(Box::new(move |panic| {
+            panicked(unsafe { GetLocalTime() }, panic);
+            default_hook(panic);
+        }));
     }
 
     fn write_startup_entry(&self) {
@@ -433,6 +444,21 @@ impl System for WindowsSystem {
         .expect("Windows lets the application watch the network");
     }
 
+    fn watch_session_end(&self, island: &IslandWindow, ended: Box<dyn Fn()>) {
+        SESSION_ENDED.set(Some(ended));
+        let weak = island.as_weak();
+        slint::spawn_local(async move {
+            let window = weak
+                .unwrap()
+                .window()
+                .winit_window()
+                .await
+                .expect("the window is a winit window");
+            watch_session(hwnd(&window));
+        })
+        .expect("the event loop is available");
+    }
+
     fn stop(&self) {
         slint::quit_event_loop().expect("the event loop runs");
     }
@@ -456,6 +482,8 @@ thread_local! {
     static RESUMED: Callback = const { RefCell::new(None) };
     /// The callback of `watch_network`, for the same reason.
     static NETWORK_RETURNED: Callback = const { RefCell::new(None) };
+    /// The callback of `watch_session_end`.
+    static SESSION_ENDED: Callback = const { RefCell::new(None) };
 }
 
 type Callback = RefCell<Option<Box<dyn Fn()>>>;
@@ -492,6 +520,12 @@ unsafe extern "system" fn connectivity_changed(
     if access && !had_access {
         call_from_event_loop(&NETWORK_RETURNED);
     }
+}
+
+/// The folder of the files of this version, whether it exists or not.
+fn version_folder() -> PathBuf {
+    let app_data = env::var_os("APPDATA").expect("Windows sets APPDATA");
+    PathBuf::from(app_data).join(VERSION_NAME)
 }
 
 /// The time between the origin of the clock of Windows and the Unix one.
@@ -687,6 +721,35 @@ fn watch_screens(hwnd: HWND) {
     ) -> LRESULT {
         if message == WM_DISPLAYCHANGE {
             call_from_event_loop(&PLACE_CHANGED);
+        }
+        unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+    }
+    assert!(
+        unsafe { SetWindowSubclass(hwnd, Some(handle_message), 0, 0) }.as_bool(),
+        "Windows lets the window handle its messages"
+    );
+}
+
+/// Runs the callback of `watch_session_end` when Windows ends the session.
+fn watch_session(hwnd: HWND) {
+    unsafe extern "system" fn handle_message(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        // Without wparam, the end of the session is canceled. With
+        // ENDSESSION_CLOSEAPP, an installer closes the application, and the
+        // session goes on.
+        if message == WM_ENDSESSION && wparam.0 != 0 && lparam.0 as u32 & ENDSESSION_CLOSEAPP == 0 {
+            // At once: Windows can stop the process after this message.
+            SESSION_ENDED.with_borrow(|ended| {
+                if let Some(ended) = ended {
+                    ended();
+                }
+            });
         }
         unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
     }
