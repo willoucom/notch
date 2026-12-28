@@ -1,6 +1,6 @@
 # Options
 
-The options are the settings of the application that the user chooses, and the settings file that keeps them. There are three options: the theme; the automatic start, which starts the application when the user opens their Windows session; the permanent reduction, which keeps the [island](island.md) reduced. The specs of the domains add the settings of the domains. They rely on the [application](app.md), on the [island](island.md), on the [panel](panel.md) and on the [design system](../../design-system/README.md).
+The options are the settings of the application that the user chooses, and the settings file that keeps them. There are three options: the theme; the automatic start, which starts the application when the user opens their Windows session; the permanent reduction, which keeps the [island](island.md) reduced. The specs of the domains add the settings of the domains, and the [update](update.md) adds its group box. They rely on the [application](app.md), on the [island](island.md), on the [panel](panel.md), on the update and on the [design system](../../design-system/README.md).
 
 ## Decisions
 
@@ -40,7 +40,7 @@ The options are the settings of the application that the user chooses, and the s
 
 ## Display
 
-- **A1.** The options shall be group boxes of the design system, in this order: `Theme`, which contains one combo box; `Startup`, which contains one switch, with the text `Start with Windows`; `Island`, which contains one switch, with the text `Reduced island`; the group boxes that the specs of the domains add. Verification: T1.
+- **A1.** The options shall be group boxes of the design system, in this order: `Theme`, which contains one combo box; `Startup`, which contains one switch, with the text `Start with Windows`; `Island`, which contains one switch, with the text `Reduced island`; the group boxes that the specs of the domains add; the group box that the update adds. Verification: T1.
 - **A2.** The combo box shall have four items, in this order: `Auto`, `Light`, `Dark`, `Black`. Verification: T1.
 - **A3.** The combo box shall have the item of the chosen theme selected. Verification: T1, T2, T3, T4, T5.
 - **A4.** The switch `Start with Windows` shall have the state of the automatic start: on or off. Verification: T8, T9, T10, T11.
