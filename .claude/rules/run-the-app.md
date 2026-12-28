@@ -18,4 +18,4 @@ The mutex of each version, `Local\Notch-dev` for the development version and `Lo
 
 Each start writes the startup entry of its version, or deletes it when the automatic start is off: after a check of the development version, delete the value `Notch-dev` of `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, unless it was there before.
 
-A check of what the screen shows is done on the user's screen, with their agreement.
+A check of what the screen shows is done on the user's screen, with their agreement. T3 Code stops the programs that an agent has started, soon after the end of its turn: to leave the app open for the user, start it through the Windows Explorer, with `explorer.exe E:\path\to\app\target\debug\notch.exe`.
