@@ -9,7 +9,7 @@ use bench::{
     open_list, open_options, panel, select_item, selected_item, set_app_mode, switch_is_on,
     switches, theme,
 };
-use i_slint_backend_testing::AccessibleRole;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::language::ColorScheme;
 
 /// The texts of the switches.
@@ -46,11 +46,25 @@ fn t1_the_options_are_the_group_boxes_of_the_theme_of_the_startup_and_of_the_isl
 
     assert_eq!(theme(&island), "dark");
     open_options(&island);
-    let group_boxes = panel(&island)
+    let mut group_boxes = panel(&island)
         .unwrap()
         .query_descendants()
         .match_accessible_role(AccessibleRole::Groupbox)
         .find_all();
+    // The order of the design system: alternately in the left column and in
+    // the right one, each from top to bottom.
+    let x = |group_box: &ElementHandle| group_box.absolute_position().x;
+    let y = |group_box: &ElementHandle| group_box.absolute_position().y;
+    group_boxes.sort_by(|a, b| y(a).total_cmp(&y(b)));
+    let left_edge = group_boxes.iter().map(x).fold(f32::INFINITY, f32::min);
+    let (left, right): (Vec<_>, Vec<_>) = group_boxes
+        .into_iter()
+        .partition(|group_box| x(group_box) == left_edge);
+    let group_boxes: Vec<_> = left
+        .into_iter()
+        .zip(right)
+        .flat_map(|(left, right)| [left, right])
+        .collect();
     assert_eq!(labels(&group_boxes)[..3], ["Theme", "Startup", "Island"]);
     let in_group_box = group_boxes[0]
         .query_descendants()
