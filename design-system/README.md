@@ -17,7 +17,7 @@ The colors of the `Palette` of the Fluent style of Slint, in the current theme, 
 | Color | Use |
 | --- | --- |
 | Surface color | the background of the island, of the panel and of the notification |
-| `Palette.foreground` | every text outside the controls; the icon of a counter of the island; the icon of a home block |
+| `Palette.foreground` | every text outside the controls; the icon of a counter of the island; the icon of a home block; at the opacity 10 %, the background of the email item, of the event item and of the ticket under the pointer |
 | `Palette.border` | the border of the notification |
 | `Palette.accent-background` | the background of the selected tab |
 | `Palette.accent-foreground` | the icon and the title of the selected tab |
@@ -136,7 +136,8 @@ The email item is the summary of a received email, displayed in a tab of the pan
 | --- | --- |
 | Width | the width of its column; in a home block, the width of the home block |
 | Height | 56 epx |
-| Background | none |
+| Background | under the pointer: `Palette.foreground` at the opacity 10 %, over the whole email item, corners 0; otherwise: none |
+| Pointer | over the whole email item: the hand of Windows for links |
 | Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the item colors |
 | Padding | top and bottom: 8 epx; left: 8 epx from the bar; right: 8 epx |
 | First line | on the left, the subject, aligned to the left; on the right, the date, aligned to the right, displayed in full. The subject takes the width that the date leaves, 8 epx from it |
@@ -157,7 +158,8 @@ The event item is the summary of an event of a calendar, displayed in a tab of t
 | --- | --- |
 | Width | the width of the content of the tab; in a home block, the width of the home block |
 | Height | 56 epx |
-| Background | none |
+| Background | under the pointer: `Palette.foreground` at the opacity 10 %, over the whole event item, corners 0; otherwise: none |
+| Pointer | over the whole event item: the hand of Windows for links |
 | Bar | on the left edge, 4 epx wide, over the whole height, corners 0, in one of the item colors |
 | Padding | top and bottom: 8 epx; left: 8 epx from the bar; right: 8 epx |
 | First line | on the left, the title, aligned to the left; on the right, the time left before the event, aligned to the right, displayed in full. The title takes the width that the time left leaves, 8 epx from it |
@@ -197,8 +199,9 @@ The kanban is a group of tickets sorted into three columns, displayed in a tab o
 | --- | --- |
 | Width | the width of the column, minus 14 epx on the right, the place of the scroll bar; in a home block, the width of the home block |
 | Height | 56 epx |
-| Background | none |
-| Padding | top and bottom: 8 epx; left and right: 0 |
+| Background | under the pointer: `Palette.foreground` at the opacity 10 %, over the whole ticket, corners 0; otherwise: none |
+| Pointer | over the whole ticket: the hand of Windows for links |
+| Padding | 8 epx |
 | First line | the title, aligned to the left, over the whole width |
 | Second line | on the left, the number, aligned to the left, displayed in full; on the right, the name of the board, aligned to the right. The board takes the width that the number leaves, 8 epx from it |
 
