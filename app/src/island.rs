@@ -8,6 +8,7 @@ use slint::{
 use crate::{
     IslandWindow, Screen, System,
     calendar::{self, CalendarDomain},
+    code_review::{self, CodeReviewDomain},
     email::{self, EmailDomain},
     format, log,
     notifier::Notifier,
@@ -21,6 +22,7 @@ pub fn start(
     system: Rc<dyn System>,
     email_sources: Vec<Rc<dyn email::DataSource>>,
     calendar_sources: Vec<Rc<dyn calendar::DataSource>>,
+    code_review_sources: Vec<Rc<dyn code_review::DataSource>>,
     releases: Rc<dyn Releases>,
 ) -> Result<Option<IslandWindow>, PlatformError> {
     log::watch_panics(&*system);
@@ -38,7 +40,8 @@ pub fn start(
     let notifier = Notifier::new(&island, notification, system.clone());
     let email = email::start(&island, notifier.clone(), system.clone(), email_sources);
     let calendar = calendar::start(&island, options, notifier, system.clone(), calendar_sources);
-    watch_checks(&email, &calendar, &*system);
+    let code_review = code_review::start(&island, system.clone(), code_review_sources);
+    watch_checks(&email, &calendar, &code_review, &*system);
     update_time(&island, email, calendar, system.clone());
 
     let weak = island.as_weak();
@@ -123,12 +126,21 @@ fn close_list(island: &IslandWindow) {
 
 /// Runs a check of each domain when the computer resumes from sleep and when the
 /// network returns.
-fn watch_checks(email: &Rc<EmailDomain>, calendar: &Rc<CalendarDomain>, system: &dyn System) {
+fn watch_checks(
+    email: &Rc<EmailDomain>,
+    calendar: &Rc<CalendarDomain>,
+    code_review: &Rc<CodeReviewDomain>,
+    system: &dyn System,
+) {
     let (email, calendar) = (Rc::downgrade(email), Rc::downgrade(calendar));
+    let code_review = Rc::downgrade(code_review);
     let check = move || {
-        if let (Some(email), Some(calendar)) = (email.upgrade(), calendar.upgrade()) {
+        if let (Some(email), Some(calendar), Some(code_review)) =
+            (email.upgrade(), calendar.upgrade(), code_review.upgrade())
+        {
             email.check();
             calendar.check();
+            code_review.check();
         }
     };
     system.watch_resume(Box::new(check.clone()));

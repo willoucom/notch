@@ -32,7 +32,7 @@ pub struct SignIn {
 /// What gives access to an account.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Access {
-    /// For a data source of Google.
+    /// For a data source of Google or of GitHub.
     RefreshToken(String),
     /// For a data source of Microsoft: the identifier that Windows gives to the
     /// account.

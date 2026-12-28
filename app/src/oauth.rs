@@ -1,5 +1,5 @@
-//! The OAuth access of the application to the data sources of Google, and what
-//! the clients of the APIs of all the data sources share.
+//! The OAuth access of the application to the data sources of Google and of
+//! GitHub, and what the clients of the APIs of all the data sources share.
 
 use std::{
     collections::HashMap,
@@ -10,12 +10,14 @@ use std::{
 };
 
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, RequestTokenError, Scope,
-    TokenResponse, TokenUrl,
-    basic::{BasicClient, BasicErrorResponseType},
+    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, DeviceAuthorizationUrl,
+    DeviceCodeErrorResponseType, EndpointNotSet, EndpointSet, HttpClientError, HttpRequest,
+    HttpResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken,
+    RequestTokenError, Scope, StandardDeviceAuthorizationResponse, SyncHttpClient, TokenResponse,
+    TokenUrl,
+    basic::{BasicClient, BasicErrorResponseType, BasicTokenResponse},
 };
-use reqwest::{IntoUrl, Url, blocking::Client, redirect::Policy};
+use reqwest::{IntoUrl, StatusCode, Url, blocking::Client, redirect::Policy};
 use serde_json::Value;
 
 use crate::{SignIn, credentials::Access};
@@ -154,6 +156,120 @@ impl Provider {
     }
 }
 
+/// The OAuth client of the application for GitHub, and what it asks of it.
+pub struct DeviceProvider {
+    client_id: &'static str,
+    device_authorization_url: &'static str,
+    token_url: &'static str,
+    scopes: &'static [&'static str],
+}
+
+/// The answer of the user on the sign-in page of the device flow.
+pub enum Answer {
+    Accepted(Tokens),
+    Declined,
+}
+
+type DeviceClient =
+    BasicClient<EndpointNotSet, EndpointSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
+
+impl DeviceProvider {
+    /// GitHub, asked for the access `scopes`.
+    pub const fn github(scopes: &'static [&'static str]) -> Self {
+        Self {
+            client_id: env!("NOTCH_GITHUB_CLIENT_ID"),
+            device_authorization_url: "https://github.com/login/device/code",
+            token_url: "https://github.com/login/oauth/access_token",
+            scopes,
+        }
+    }
+
+    /// A new code for one sign-in, or `None` when GitHub does not give it.
+    pub fn sign_in_code(&self, http: &Client) -> Option<StandardDeviceAuthorizationResponse> {
+        let scopes = self.scopes.iter().map(|scope| Scope::new((*scope).into()));
+        self.client()
+            .exchange_device_code()
+            .add_scopes(scopes)
+            .request(&with_error_status(http))
+            .ok()
+    }
+
+    /// Waits for the user to answer on the sign-in page with this code. Returns
+    /// `None` when they do not answer in time, or when the tokens cannot be
+    /// obtained.
+    pub fn wait_for_answer(
+        &self,
+        http: &Client,
+        code: &StandardDeviceAuthorizationResponse,
+    ) -> Option<Answer> {
+        let answer = self.client().exchange_device_access_token(code).request(
+            &with_error_status(http),
+            thread::sleep,
+            None,
+        );
+        match answer {
+            Ok(answer) => Some(Answer::Accepted(tokens(&answer)?)),
+            Err(RequestTokenError::ServerResponse(answer))
+                if *answer.error() == DeviceCodeErrorResponseType::AccessDenied =>
+            {
+                Some(Answer::Declined)
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// New tokens, from the refresh token of an accepted sign-in, which GitHub
+    /// then no longer accepts.
+    pub fn renew(&self, http: &Client, refresh_token: &str) -> Result<Tokens, RenewalError> {
+        let answer = self
+            .client()
+            .exchange_refresh_token(&RefreshToken::new(refresh_token.into()))
+            .request(&with_error_status(http));
+        match answer {
+            Ok(answer) => tokens(&answer).ok_or(RenewalError::Failed),
+            Err(RequestTokenError::ServerResponse(answer))
+                // GitHub gives the second one for a sign-in that the user has
+                // revoked.
+                if ["bad_refresh_token", "incorrect_client_credentials"]
+                    .contains(&answer.error().as_ref()) =>
+            {
+                Err(RenewalError::Refused)
+            }
+            Err(_) => Err(RenewalError::Failed),
+        }
+    }
+
+    fn client(&self) -> DeviceClient {
+        BasicClient::new(ClientId::new(self.client_id.into()))
+            .set_device_authorization_url(
+                DeviceAuthorizationUrl::new(self.device_authorization_url.into())
+                    .expect("the device authorization URL is valid"),
+            )
+            .set_token_uri(TokenUrl::new(self.token_url.into()).expect("the token URL is valid"))
+    }
+}
+
+/// The client `http`, which gives the errors of OAuth the status that `oauth2`
+/// expects: GitHub sends them with the status 200. A failure of the server is an
+/// error of the client, after which `oauth2` goes on waiting for the answer of
+/// the user.
+fn with_error_status(
+    http: &Client,
+) -> impl Fn(HttpRequest) -> Result<HttpResponse, HttpClientError<reqwest::Error>> {
+    move |request| {
+        let mut response = http.call(request)?;
+        if response.status().is_server_error() {
+            return Err(HttpClientError::Other(response.status().to_string()));
+        }
+        let is_error = serde_json::from_slice::<Value>(response.body())
+            .is_ok_and(|answer| answer.get("error").is_some());
+        if is_error {
+            *response.status_mut() = StatusCode::BAD_REQUEST;
+        }
+        Ok(response)
+    }
+}
+
 /// The parameters of a sign-in page of Google, for the account of this address,
 /// or for the one that the user chooses.
 pub fn google_parameters(address: Option<&str>) -> Vec<(&'static str, &str)> {
@@ -194,17 +310,22 @@ pub fn http_client() -> Client {
         .expect("the HTTP client is created")
 }
 
+/// The tokens of this answer, or `None` when it has no refresh token.
+fn tokens(answer: &BasicTokenResponse) -> Option<Tokens> {
+    Some(Tokens {
+        access_token: answer.access_token().secret().clone(),
+        refresh_token: answer.refresh_token()?.secret().clone(),
+    })
+}
+
 /// The tokens that the code of an accepted sign-in gives, if they are obtained.
 fn exchange(client: &ProviderClient, code: String, verifier: PkceCodeVerifier) -> Option<Tokens> {
-    let tokens = client
+    let answer = client
         .exchange_code(AuthorizationCode::new(code))
         .set_pkce_verifier(verifier)
         .request(&http_client())
         .ok()?;
-    Some(Tokens {
-        access_token: tokens.access_token().secret().clone(),
-        refresh_token: tokens.refresh_token()?.secret().clone(),
-    })
+    tokens(&answer)
 }
 
 /// Waits for the browser to come back from the sign-in page, and returns the

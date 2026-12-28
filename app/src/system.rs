@@ -50,8 +50,11 @@ pub trait System {
     fn delete_sign_in(&self, source: &str, address: &str);
     /// Opens the URL in the default browser.
     fn open_in_browser(&self, url: &str);
+    /// Puts the text in the clipboard of Windows.
+    fn copy_to_clipboard(&self, text: &str);
     /// Places the island at the top of the main screen, and keeps it there when
-    /// the screens change, out of the taskbar and of Alt+Tab.
+    /// the screens change, out of the taskbar and of Alt+Tab. Gives it the
+    /// height of the main screen.
     fn place(&self, island: &IslandWindow);
     /// Reduces the window to the island while the panel is not displayed:
     /// outside the island, the pointer reaches the windows behind.

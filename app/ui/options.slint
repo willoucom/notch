@@ -3,6 +3,7 @@
 import { ComboBox, Palette, Switch } from "std-widgets.slint";
 import { Theme } from "@design-system";
 import { CalendarGroupBox } from "calendar.slint";
+import { CodeReviewGroupBox } from "code-review.slint";
 import { EmailGroupBox } from "email.slint";
 import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 import { UpdateGroupBox } from "update.slint";
@@ -70,6 +71,8 @@ export component Options inherits VerticalLayout {
             }
 
             EmailGroupBox { }
+
+            UpdateGroupBox { }
         }
 
         // The right column.
@@ -92,7 +95,7 @@ export component Options inherits VerticalLayout {
 
             CalendarGroupBox { }
 
-            UpdateGroupBox { }
+            CodeReviewGroupBox { }
         }
     }
 }
