@@ -7,16 +7,18 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     fs,
+    panic::{self, PanicHookInfo},
     path::{Path, PathBuf},
     process,
     rc::Rc,
+    sync::Once,
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use notch::{
-    IslandWindow, KeptSignIn, NotificationWindow, Palette, Screen, SignIn, System, Theme,
+    IslandWindow, KeptSignIn, NotificationWindow, Palette, Panicked, Screen, SignIn, System, Theme,
     calendar::{self, Calendar, GOOGLE_CALENDAR, OUTLOOK_CALENDAR, SourceEvent},
     email::{self, Email, Event, GMAIL, OUTLOOK},
     start,
@@ -70,6 +72,9 @@ pub struct Bench {
     pub stopped: Cell<bool>,
     /// The path of the file that stands in for the settings file.
     pub settings_file: PathBuf,
+    /// The path of the file that stands in for the log file.
+    pub log_file: PathBuf,
+    session_ended: RefCell<Option<Box<dyn Fn()>>>,
     /// The startup entry is present.
     pub startup_entry: Cell<bool>,
     /// The kept sign-ins, with the name of their data source.
@@ -136,8 +141,8 @@ const CHECKSUM: &str =
 
 impl Bench {
     /// No other instance; local time 2 March 2026 09:05:30; short time format
-    /// `HH:mm`; short date format `dd/MM/yyyy`; settings file and its folder
-    /// absent; startup entry absent; app mode light; no full-screen
+    /// `HH:mm`; short date format `dd/MM/yyyy`; settings file, log
+    /// file and their folders absent; startup entry absent; app mode light; no full-screen
     /// application; no kept sign-in; data sources without email, whose unread
     /// counts are 0, and without calendar, which answer the checks; version of the
     /// application `0.1.0`; no latest version; GitHub answers at once; an
@@ -159,6 +164,8 @@ impl Bench {
             panel_in_region: Cell::new(false),
             stopped: Cell::new(false),
             settings_file: folder.join("Notch").join("settings.json"),
+            log_file: folder.join("Log").join("notch.log"),
+            session_ended: RefCell::default(),
             startup_entry: Cell::new(false),
             kept_sign_ins: RefCell::default(),
             opened: RefCell::default(),
@@ -199,6 +206,11 @@ impl Bench {
     pub fn saved_settings(&self) -> serde_json::Value {
         let content = fs::read(&self.settings_file).unwrap();
         serde_json::from_slice(&content).unwrap()
+    }
+
+    /// The content of the log file.
+    pub fn log(&self) -> String {
+        fs::read_to_string(&self.log_file).unwrap()
     }
 
     /// Starts the application; `None` when it stops at once.
@@ -294,6 +306,12 @@ impl Bench {
         update_timers_and_animations();
     }
 
+    /// Windows ends the session of the user.
+    pub fn end_session(&self) {
+        let ended = self.session_ended.borrow();
+        ended.as_ref().expect("the application watches the session")();
+    }
+
     /// GitHub answers the search that waits for it, with the current data.
     pub fn answer_search(&self) {
         let (search, ended) = self.waiting_search.take().expect("a search waits");
@@ -343,6 +361,29 @@ impl System for Bench {
 
     fn settings_file(&self) -> PathBuf {
         self.settings_file.clone()
+    }
+
+    fn log_file(&self) -> PathBuf {
+        self.log_file.clone()
+    }
+
+    fn watch_panics(&self, panicked: Panicked) {
+        // The tests share the panic hook of their process: each one receives the
+        // panics of its own thread.
+        static HOOK: Once = Once::new();
+        HOOK.call_once(|| {
+            let default_hook = panic::take_hook();
+            panic::set_hook(Box::new(move |panic| {
+                PANICKED.with_borrow(|panicked| {
+                    if let Some(panicked) = panicked {
+                        panicked(panic);
+                    }
+                });
+                default_hook(panic);
+            }));
+        });
+        let time = self.local_time.get();
+        PANICKED.set(Some(Box::new(move |panic| panicked(time, panic))));
     }
 
     fn write_startup_entry(&self) {
@@ -421,9 +462,20 @@ impl System for Bench {
         self.network_returned.replace(Some(returned));
     }
 
+    fn watch_session_end(&self, _: &IslandWindow, ended: Box<dyn Fn()>) {
+        self.session_ended.replace(Some(ended));
+    }
+
     fn stop(&self) {
         self.stopped.set(true);
     }
+}
+
+/// What the running test calls with each panic of its thread.
+type ThreadPanicked = Box<dyn Fn(&PanicHookInfo)>;
+
+thread_local! {
+    static PANICKED: RefCell<Option<ThreadPanicked>> = const { RefCell::new(None) };
 }
 
 /// The URL of the sign-in page of this data source, for this address when there is
