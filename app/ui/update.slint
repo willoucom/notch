@@ -1,0 +1,41 @@
+// What the update, described in `specs/structural/update.md`, displays.
+
+import { Button } from "std-widgets.slint";
+import { ColumnGroupBox, DefaultSize } from "group-box.slint";
+
+// The states of the update.
+export enum UpdateState {
+    ready,
+    searching,
+    up-to-date,
+    failed,
+}
+
+export global UpdateDisplay {
+    // The version of the application.
+    in property <string> version;
+    // Whether the application is a published version.
+    in property <bool> published;
+    in-out property <UpdateState> state;
+
+    // The user clicks the button of the update.
+    callback search();
+}
+
+// The group box that the update adds to the options.
+export component UpdateGroupBox inherits ColumnGroupBox {
+    title: "Version \{UpdateDisplay.version}";
+
+    DefaultSize {
+        Button {
+            text: UpdateDisplay.state == UpdateState.searching ? "Checking…"
+                : UpdateDisplay.state == UpdateState.up-to-date ? "Up to date"
+                : UpdateDisplay.state == UpdateState.failed ? "Update failed"
+                : "Check for updates";
+            enabled: UpdateDisplay.published && UpdateDisplay.state != UpdateState.searching;
+            clicked => {
+                UpdateDisplay.search();
+            }
+        }
+    }
+}

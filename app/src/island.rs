@@ -54,6 +54,7 @@ pub fn start(
         let island = weak.unwrap();
         if !displayed {
             close_list(&island);
+            update::close_panel(&island);
         }
         displaying.set_region(&island, displayed);
     });
@@ -89,7 +90,7 @@ pub fn start(
 
     island.show()?;
     system.place(&island);
-    update::start(releases);
+    update::start(&island, releases);
     Ok(Some(island))
 }
 
