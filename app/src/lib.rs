@@ -8,6 +8,7 @@
 //! `specs/domain/code-review.md`.
 
 pub mod calendar;
+#[path = "code-review/mod.rs"]
 pub mod code_review;
 mod credentials;
 mod display;
