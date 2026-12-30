@@ -3,7 +3,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    sync::{Mutex, mpsc},
+    sync::mpsc,
     thread,
     time::SystemTime,
 };
@@ -12,19 +12,19 @@ use chrono::DateTime;
 use reqwest::{StatusCode, blocking::Client, header::USER_AGENT};
 use serde_json::{Value, json};
 
-use super::{Check, Comment, DataSource, Event, PullRequest, SignInCode, Thread};
+use super::{Check, Comment, DataSource, Event, GitHubSource, PullRequest, SignInCode, Thread};
 use crate::{
     Access, SignIn,
-    oauth::{Answer, DeviceProvider, RenewalError, Tokens, http_client},
+    oauth::{AccessTokens, Answer, DeviceProvider, RenewalError, Tokens, http_client},
 };
 
 /// The name of this data source, in the options and in the names of the
 /// credentials.
 pub const NAME: &str = "GitHub";
 
-/// GitHub, asked for the pull requests, for the teams of the user and for a
-/// refresh token. It has no scope that only reads the private repositories.
-const PROVIDER: DeviceProvider = DeviceProvider::github(&["repo", "read:org", "offline_access"]);
+/// What gives access to the pull requests, to the teams of the user and to a
+/// refresh token. GitHub has no scope that only reads the private repositories.
+const SCOPES: &[&str] = &["repo", "read:org", "offline_access"];
 
 const API: &str = "https://api.github.com/graphql";
 
@@ -35,9 +35,7 @@ const SEARCH_LIMIT: u64 = 1000;
 /// request that asks for too much.
 const PULL_REQUESTS_PER_REQUEST: usize = 10;
 
-/// The access tokens, by the refresh token that gave them and by the one that
-/// GitHub gave with them.
-static ACCESS_TOKENS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+static ACCESS_TOKENS: AccessTokens = AccessTokens::new();
 
 /// GitHub itself, through its API.
 pub struct GitHub;
@@ -51,35 +49,6 @@ impl DataSource for GitHub {
         PROVIDED.set(Some(provided));
     }
 
-    fn ask_for_sign_in_code(&self) {
-        thread::spawn(|| {
-            let http = http_client();
-            let Some(code) = PROVIDER.sign_in_code(&http) else {
-                return;
-            };
-            let text = code.user_code().secret().clone();
-            provide(Event::CodeProvided(SignInCode {
-                text: text.clone(),
-                page: code.verification_uri().to_string(),
-                validity: code.expires_in(),
-            }));
-            match PROVIDER.wait_for_answer(&http, &code) {
-                Some(Answer::Accepted(tokens)) => {
-                    if let Some(address) = login(&http, &tokens.access_token) {
-                        let sign_in = sign_in(address, &tokens);
-                        access_tokens().insert(tokens.refresh_token, tokens.access_token);
-                        provide(Event::Accepted {
-                            code: text,
-                            sign_in,
-                        });
-                    }
-                }
-                Some(Answer::Declined) => provide(Event::Declined { code: text }),
-                None => {}
-            }
-        });
-    }
-
     fn check(&self, sign_in: &SignIn, check: Check) {
         let sign_in = sign_in.clone();
         thread::spawn(move || match pull_requests(&http_client(), &sign_in) {
@@ -90,6 +59,38 @@ impl DataSource for GitHub {
             }),
             Err(RenewalError::Refused) => provide(Event::Refused { sign_in, check }),
             Err(RenewalError::Failed) => {}
+        });
+    }
+}
+
+impl GitHubSource for GitHub {
+    fn ask_for_sign_in_code(&self) {
+        thread::spawn(|| {
+            let http = http_client();
+            let provider = DeviceProvider::github(SCOPES);
+            let Ok(code) = provider.sign_in_code(&http) else {
+                return;
+            };
+            let text = code.user_code().secret().clone();
+            provide(Event::CodeProvided(SignInCode {
+                text: text.clone(),
+                page: code.verification_uri().to_string(),
+                validity: code.expires_in(),
+            }));
+            match provider.wait_for_answer(&http, &code) {
+                Some(Answer::Accepted(tokens)) => {
+                    if let Some(address) = login(&http, &tokens.access_token) {
+                        let sign_in = sign_in(address, &tokens);
+                        ACCESS_TOKENS.add(tokens);
+                        provide(Event::Accepted {
+                            code: text,
+                            sign_in,
+                        });
+                    }
+                }
+                Some(Answer::Declined) => provide(Event::Declined { code: text }),
+                None => {}
+            }
         });
     }
 }
@@ -120,12 +121,6 @@ fn sign_in(address: String, tokens: &Tokens) -> SignIn {
     }
 }
 
-fn access_tokens() -> impl std::ops::DerefMut<Target = BTreeMap<String, String>> {
-    ACCESS_TOKENS
-        .lock()
-        .expect("no thread panics with the access tokens")
-}
-
 /// The access token of this kept sign-in, renewed when there is none, or only
 /// the one that GitHub has refused.
 fn access_token(
@@ -136,23 +131,14 @@ fn access_token(
     let Access::RefreshToken(refresh_token) = &kept.access else {
         unreachable!("a sign-in to GitHub is a refresh token");
     };
-    // Held during the renewal: two checks can overlap, and GitHub accepts a
-    // refresh token only once.
-    let mut access_tokens = access_tokens();
-    if let Some(known) = access_tokens.get(refresh_token)
-        && refused != Some(known)
-    {
-        return Ok(known.clone());
-    }
-    let tokens = PROVIDER.renew(http, refresh_token)?;
-    let renewed = sign_in(kept.address.clone(), &tokens);
-    if !keep(kept.clone(), renewed) {
-        return Err(RenewalError::Failed);
-    }
-    access_tokens.retain(|_, known| refused != Some(known));
-    access_tokens.insert(refresh_token.clone(), tokens.access_token.clone());
-    access_tokens.insert(tokens.refresh_token, tokens.access_token.clone());
-    Ok(tokens.access_token)
+    ACCESS_TOKENS.get(refresh_token, refused, || {
+        let tokens = DeviceProvider::github(SCOPES).renew(http, refresh_token)?;
+        if keep(kept.clone(), sign_in(kept.address.clone(), &tokens)) {
+            Ok(tokens)
+        } else {
+            Err(RenewalError::Failed)
+        }
+    })
 }
 
 /// Waits for the domain to keep the renewed sign-in in place of the previous

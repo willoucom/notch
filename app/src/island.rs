@@ -22,7 +22,8 @@ pub fn start(
     system: Rc<dyn System>,
     email_sources: Vec<Rc<dyn email::DataSource>>,
     calendar_sources: Vec<Rc<dyn calendar::DataSource>>,
-    code_review_sources: Vec<Rc<dyn code_review::DataSource>>,
+    github: Rc<dyn code_review::GitHubSource>,
+    gitlab: Rc<dyn code_review::GitLabSource>,
     releases: Rc<dyn Releases>,
 ) -> Result<Option<IslandWindow>, PlatformError> {
     log::watch_panics(&*system);
@@ -40,7 +41,7 @@ pub fn start(
     let notifier = Notifier::new(&island, notification, system.clone());
     let email = email::start(&island, notifier.clone(), system.clone(), email_sources);
     let calendar = calendar::start(&island, options, notifier, system.clone(), calendar_sources);
-    let code_review = code_review::start(&island, system.clone(), code_review_sources);
+    let code_review = code_review::start(&island, system.clone(), github, gitlab);
     watch_checks(&email, &calendar, &code_review, &*system);
     update_time(&island, email, calendar, system.clone());
 

@@ -1,8 +1,8 @@
 // What the code review domain, described in `specs/domain/code-review.md`,
 // displays.
 
-import { Button } from "std-widgets.slint";
-import { Kanban, Ticket } from "@design-system";
+import { Button, LineEdit } from "std-widgets.slint";
+import { Body, Kanban, Ticket } from "@design-system";
 import { ColumnGroupBox, DefaultSize } from "group-box.slint";
 
 export struct CodeReviewAccount {
@@ -13,24 +13,40 @@ export struct CodeReviewAccount {
     connected: bool,
 }
 
-export global CodeReviewDisplay {
-    // The accounts, in their order.
-    in property <[CodeReviewAccount]> accounts;
-    // The Disconnected accounts, in their order.
-    in property <[CodeReviewAccount]> disconnected-accounts;
-    // The Pending sign-in code, or an empty text when there is none.
-    in property <string> sign-in-code;
-    // The tickets of each column, in their order.
-    in property <[Ticket]> feedback-to-address;
-    in property <[Ticket]> approved-ready-to-merge;
-    in property <[Ticket]> waiting;
-    in property <[Ticket]> updated-since-your-feedback;
-    in property <[Ticket]> to-review;
-    in property <[Ticket]> waiting-for-author;
-    out property <string> empty-text: "No pull request";
+// The tickets of each column of a kanban, in their order.
+export struct KanbanTickets {
+    first: [Ticket],
+    second: [Ticket],
+    third: [Ticket],
+}
 
-    // The user adds an account, or signs in again to a Disconnected one.
-    callback sign-in(data-source: string);
+export global CodeReviewDisplay {
+    // The accounts of each data source, in their order.
+    in property <[CodeReviewAccount]> github-accounts;
+    in property <[CodeReviewAccount]> gitlab-accounts;
+    // The Disconnected accounts of each data source, in their order.
+    in property <[CodeReviewAccount]> disconnected-github-accounts;
+    in property <[CodeReviewAccount]> disconnected-gitlab-accounts;
+    // The Pending sign-in code of each data source, or an empty text when it has
+    // none.
+    in property <string> github-sign-in-code;
+    in property <string> gitlab-sign-in-code;
+    // What the user enters to add an account of an instance of GitLab.
+    in-out property <string> entered-address;
+    in-out property <string> entered-secret;
+    // The failure text of the last addition to GitLab, or an empty text when it
+    // has not failed.
+    in property <string> failure;
+    in property <KanbanTickets> my-github-tickets;
+    in property <KanbanTickets> others-github-tickets;
+    in property <KanbanTickets> my-gitlab-tickets;
+    in property <KanbanTickets> others-gitlab-tickets;
+
+    callback add-github-account();
+    callback add-gitlab-com-account();
+    callback add-with-token();
+    callback add-with-application-id();
+    callback sign-in-again(data-source: string, address: string);
     callback remove-account(data-source: string, address: string);
     callback copy-code(code: string);
     callback open-pull-request(link: string);
@@ -41,81 +57,156 @@ component SignInAgainButton inherits DefaultSize {
     in property <CodeReviewAccount> account;
 
     Button {
-        text: "Sign in again to GitHub as \{root.account.address}";
+        text: "Sign in again to \{root.account.data-source} as \{root.account.address}";
         clicked => {
-            CodeReviewDisplay.sign-in(root.account.data-source);
+            CodeReviewDisplay.sign-in-again(root.account.data-source, root.account.address);
         }
     }
 }
 
-// The group box that the code review domain adds to the options.
+// The buttons of an account in the options.
+component AccountButtons inherits VerticalLayout {
+    in property <CodeReviewAccount> account;
+
+    spacing: 12px;
+
+    DefaultSize {
+        Button {
+            text: "Remove \{root.account.address} (\{root.account.data-source})";
+            clicked => {
+                CodeReviewDisplay.remove-account(root.account.data-source, root.account.address);
+            }
+        }
+    }
+
+    if !root.account.connected: SignInAgainButton {
+        account: root.account;
+    }
+}
+
+// The button of the Pending sign-in code.
+component CodeButton inherits DefaultSize {
+    in property <string> code;
+
+    Button {
+        text: "Copy the code \{root.code}";
+        clicked => {
+            CodeReviewDisplay.copy-code(root.code);
+        }
+    }
+}
+
+// The group boxes that the code review domain adds to the options.
 export component CodeReviewGroupBox inherits ColumnGroupBox {
     title: "Code review";
 
-    for account in CodeReviewDisplay.accounts: VerticalLayout {
-        spacing: 12px;
-
-        DefaultSize {
-            Button {
-                text: "Remove \{account.address} (\{account.data-source})";
-                clicked => {
-                    CodeReviewDisplay.remove-account(account.data-source, account.address);
-                }
-            }
-        }
-
-        if !account.connected: SignInAgainButton {
-            account: account;
-        }
+    for account in CodeReviewDisplay.github-accounts: AccountButtons {
+        account: account;
     }
 
     DefaultSize {
         Button {
             text: "Add a GitHub account";
             clicked => {
-                CodeReviewDisplay.sign-in("GitHub");
+                CodeReviewDisplay.add-github-account();
             }
         }
     }
 
-    if CodeReviewDisplay.sign-in-code != "": DefaultSize {
-        Button {
-            text: "Copy the code \{CodeReviewDisplay.sign-in-code}";
-            clicked => {
-                CodeReviewDisplay.copy-code(CodeReviewDisplay.sign-in-code);
-            }
-        }
+    if CodeReviewDisplay.github-sign-in-code != "": CodeButton {
+        code: CodeReviewDisplay.github-sign-in-code;
     }
 }
 
-// The content of the tab that the code review domain adds to the panel.
-export component CodeReviewTab inherits VerticalLayout {
+export component GitLabGroupBox inherits ColumnGroupBox {
+    title: "GitLab";
+
+    for account in CodeReviewDisplay.gitlab-accounts: AccountButtons {
+        account: account;
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add a GitLab.com account";
+            clicked => {
+                CodeReviewDisplay.add-gitlab-com-account();
+            }
+        }
+    }
+
+    LineEdit {
+        placeholder-text: "Address of the GitLab instance";
+        text <=> CodeReviewDisplay.entered-address;
+    }
+
+    LineEdit {
+        placeholder-text: "Personal access token or application ID";
+        input-type: InputType.password;
+        text <=> CodeReviewDisplay.entered-secret;
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add with a personal access token";
+            clicked => {
+                CodeReviewDisplay.add-with-token();
+            }
+        }
+    }
+
+    DefaultSize {
+        Button {
+            text: "Add with an application ID";
+            clicked => {
+                CodeReviewDisplay.add-with-application-id();
+            }
+        }
+    }
+
+    if CodeReviewDisplay.failure != "": failure-text := Body {
+        text: CodeReviewDisplay.failure;
+    }
+
+    if CodeReviewDisplay.gitlab-sign-in-code != "": CodeButton {
+        code: CodeReviewDisplay.gitlab-sign-in-code;
+    }
+}
+
+// The content of a tab that the code review domain adds to the panel.
+component CodeReviewTab inherits VerticalLayout {
     in property <length> main-screen-height;
+    in property <[CodeReviewAccount]> disconnected-accounts;
+    // The titles of the kanbans.
+    in property <string> my-title;
+    in property <string> others-title;
+    in property <KanbanTickets> my-tickets;
+    in property <KanbanTickets> others-tickets;
+    in property <string> empty-text;
 
     alignment: start;
     spacing: 16px;
 
-    for account in CodeReviewDisplay.disconnected-accounts: SignInAgainButton {
+    for account in root.disconnected-accounts: SignInAgainButton {
         account: account;
     }
 
     Kanban {
-        title: "My pull requests";
+        title: root.my-title;
         columns: [
             {
                 title: "Feedback to address",
-                empty-text: CodeReviewDisplay.empty-text,
-                tickets: CodeReviewDisplay.feedback-to-address,
+                empty-text: root.empty-text,
+                tickets: root.my-tickets.first,
             },
             {
                 title: "Approved, ready to merge",
-                empty-text: CodeReviewDisplay.empty-text,
-                tickets: CodeReviewDisplay.approved-ready-to-merge,
+                empty-text: root.empty-text,
+                tickets: root.my-tickets.second,
             },
             {
                 title: "Waiting",
-                empty-text: CodeReviewDisplay.empty-text,
-                tickets: CodeReviewDisplay.waiting,
+                empty-text: root.empty-text,
+                tickets: root.my-tickets.third,
             },
         ];
         main-screen-height: root.main-screen-height;
@@ -125,22 +216,22 @@ export component CodeReviewTab inherits VerticalLayout {
     }
 
     Kanban {
-        title: "Others' pull requests";
+        title: root.others-title;
         columns: [
             {
                 title: "Updated since your feedback",
-                empty-text: CodeReviewDisplay.empty-text,
-                tickets: CodeReviewDisplay.updated-since-your-feedback,
+                empty-text: root.empty-text,
+                tickets: root.others-tickets.first,
             },
             {
                 title: "To review",
-                empty-text: CodeReviewDisplay.empty-text,
-                tickets: CodeReviewDisplay.to-review,
+                empty-text: root.empty-text,
+                tickets: root.others-tickets.second,
             },
             {
                 title: "Waiting for author",
-                empty-text: CodeReviewDisplay.empty-text,
-                tickets: CodeReviewDisplay.waiting-for-author,
+                empty-text: root.empty-text,
+                tickets: root.others-tickets.third,
             },
         ];
         main-screen-height: root.main-screen-height;
@@ -148,4 +239,22 @@ export component CodeReviewTab inherits VerticalLayout {
             CodeReviewDisplay.open-pull-request(link);
         }
     }
+}
+
+export component GitHubTab inherits CodeReviewTab {
+    disconnected-accounts: CodeReviewDisplay.disconnected-github-accounts;
+    my-title: "My pull requests";
+    others-title: "Others' pull requests";
+    my-tickets: CodeReviewDisplay.my-github-tickets;
+    others-tickets: CodeReviewDisplay.others-github-tickets;
+    empty-text: "No pull request";
+}
+
+export component GitLabTab inherits CodeReviewTab {
+    disconnected-accounts: CodeReviewDisplay.disconnected-gitlab-accounts;
+    my-title: "My merge requests";
+    others-title: "Others' merge requests";
+    my-tickets: CodeReviewDisplay.my-gitlab-tickets;
+    others-tickets: CodeReviewDisplay.others-gitlab-tickets;
+    empty-text: "No merge request";
 }
