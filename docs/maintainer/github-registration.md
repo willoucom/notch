@@ -22,7 +22,7 @@ Create no client secret: the device flow [does not need it](https://docs.github.
 
 ### Scopes
 
-The scopes are not registered: Notch asks for them at each sign-in, in `app/src/code_review/github.rs`, and GitHub displays them to the user.
+The scopes are not registered: Notch asks for them at each sign-in, in `app/src/code-review/github.rs`, and GitHub displays them to the user.
 
 | Scope | What it gives |
 | --- | --- |
