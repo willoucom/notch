@@ -11,8 +11,8 @@ The application is the program that displays the island and the panel. It relies
 - **D5.** The application shall have two versions: the development version, compiled with the `dev` profile of Cargo, and the production version, compiled with its `release` profile. Verification: Review.
 - **D6.** Each domain shall be a folder of `app/src/` with the name of its spec, with one file per data source. Verification: Review.
 - **D7.** The application shall send its HTTP requests with the blocking client of the `reqwest` crate. Verification: Review.
-- **D8.** The application shall obtain and renew its access to the data sources of Google and of GitHub with the `oauth2` crate, through its integration of the blocking client of `reqwest`, in `app/src/oauth.rs`. Verification: Review.
-- **D9.** The identifier of the OAuth client of the application for a data source, with its secret when the provider is Google, shall be the ones of the encrypted file of its provider in `secrets/`, decrypted with SOPS when the application is compiled. Verification: Review.
+- **D8.** The application shall obtain and renew its access to the data sources of Google, of GitHub and of GitLab with the `oauth2` crate, through its integration of the blocking client of `reqwest`, in `app/src/oauth.rs`. Verification: Review.
+- **D9.** The identifier of the OAuth client of the application for a data source, except when the user enters this identifier, with its secret when the provider is Google, shall be the ones of the encrypted file of its provider in `secrets/`, decrypted with SOPS when the application is compiled. Verification: Review.
 - **D10.** If SOPS cannot decrypt a file of `secrets/` that the application uses, then the compilation of the application shall fail. Verification: Review.
 - **D11.** The production version shall keep each sign-in of the user to a data source in a generic credential of the Credential Manager of Windows, with the name `Notch:<data source>:<address of the account>`. Verification: Review.
 - **D12.** The development version shall keep each sign-in of the user to a data source in a generic credential of the Credential Manager of Windows, with the name `Notch-dev:<data source>:<address of the account>`. Verification: Review.
@@ -44,6 +44,14 @@ The application is the program that displays the island and the panel. It relies
 - **D38.** When GitHub renews an access, the application shall keep the refresh token that GitHub gives in place of the previous one, before it uses the new access token. Verification: Review.
 - **D39.** The application shall take a kept sign-in to GitHub as refused only when GitHub answers its renewal with the error `bad_refresh_token` or `incorrect_client_credentials`. Verification: Review.
 - **D40.** The application shall sign in to GitHub with the device flow of OAuth (<https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow>). Verification: Review.
+- **D41.** The address of an account of GitLab shall be its username, followed by `@` and by the address of its instance without `https://`. Verification: Review.
+- **D42.** The application shall sign in to GitLab, except with a personal access token, with the device authorization grant flow of OAuth (<https://docs.gitlab.com/api/oauth2/#device-authorization-grant-flow>). Verification: Review.
+- **D43.** A kept sign-in to GitLab shall contain the address of its instance and, either the identifier of the OAuth client with the refresh token, or the personal access token. Verification: Review.
+- **D44.** The application shall keep the access tokens that the OAuth of GitLab gives in memory only. Verification: Review.
+- **D45.** The application shall renew its access to an account of GitLab signed in with OAuth only when it has no access token for this account, or when GitLab answers a request with the HTTP status 401. Verification: Review.
+- **D46.** When GitLab renews an access, the application shall keep the refresh token that GitLab gives in place of the previous one, before it uses the new access token. Verification: Review.
+- **D47.** The application shall take a kept sign-in to GitLab with OAuth as refused only when GitLab answers its renewal with the error `invalid_grant` or `invalid_client`. Verification: Review.
+- **D48.** The application shall take a kept sign-in to GitLab with a personal access token as refused only when GitLab answers a request with the HTTP status 401. Verification: Review.
 
 ## Function
 
