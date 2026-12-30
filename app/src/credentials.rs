@@ -37,6 +37,15 @@ pub enum Access {
     /// For a data source of Microsoft: the identifier that Windows gives to the
     /// account.
     WindowsAccount { id: String, authority: Authority },
+    /// For GitLab, signed in with an OAuth client of the instance of this
+    /// address.
+    GitLabClient {
+        instance: String,
+        client_id: String,
+        refresh_token: String,
+    },
+    /// For GitLab, a personal access token of the instance of this address.
+    GitLabToken { instance: String, token: String },
 }
 
 /// A sign-in, as the application keeps it.
@@ -80,6 +89,18 @@ pub fn write(source: &str, kept: &KeptSignIn) {
         Access::RefreshToken(token) => json!({"refresh_token": token}),
         Access::WindowsAccount { id, authority } => {
             json!({"account_id": id, "authority": authority.name()})
+        }
+        Access::GitLabClient {
+            instance,
+            client_id,
+            refresh_token,
+        } => json!({
+            "instance": instance,
+            "client_id": client_id,
+            "refresh_token": refresh_token,
+        }),
+        Access::GitLabToken { instance, token } => {
+            json!({"instance": instance, "personal_access_token": token})
         }
     };
     content["added"] = json!(added.as_millis() as u64);
@@ -129,19 +150,32 @@ fn read(source: &str, credential: &CREDENTIALW) -> Option<KeptSignIn> {
         )
     };
     let content: Value = serde_json::from_slice(&unprotect(content).ok()?).ok()?;
-    let access = match content["refresh_token"].as_str() {
-        Some(token) => Access::RefreshToken(token.into()),
-        None => Access::WindowsAccount {
-            id: content["account_id"].as_str()?.into(),
-            authority: Authority::from_name(content["authority"].as_str()?)?,
-        },
-    };
     Some(KeptSignIn {
         sign_in: SignIn {
             address: address.into(),
-            access,
+            access: read_access(&content)?,
         },
         added: UNIX_EPOCH.checked_add(Duration::from_millis(content["added"].as_u64()?))?,
+    })
+}
+
+fn read_access(content: &Value) -> Option<Access> {
+    let text = |name| content[name].as_str().map(String::from);
+    Some(match (text("instance"), text("refresh_token")) {
+        (Some(instance), Some(refresh_token)) => Access::GitLabClient {
+            instance,
+            client_id: text("client_id")?,
+            refresh_token,
+        },
+        (Some(instance), None) => Access::GitLabToken {
+            instance,
+            token: text("personal_access_token")?,
+        },
+        (None, Some(refresh_token)) => Access::RefreshToken(refresh_token),
+        (None, None) => Access::WindowsAccount {
+            id: text("account_id")?,
+            authority: Authority::from_name(&text("authority")?)?,
+        },
     })
 }
 

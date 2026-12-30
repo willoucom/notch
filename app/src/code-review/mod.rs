@@ -1,6 +1,7 @@
 //! The code review domain described in `specs/domain/code-review.md`.
 
 mod github;
+mod gitlab;
 
 use std::{
     cell::{Cell, RefCell},
@@ -10,14 +11,16 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use reqwest::Url;
 use slint::{ComponentHandle, Global, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use crate::{
-    CodeReviewAccount, CodeReviewDisplay, IslandWindow, KeptSignIn, SignIn, System, Ticket,
-    display::differs,
+    Access, CodeReviewAccount, CodeReviewDisplay, IslandWindow, KanbanTickets, KeptSignIn, SignIn,
+    System, Ticket, display::differs,
 };
 
 pub use github::{GitHub, NAME as GITHUB};
+pub use gitlab::{GitLab, NAME as GITLAB};
 
 /// The time between two checks.
 const CHECK_INTERVAL: Duration = Duration::from_secs(60);
@@ -28,7 +31,8 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(60);
 pub struct PullRequest {
     pub title: String,
     pub number: u64,
-    /// The owner and the name, separated by `/`.
+    /// The owner and the name, separated by `/`, or the full path of the project of
+    /// GitLab.
     pub repository: String,
     pub link: String,
     pub author: String,
@@ -46,7 +50,8 @@ pub struct PullRequest {
 pub struct Comment {
     pub author: String,
     pub time: SystemTime,
-    /// `None` for a comment of the conversation and for the text of a review.
+    /// `None` for a comment of the conversation, for the text of a review and for a
+    /// comment that cannot be resolved.
     pub thread: Option<Thread>,
 }
 
@@ -66,6 +71,20 @@ enum Column {
     ToReview,
     WaitingForAuthor,
 }
+
+/// The columns of the kanban of the own pull requests.
+const MINE: [Column; 3] = [
+    Column::FeedbackToAddress,
+    Column::ApprovedReadyToMerge,
+    Column::Waiting,
+];
+
+/// The columns of the kanban of the pull requests of someone else.
+const OTHERS: [Column; 3] = [
+    Column::UpdatedSinceYourFeedback,
+    Column::ToReview,
+    Column::WaitingForAuthor,
+];
 
 impl PullRequest {
     /// The column of the pull request for this user, or `None` when the known
@@ -117,10 +136,12 @@ impl PullRequest {
             .max()
     }
 
-    fn ticket(&self) -> Ticket {
+    /// The ticket of the pull request, which this data source provides.
+    fn ticket(&self, source: &str) -> Ticket {
+        let sign = if source == GITLAB { '!' } else { '#' };
         Ticket {
             title: (&self.title).into(),
-            number: format!("#{}", self.number).into(),
+            number: format!("{sign}{}", self.number).into(),
             board: (&self.repository).into(),
             url: (&self.link).into(),
         }
@@ -142,6 +163,44 @@ pub struct SignInCode {
     pub validity: Duration,
 }
 
+/// The identifier of an OAuth client of an instance of GitLab, and the address of
+/// this instance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OAuthClient {
+    pub instance: String,
+    pub id: String,
+}
+
+/// An addition to GitLab, by its place among the additions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Addition(u64);
+
+/// Why an addition to GitLab fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The address of the entered instance is not a URL that starts with
+    /// `https://`.
+    AddressRefused,
+    SecretEmpty,
+    ApplicationIdRefused,
+    TokenRefused,
+    ScopeMissing,
+    NoAnswer,
+}
+
+impl Failure {
+    fn text(self) -> &'static str {
+        match self {
+            Self::AddressRefused => "Enter an address that starts with https://",
+            Self::SecretEmpty => "Enter a token or an application ID",
+            Self::ApplicationIdRefused => "GitLab refuses this application ID",
+            Self::TokenRefused => "GitLab refuses this token",
+            Self::ScopeMissing => "This token does not have the scope read_api",
+            Self::NoAnswer => "No GitLab answers at this address",
+        }
+    }
+}
+
 /// What a data source provides.
 pub enum Event {
     CodeProvided(SignInCode),
@@ -149,6 +208,14 @@ pub enum Event {
     Accepted {
         code: String,
         sign_in: SignIn,
+    },
+    /// GitLab accepts the personal access token of this sign-in.
+    TokenAccepted(SignIn),
+    /// GitLab gives no sign-in code for this addition, or does not accept its
+    /// personal access token.
+    AdditionFailed {
+        addition: Addition,
+        failure: Failure,
     },
     /// The user declines on the sign-in page, with the sign-in code of this text.
     Declined {
@@ -181,12 +248,23 @@ pub trait DataSource {
     fn name(&self) -> &'static str;
     /// Calls `provided` with each event, in the thread of the event loop.
     fn watch(&self, provided: Box<dyn Fn(Event)>);
-    /// Asks for a new sign-in code, then for the answer of the user with it. A
-    /// request that fails provides no event.
-    fn ask_for_sign_in_code(&self);
     /// Asks for the pull requests of the account of this sign-in, for this check.
     /// A check that fails without a refusal provides no event.
     fn check(&self, sign_in: &SignIn, check: Check);
+}
+
+pub trait GitHubSource: DataSource {
+    /// Asks for a new sign-in code, then for the answer of the user with it. A
+    /// request that fails provides no event.
+    fn ask_for_sign_in_code(&self);
+}
+
+pub trait GitLabSource: DataSource {
+    /// Asks the instance of this OAuth client for a new sign-in code, then for the
+    /// answer of the user with it.
+    fn ask_for_sign_in_code(&self, client: OAuthClient, addition: Addition);
+    /// Gives this instance this personal access token.
+    fn give_token(&self, instance: String, token: String, addition: Addition);
 }
 
 struct Account {
@@ -222,24 +300,31 @@ impl Account {
 pub struct CodeReviewDomain {
     island: Weak<IslandWindow>,
     system: Rc<dyn System>,
-    sources: Vec<Rc<dyn DataSource>>,
+    github: Rc<dyn GitHubSource>,
+    gitlab: Rc<dyn GitLabSource>,
     /// In the order of their addition.
     accounts: RefCell<Vec<Account>>,
-    /// The text of the Pending sign-in code.
-    pending_code: RefCell<Option<String>>,
+    /// The name of the data source of the Pending sign-in code, and its text.
+    pending_code: RefCell<Option<(&'static str, String)>>,
     /// The end of the validity of the Pending sign-in code.
     code_end: Timer,
     next_check: Timer,
     /// The number of the checks that the code review domain has run.
     checks: Cell<u64>,
+    /// The number of the additions to GitLab since the start of the application.
+    additions: Cell<u64>,
+    /// Why the last addition to GitLab has failed, if it has.
+    failure: Cell<Option<Failure>>,
 }
 
 /// Displays the accounts of the kept sign-ins, then runs the first check.
 pub fn start(
     island: &IslandWindow,
     system: Rc<dyn System>,
-    sources: Vec<Rc<dyn DataSource>>,
+    github: Rc<dyn GitHubSource>,
+    gitlab: Rc<dyn GitLabSource>,
 ) -> Rc<CodeReviewDomain> {
+    let sources: [Rc<dyn DataSource>; 2] = [github.clone(), gitlab.clone()];
     let mut accounts: Vec<_> = sources
         .iter()
         .flat_map(|source| {
@@ -251,12 +336,15 @@ pub fn start(
     let domain = Rc::new(CodeReviewDomain {
         island: island.as_weak(),
         system,
-        sources,
+        github,
+        gitlab,
         accounts: RefCell::new(accounts),
         pending_code: RefCell::default(),
         code_end: Timer::default(),
         next_check: Timer::default(),
         checks: Cell::default(),
+        additions: Cell::default(),
+        failure: Cell::default(),
     });
     domain.watch(island);
     domain.display();
@@ -269,7 +357,15 @@ impl CodeReviewDomain {
     fn watch(self: &Rc<Self>, island: &IslandWindow) {
         let display = CodeReviewDisplay::get(island);
         let domain = self.clone();
-        display.on_sign_in(move |source| domain.source(&source).ask_for_sign_in_code());
+        display.on_add_github_account(move || domain.github.ask_for_sign_in_code());
+        let domain = self.clone();
+        display.on_add_gitlab_com_account(move || domain.ask_gitlab(gitlab::gitlab_com()));
+        let domain = self.clone();
+        display.on_add_with_token(move || domain.add_with_token());
+        let domain = self.clone();
+        display.on_add_with_application_id(move || domain.add_with_application_id());
+        let domain = self.clone();
+        display.on_sign_in_again(move |source, address| domain.sign_in_again(&source, &address));
         let domain = self.clone();
         display.on_remove_account(move |source, address| domain.remove(&source, &address));
         let domain = self.clone();
@@ -279,7 +375,8 @@ impl CodeReviewDomain {
 
         // The island keeps the domain, and not the callbacks below, which
         // nothing drops before the application stops.
-        for source in &self.sources {
+        let sources: [&dyn DataSource; 2] = [&*self.github, &*self.gitlab];
+        for source in sources {
             let (weak, name) = (Rc::downgrade(self), source.name());
             source.watch(Box::new(move |event| {
                 if let Some(domain) = weak.upgrade() {
@@ -290,11 +387,110 @@ impl CodeReviewDomain {
     }
 
     /// The data source of this name.
-    fn source(&self, name: &str) -> &Rc<dyn DataSource> {
-        let mut sources = self.sources.iter();
-        sources
-            .find(|source| source.name() == name)
-            .expect("the domain has the data source")
+    fn source(&self, name: &str) -> Rc<dyn DataSource> {
+        if name == GITLAB {
+            self.gitlab.clone()
+        } else {
+            self.github.clone()
+        }
+    }
+
+    /// Starts an addition to GitLab, which has not failed.
+    fn start_addition(&self) -> Addition {
+        self.additions.set(self.additions.get() + 1);
+        self.failure.set(None);
+        self.display();
+        Addition(self.additions.get())
+    }
+
+    /// Displays why this addition has failed, unless another one has started.
+    fn fail(&self, addition: Addition, failure: Failure) {
+        if addition.0 == self.additions.get() {
+            self.failure.set(Some(failure));
+            self.display();
+        }
+    }
+
+    /// Asks the instance of this OAuth client for a sign-in code.
+    fn ask_gitlab(&self, client: OAuthClient) {
+        let addition = self.start_addition();
+        self.gitlab.ask_for_sign_in_code(client, addition);
+    }
+
+    fn add_with_token(&self) {
+        let addition = self.start_addition();
+        match self.entry() {
+            Ok((instance, token)) => self.gitlab.give_token(instance, token, addition),
+            Err(failure) => self.fail(addition, failure),
+        }
+    }
+
+    fn add_with_application_id(&self) {
+        let addition = self.start_addition();
+        match self.entry() {
+            Ok((instance, id)) => {
+                let client = OAuthClient { instance, id };
+                self.gitlab.ask_for_sign_in_code(client, addition);
+            }
+            Err(failure) => self.fail(addition, failure),
+        }
+    }
+
+    /// The address of the entered instance and the entered secret, or why the
+    /// entry is not complete.
+    fn entry(&self) -> Result<(String, String), Failure> {
+        let (address, secret) = self
+            .island
+            .upgrade()
+            .map(|island| {
+                let display = CodeReviewDisplay::get(&island);
+                (display.get_entered_address(), display.get_entered_secret())
+            })
+            .unwrap_or_default();
+        let address = address.trim();
+        let address = address.strip_suffix('/').unwrap_or(address);
+        let instance = if address.contains("://") {
+            address.into()
+        } else {
+            format!("https://{address}")
+        };
+        if !instance.starts_with("https://") || Url::parse(&instance).is_err() {
+            return Err(Failure::AddressRefused);
+        }
+        match secret.trim() {
+            "" => Err(Failure::SecretEmpty),
+            secret => Ok((instance, secret.into())),
+        }
+    }
+
+    /// Asks for a new sign-in to this account, or opens the page of GitLab that
+    /// gives a personal access token.
+    fn sign_in_again(&self, source: &str, address: &str) {
+        let accounts = self.accounts.borrow();
+        let Some(account) = accounts.iter().find(|account| account.is(source, address)) else {
+            return;
+        };
+        let access = account.kept.sign_in.access.clone();
+        // A data source can answer at once, which changes the accounts.
+        drop(accounts);
+        match access {
+            Access::GitLabClient {
+                instance,
+                client_id: id,
+                ..
+            } => self.ask_gitlab(OAuthClient { instance, id }),
+            Access::GitLabToken { instance, .. } => {
+                self.system.open_in_browser(&format!(
+                    "{instance}/-/user_settings/personal_access_tokens?name=Notch&scopes=read_api"
+                ));
+                if let Some(island) = self.island.upgrade() {
+                    CodeReviewDisplay::get(&island).set_entered_address(instance.into());
+                }
+            }
+            Access::RefreshToken(_) | Access::WindowsAccount { .. } => {
+                self.github.ask_for_sign_in_code();
+            }
+        }
     }
 
     /// The next check.
@@ -331,14 +527,16 @@ impl CodeReviewDomain {
     /// Takes what the data source of this name provides.
     fn receive(self: &Rc<Self>, source: &'static str, event: Event) {
         match event {
-            Event::CodeProvided(code) => self.take_code(code),
+            Event::CodeProvided(code) => self.take_code(source, code),
             Event::Accepted { code, sign_in } => {
-                if self.end_code(&code) {
+                if self.end_code(source, &code) {
                     self.accept(source, sign_in);
                 }
             }
+            Event::TokenAccepted(sign_in) => self.accept(source, sign_in),
+            Event::AdditionFailed { addition, failure } => self.fail(addition, failure),
             Event::Declined { code } => {
-                self.end_code(&code);
+                self.end_code(source, &code);
             }
             Event::Renewed {
                 previous,
@@ -371,29 +569,30 @@ impl CodeReviewDomain {
         }
     }
 
-    /// Makes this sign-in code the Pending one, until the end of its validity.
-    fn take_code(self: &Rc<Self>, code: SignInCode) {
+    /// Makes this sign-in code of this data source the Pending one, until the end of
+    /// its validity.
+    fn take_code(self: &Rc<Self>, source: &'static str, code: SignInCode) {
         let weak = Rc::downgrade(self);
         let text = code.text.clone();
         self.code_end
             .start(TimerMode::SingleShot, code.validity, move || {
                 if let Some(domain) = weak.upgrade() {
-                    domain.end_code(&text);
+                    domain.end_code(source, &text);
                 }
             });
         self.system.copy_to_clipboard(&code.text);
-        self.pending_code.replace(Some(code.text));
+        self.pending_code.replace(Some((source, code.text)));
         self.display();
         self.system.open_in_browser(&code.page);
     }
 
-    /// Ends the sign-in code of this text, and returns whether it was the Pending
-    /// one.
-    fn end_code(&self, text: &str) -> bool {
+    /// Ends the sign-in code of this text, which this data source provided, and
+    /// returns whether it was the Pending one.
+    fn end_code(&self, source: &str, text: &str) -> bool {
         let was_pending = self
             .pending_code
             .borrow_mut()
-            .take_if(|pending| pending == text)
+            .take_if(|(from, pending)| *from == source && pending == text)
             .is_some();
         if was_pending {
             self.code_end.stop();
@@ -403,6 +602,13 @@ impl CodeReviewDomain {
     }
 
     fn accept(self: &Rc<Self>, source: &str, sign_in: SignIn) {
+        if source == GITLAB
+            && let Some(island) = self.island.upgrade()
+        {
+            let display = CodeReviewDisplay::get(&island);
+            display.set_entered_address("".into());
+            display.set_entered_secret("".into());
+        }
         let mut accounts = self.accounts.borrow_mut();
         let known = accounts
             .iter_mut()
@@ -425,7 +631,7 @@ impl CodeReviewDomain {
                     added: self.system.now(),
                 };
                 self.system.keep_sign_in(source, &kept);
-                let source = self.source(source).clone();
+                let source = self.source(source);
                 accounts.push(Account::new(source, kept, self.next_check()));
                 // The clock of Windows can have been set back.
                 accounts.sort_by_key(|account| account.kept.added);
@@ -467,70 +673,116 @@ impl CodeReviewDomain {
         self.display();
     }
 
-    /// Displays the accounts, the Pending sign-in code and the known pull
-    /// requests.
+    /// Displays the accounts, the Pending sign-in code, the failure text and the
+    /// known pull requests.
     fn display(&self) {
         let Some(island) = self.island.upgrade() else {
             return;
         };
         let accounts = self.accounts.borrow();
         let display = CodeReviewDisplay::get(&island);
+        let all = |source| listed_accounts(&accounts, source, |_| true);
+        let disconnected =
+            |source| listed_accounts(&accounts, source, |account| !account.connected);
 
-        let listed: Vec<_> = accounts
-            .iter()
-            .map(|account| CodeReviewAccount {
-                data_source: account.source.name().into(),
-                address: (&account.kept.sign_in.address).into(),
-                connected: account.connected,
-            })
-            .collect();
-        let disconnected: Vec<_> = listed
-            .iter()
-            .filter(|account| !account.connected)
-            .cloned()
-            .collect();
-        if differs(&display.get_accounts(), &listed) {
-            display.set_accounts(ModelRc::new(VecModel::from(listed)));
-        }
-        if differs(&display.get_disconnected_accounts(), &disconnected) {
-            display.set_disconnected_accounts(ModelRc::new(VecModel::from(disconnected)));
-        }
+        display.set_github_accounts(updated(display.get_github_accounts(), all(GITHUB)));
+        display.set_gitlab_accounts(updated(display.get_gitlab_accounts(), all(GITLAB)));
+        display.set_disconnected_github_accounts(updated(
+            display.get_disconnected_github_accounts(),
+            disconnected(GITHUB),
+        ));
+        display.set_disconnected_gitlab_accounts(updated(
+            display.get_disconnected_gitlab_accounts(),
+            disconnected(GITLAB),
+        ));
 
-        let pending_code = self.pending_code.borrow();
-        display.set_sign_in_code(pending_code.as_deref().unwrap_or_default().into());
+        let code = |source| {
+            let pending_code = self.pending_code.borrow();
+            pending_code
+                .as_ref()
+                .filter(|(from, _)| *from == source)
+                .map(|(_, text)| text.into())
+                .unwrap_or_default()
+        };
+        display.set_github_sign_in_code(code(GITHUB));
+        display.set_gitlab_sign_in_code(code(GITLAB));
+        display.set_failure(self.failure.get().map_or("", Failure::text).into());
 
-        let feedback = tickets(&accounts, Column::FeedbackToAddress);
-        if differs(&display.get_feedback_to_address(), &feedback) {
-            display.set_feedback_to_address(ModelRc::new(VecModel::from(feedback)));
-        }
-        let approved = tickets(&accounts, Column::ApprovedReadyToMerge);
-        if differs(&display.get_approved_ready_to_merge(), &approved) {
-            display.set_approved_ready_to_merge(ModelRc::new(VecModel::from(approved)));
-        }
-        let waiting = tickets(&accounts, Column::Waiting);
-        if differs(&display.get_waiting(), &waiting) {
-            display.set_waiting(ModelRc::new(VecModel::from(waiting)));
-        }
-        let updated = tickets(&accounts, Column::UpdatedSinceYourFeedback);
-        if differs(&display.get_updated_since_your_feedback(), &updated) {
-            display.set_updated_since_your_feedback(ModelRc::new(VecModel::from(updated)));
-        }
-        let to_review = tickets(&accounts, Column::ToReview);
-        if differs(&display.get_to_review(), &to_review) {
-            display.set_to_review(ModelRc::new(VecModel::from(to_review)));
-        }
-        let waiting_for_author = tickets(&accounts, Column::WaitingForAuthor);
-        if differs(&display.get_waiting_for_author(), &waiting_for_author) {
-            display.set_waiting_for_author(ModelRc::new(VecModel::from(waiting_for_author)));
-        }
+        display.set_my_github_tickets(kanban(
+            &accounts,
+            GITHUB,
+            MINE,
+            display.get_my_github_tickets(),
+        ));
+        display.set_others_github_tickets(kanban(
+            &accounts,
+            GITHUB,
+            OTHERS,
+            display.get_others_github_tickets(),
+        ));
+        display.set_my_gitlab_tickets(kanban(
+            &accounts,
+            GITLAB,
+            MINE,
+            display.get_my_gitlab_tickets(),
+        ));
+        display.set_others_gitlab_tickets(kanban(
+            &accounts,
+            GITLAB,
+            OTHERS,
+            display.get_others_gitlab_tickets(),
+        ));
     }
 }
 
-/// The tickets of the known pull requests of this column, in their order.
-fn tickets(accounts: &[Account], column: Column) -> Vec<Ticket> {
+/// The model with these rows, which is the given one when it already has them.
+fn updated<T: Clone + PartialEq + 'static>(model: ModelRc<T>, rows: Vec<T>) -> ModelRc<T> {
+    if differs(&model, &rows) {
+        ModelRc::new(VecModel::from(rows))
+    } else {
+        model
+    }
+}
+
+/// The accounts of this data source that have this property, in their order.
+fn listed_accounts(
+    accounts: &[Account],
+    source: &str,
+    property: impl Fn(&Account) -> bool,
+) -> Vec<CodeReviewAccount> {
+    accounts
+        .iter()
+        .filter(|account| account.source.name() == source && property(account))
+        .map(|account| CodeReviewAccount {
+            data_source: source.into(),
+            address: (&account.kept.sign_in.address).into(),
+            connected: account.connected,
+        })
+        .collect()
+}
+
+/// The tickets of this kanban of a data source, which has these columns and now
+/// displays the tickets `displayed`.
+fn kanban(
+    accounts: &[Account],
+    source: &str,
+    columns: [Column; 3],
+    displayed: KanbanTickets,
+) -> KanbanTickets {
+    let [first, second, third] = columns.map(|column| tickets(accounts, source, column));
+    KanbanTickets {
+        first: updated(displayed.first, first),
+        second: updated(displayed.second, second),
+        third: updated(displayed.third, third),
+    }
+}
+
+/// The tickets of the known pull requests of this column, for the accounts of this
+/// data source, in their order.
+fn tickets(accounts: &[Account], source: &str, column: Column) -> Vec<Ticket> {
     let mut pull_requests: Vec<_> = accounts
         .iter()
-        .filter(|account| account.connected)
+        .filter(|account| account.connected && account.source.name() == source)
         .flat_map(|account| {
             let user = &account.kept.sign_in.address;
             let pull_requests = account.pull_requests.iter();
@@ -544,5 +796,8 @@ fn tickets(accounts: &[Account], column: Column) -> Vec<Ticket> {
     }
     // The pull requests of the same repository keep their order.
     pull_requests.sort_by_key(|pull_request| pull_request.repository.to_lowercase());
-    pull_requests.into_iter().map(PullRequest::ticket).collect()
+    pull_requests
+        .into_iter()
+        .map(|pull_request| pull_request.ticket(source))
+        .collect()
 }

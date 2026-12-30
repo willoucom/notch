@@ -1,10 +1,11 @@
-//! The OAuth access of the application to the data sources of Google and of
-//! GitHub, and what the clients of the APIs of all the data sources share.
+//! The OAuth access of the application to the data sources of Google, of GitHub
+//! and of GitLab, and what the clients of the APIs of all the data sources share.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
+    sync::{Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
 };
@@ -156,12 +157,23 @@ impl Provider {
     }
 }
 
-/// The OAuth client of the application for GitHub, and what it asks of it.
+/// An OAuth client of GitHub or of an instance of GitLab, and what the
+/// application asks of it.
 pub struct DeviceProvider {
-    client_id: &'static str,
-    device_authorization_url: &'static str,
-    token_url: &'static str,
+    client_id: String,
+    device_authorization_url: String,
+    token_url: String,
     scopes: &'static [&'static str],
+    /// The errors with which a renewal tells that the kept sign-in has expired or
+    /// is revoked.
+    renewal_refusals: &'static [&'static str],
+}
+
+/// Why no code is given for a sign-in.
+pub enum CodeError {
+    /// The OAuth client is unknown, or cannot be used for this sign-in.
+    ClientRefused,
+    Failed,
 }
 
 /// The answer of the user on the sign-in page of the device flow.
@@ -175,23 +187,54 @@ type DeviceClient =
 
 impl DeviceProvider {
     /// GitHub, asked for the access `scopes`.
-    pub const fn github(scopes: &'static [&'static str]) -> Self {
+    pub fn github(scopes: &'static [&'static str]) -> Self {
         Self {
-            client_id: env!("NOTCH_GITHUB_CLIENT_ID"),
-            device_authorization_url: "https://github.com/login/device/code",
-            token_url: "https://github.com/login/oauth/access_token",
+            client_id: env!("NOTCH_GITHUB_CLIENT_ID").into(),
+            device_authorization_url: "https://github.com/login/device/code".into(),
+            token_url: "https://github.com/login/oauth/access_token".into(),
             scopes,
+            // GitHub gives the second one for a sign-in that the user has
+            // revoked.
+            renewal_refusals: &["bad_refresh_token", "incorrect_client_credentials"],
         }
     }
 
-    /// A new code for one sign-in, or `None` when GitHub does not give it.
-    pub fn sign_in_code(&self, http: &Client) -> Option<StandardDeviceAuthorizationResponse> {
+    /// The instance of GitLab of this address, asked for the access `scopes`
+    /// with this OAuth client.
+    pub fn gitlab(instance: &str, client_id: &str, scopes: &'static [&'static str]) -> Self {
+        Self {
+            client_id: client_id.into(),
+            device_authorization_url: format!("{instance}/oauth/authorize_device"),
+            token_url: format!("{instance}/oauth/token"),
+            scopes,
+            renewal_refusals: &["invalid_grant", "invalid_client"],
+        }
+    }
+
+    /// A new code for one sign-in.
+    pub fn sign_in_code(
+        &self,
+        http: &Client,
+    ) -> Result<StandardDeviceAuthorizationResponse, CodeError> {
         let scopes = self.scopes.iter().map(|scope| Scope::new((*scope).into()));
-        self.client()
+        let answer = self
+            .client()
             .exchange_device_code()
             .add_scopes(scopes)
-            .request(&with_error_status(http))
-            .ok()
+            .request(&with_error_status(http));
+        match answer {
+            Ok(code) => Ok(code),
+            Err(RequestTokenError::ServerResponse(answer))
+                // GitLab gives the second one for an application that does not
+                // allow the device flow, and the third one for an application
+                // that does not have the scopes.
+                if ["invalid_client", "access_denied", "invalid_scope"]
+                    .contains(&answer.error().as_ref()) =>
+            {
+                Err(CodeError::ClientRefused)
+            }
+            Err(_) => Err(CodeError::Failed),
+        }
     }
 
     /// Waits for the user to answer on the sign-in page with this code. Returns
@@ -219,7 +262,7 @@ impl DeviceProvider {
     }
 
     /// New tokens, from the refresh token of an accepted sign-in, which GitHub
-    /// then no longer accepts.
+    /// and GitLab then no longer accept.
     pub fn renew(&self, http: &Client, refresh_token: &str) -> Result<Tokens, RenewalError> {
         let answer = self
             .client()
@@ -228,10 +271,7 @@ impl DeviceProvider {
         match answer {
             Ok(answer) => tokens(&answer).ok_or(RenewalError::Failed),
             Err(RequestTokenError::ServerResponse(answer))
-                // GitHub gives the second one for a sign-in that the user has
-                // revoked.
-                if ["bad_refresh_token", "incorrect_client_credentials"]
-                    .contains(&answer.error().as_ref()) =>
+                if self.renewal_refusals.contains(&answer.error().as_ref()) =>
             {
                 Err(RenewalError::Refused)
             }
@@ -240,12 +280,57 @@ impl DeviceProvider {
     }
 
     fn client(&self) -> DeviceClient {
-        BasicClient::new(ClientId::new(self.client_id.into()))
+        BasicClient::new(ClientId::new(self.client_id.clone()))
             .set_device_authorization_url(
-                DeviceAuthorizationUrl::new(self.device_authorization_url.into())
+                DeviceAuthorizationUrl::new(self.device_authorization_url.clone())
                     .expect("the device authorization URL is valid"),
             )
-            .set_token_uri(TokenUrl::new(self.token_url.into()).expect("the token URL is valid"))
+            .set_token_uri(TokenUrl::new(self.token_url.clone()).expect("the token URL is valid"))
+    }
+}
+
+/// The access tokens of the accounts of GitHub, or of GitLab, by the refresh
+/// token that gave them and by the one given with them.
+pub struct AccessTokens(Mutex<BTreeMap<String, String>>);
+
+impl AccessTokens {
+    pub const fn new() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
+    }
+
+    pub fn add(&self, tokens: Tokens) {
+        self.lock()
+            .insert(tokens.refresh_token, tokens.access_token);
+    }
+
+    /// The access token of this refresh token. When there is none, or only the
+    /// one that the data source has refused, `renew` gives new tokens, once their
+    /// refresh token is kept in place of this one.
+    pub fn get(
+        &self,
+        refresh_token: &str,
+        refused: Option<&str>,
+        renew: impl FnOnce() -> Result<Tokens, RenewalError>,
+    ) -> Result<String, RenewalError> {
+        // Held during the renewal: two checks can overlap, and a refresh token is
+        // accepted only once.
+        let mut access_tokens = self.lock();
+        if let Some(known) = access_tokens.get(refresh_token)
+            && refused != Some(known)
+        {
+            return Ok(known.clone());
+        }
+        let tokens = renew()?;
+        access_tokens.retain(|_, known| refused != Some(known));
+        access_tokens.insert(refresh_token.into(), tokens.access_token.clone());
+        access_tokens.insert(tokens.refresh_token, tokens.access_token.clone());
+        Ok(tokens.access_token)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+        self.0
+            .lock()
+            .expect("no thread panics with the access tokens")
     }
 }
 

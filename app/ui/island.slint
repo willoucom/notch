@@ -4,13 +4,13 @@
 import { Palette } from "std-widgets.slint";
 import { Island, ItemColor, Panel, Tab, TabWidget, Theme, Ticket } from "@design-system";
 import { CalendarControl, CalendarDisplay, CalendarHomeBlock, CalendarTab, DisplayedEvent } from "calendar.slint";
-import { CodeReviewAccount, CodeReviewDisplay, CodeReviewTab } from "code-review.slint";
+import { CodeReviewAccount, CodeReviewDisplay, GitHubTab, GitLabTab, KanbanTickets } from "code-review.slint";
 import { DisconnectedMailbox, DisplayedEmail, EmailDisplay, EmailHomeBlock, EmailTab } from "email.slint";
 import { NotificationWindow } from "notification.slint";
 import { Options } from "options.slint";
 import { UpdateDisplay, UpdateState } from "update.slint";
 
-export { CalendarControl, CalendarDisplay, CodeReviewAccount, CodeReviewDisplay, DisconnectedMailbox, DisplayedEmail, DisplayedEvent, EmailDisplay, ItemColor, NotificationWindow, Palette, Theme, Ticket, UpdateDisplay, UpdateState }
+export { CalendarControl, CalendarDisplay, CodeReviewAccount, CodeReviewDisplay, DisconnectedMailbox, DisplayedEmail, DisplayedEvent, EmailDisplay, ItemColor, KanbanTickets, NotificationWindow, Palette, Theme, Ticket, UpdateDisplay, UpdateState }
 
 export component IslandWindow inherits Window {
     in property <string> clock;
@@ -32,26 +32,33 @@ export component IslandWindow inherits Window {
 
     property <bool> has-email-tab: EmailDisplay.mailboxes.length > 0;
     property <bool> has-calendar-tab: CalendarDisplay.controls.length > 0;
-    property <bool> has-code-review-tab: CodeReviewDisplay.accounts.length > 0;
+    property <bool> has-github-tab: CodeReviewDisplay.github-accounts.length > 0;
+    property <bool> has-gitlab-tab: CodeReviewDisplay.gitlab-accounts.length > 0;
     // The indexes of the tabs of the domains, after the tab of the options and
     // the tab `Home`.
     property <int> email-index: 2;
     property <int> calendar-index: self.email-index + (self.has-email-tab ? 1 : 0);
-    property <int> code-review-index: self.calendar-index + (self.has-calendar-tab ? 1 : 0);
+    property <int> github-index: self.calendar-index + (self.has-calendar-tab ? 1 : 0);
+    property <int> gitlab-index: self.github-index + (self.has-github-tab ? 1 : 0);
 
     property <Tab> options-tab: { icon: @image-url("../../assets/options.svg") };
     property <Tab> home-tab: { title: "Home", icon: @image-url("../../assets/home.svg") };
     property <Tab> email-tab: { title: "Email", icon: @image-url("../../assets/email.svg") };
     property <Tab> calendar-tab: { title: "Calendar", icon: @image-url("../../assets/calendar.svg") };
-    property <Tab> code-review-tab: { title: "GitHub PR", icon: @image-url("../../assets/kanban.svg") };
-    // The first tab and the second tab that the domains add, when there are as
-    // many.
+    property <Tab> github-tab: { title: "GitHub PR", icon: @image-url("../../assets/kanban.svg") };
+    property <Tab> gitlab-tab: { title: "GitLab MR", icon: @image-url("../../assets/kanban.svg") };
+    // The first tab, the second tab and the third tab that the domains add, when
+    // there are as many and when they do not add all of them.
     property <Tab> first-domain-tab: self.has-email-tab ? self.email-tab
-        : self.has-calendar-tab ? self.calendar-tab : self.code-review-tab;
+        : self.has-calendar-tab ? self.calendar-tab
+        : self.has-github-tab ? self.github-tab : self.gitlab-tab;
     property <Tab> second-domain-tab: self.has-email-tab && self.has-calendar-tab ? self.calendar-tab
-        : self.code-review-tab;
+        : (self.has-email-tab || self.has-calendar-tab) && self.has-github-tab ? self.github-tab
+        : self.gitlab-tab;
+    property <Tab> third-domain-tab: self.has-email-tab && self.has-calendar-tab && self.has-github-tab
+        ? self.github-tab : self.gitlab-tab;
     property <int> domain-tab-count: (self.has-email-tab ? 1 : 0) + (self.has-calendar-tab ? 1 : 0)
-        + (self.has-code-review-tab ? 1 : 0);
+        + (self.has-github-tab ? 1 : 0) + (self.has-gitlab-tab ? 1 : 0);
 
     callback panel-displayed-changed(bool);
     callback island-size-changed();
@@ -89,6 +96,12 @@ export component IslandWindow inherits Window {
 
     changed has-calendar-tab => {
         if (self.has-calendar-tab && tab-widget.current-index >= self.calendar-index) {
+            tab-widget.current-index += 1;
+        }
+    }
+
+    changed has-github-tab => {
+        if (self.has-github-tab && tab-widget.current-index >= self.github-index) {
             tab-widget.current-index += 1;
         }
     }
@@ -138,7 +151,8 @@ export component IslandWindow inherits Window {
                 tabs: root.domain-tab-count == 0 ? [root.options-tab, root.home-tab]
                     : root.domain-tab-count == 1 ? [root.options-tab, root.home-tab, root.first-domain-tab]
                     : root.domain-tab-count == 2 ? [root.options-tab, root.home-tab, root.first-domain-tab, root.second-domain-tab]
-                    : [root.options-tab, root.home-tab, root.email-tab, root.calendar-tab, root.code-review-tab];
+                    : root.domain-tab-count == 3 ? [root.options-tab, root.home-tab, root.first-domain-tab, root.second-domain-tab, root.third-domain-tab]
+                    : [root.options-tab, root.home-tab, root.email-tab, root.calendar-tab, root.github-tab, root.gitlab-tab];
 
                 options := Options {
                     visible: tab-widget.current-index == 0;
@@ -169,9 +183,17 @@ export component IslandWindow inherits Window {
                 // Its kanbans have a height, even without ticket. The layout gives
                 // the height of its conditional content to the tab widget.
                 VerticalLayout {
-                    visible: tab-widget.current-index == root.code-review-index;
+                    visible: tab-widget.current-index == root.github-index;
 
-                    if root.has-code-review-tab: CodeReviewTab {
+                    if root.has-github-tab: GitHubTab {
+                        main-screen-height: root.main-screen-height;
+                    }
+                }
+
+                VerticalLayout {
+                    visible: tab-widget.current-index == root.gitlab-index;
+
+                    if root.has-gitlab-tab: GitLabTab {
                         main-screen-height: root.main-screen-height;
                     }
                 }

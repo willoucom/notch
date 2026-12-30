@@ -18,9 +18,10 @@ use std::{
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use notch::{
-    IslandWindow, KeptSignIn, NotificationWindow, Palette, Panicked, Screen, SignIn, System, Theme,
+    Access, IslandWindow, KeptSignIn, NotificationWindow, Palette, Panicked, Screen, SignIn,
+    System, Theme,
     calendar::{self, Calendar, GOOGLE_CALENDAR, OUTLOOK_CALENDAR, SourceEvent},
-    code_review::{self, GITHUB, PullRequest, SignInCode},
+    code_review::{self, Addition, Failure, GITHUB, GITLAB, OAuthClient, PullRequest, SignInCode},
     email::{self, Email, Event, GMAIL, OUTLOOK},
     start,
     update::{Outcome, Releases, Version},
@@ -50,7 +51,7 @@ type Provided = Box<dyn Fn(Event)>;
 /// What a data source of the calendars calls with each event.
 type CalendarProvided = Box<dyn Fn(SourceEvent)>;
 
-/// What the data source of the pull requests calls with each event.
+/// What a data source of the pull requests calls with each event.
 type CodeReviewProvided = Box<dyn Fn(code_review::Event)>;
 
 /// A search that waits for the answer of GitHub, with what it calls at its end.
@@ -96,11 +97,21 @@ pub struct Bench {
     /// The calendars that the data sources have, with the name of their data
     /// source and the address of their account.
     pub calendars: RefCell<Vec<(&'static str, &'static str, Calendar)>>,
-    /// The pull requests that the data source has, with the address of their
+    /// The pull requests that the data sources have, with the address of their
     /// account.
     pub pull_requests: RefCell<Vec<(&'static str, PullRequest)>>,
-    /// The next sign-in code of the data source.
+    /// The next sign-in code of the data sources.
     pub sign_in_code: Cell<&'static str>,
+    /// The OAuth clients with which GitLab is asked for a sign-in code.
+    pub asked_clients: RefCell<Vec<OAuthClient>>,
+    /// GitLab refuses the OAuth clients.
+    pub clients_refused: Cell<bool>,
+    /// The personal access tokens that GitLab is given, with the address of their
+    /// instance.
+    pub given_tokens: RefCell<Vec<(String, String)>>,
+    /// The answer of GitLab to a personal access token: the address of its
+    /// account, or why it is not accepted.
+    pub token_answer: Cell<Result<&'static str, Failure>>,
     /// The text in the clipboard of Windows.
     pub clipboard: RefCell<String>,
     /// The data sources answer the checks, and the requests of a sign-in code.
@@ -111,7 +122,7 @@ pub struct Bench {
     /// By the name of the data source.
     provided: RefCell<HashMap<&'static str, Provided>>,
     calendar_provided: RefCell<HashMap<&'static str, CalendarProvided>>,
-    code_review_provided: RefCell<Option<CodeReviewProvided>>,
+    code_review_provided: RefCell<HashMap<&'static str, CodeReviewProvided>>,
     /// The last checks that the domains asked for.
     email_check: Cell<Option<email::Check>>,
     calendar_check: Cell<Option<calendar::Check>>,
@@ -147,6 +158,11 @@ pub const FILE_SHARE_READ: u32 = 1;
 /// The sign-in page of GitHub.
 pub const GITHUB_PAGE: &str = "https://sign-in.example.com/GitHub";
 
+/// The sign-in page of this instance of GitLab.
+pub fn gitlab_page(instance: &str) -> String {
+    format!("{instance}/oauth/device")
+}
+
 /// The validity of the sign-in codes.
 pub const CODE_VALIDITY: Duration = Duration::from_secs(15 * 60);
 
@@ -164,7 +180,8 @@ impl Bench {
     /// file and their folders absent; startup entry absent; app mode light; no full-screen
     /// application; no kept sign-in; data sources without email, whose unread
     /// counts are 0, without calendar and without pull request, which answer the
-    /// checks; sign-in code `WDJB-MJHT`; empty clipboard; version of the
+    /// checks; sign-in code `WDJB-MJHT`; GitLab accepts the OAuth clients and
+    /// refuses the personal access tokens; empty clipboard; version of the
     /// application `0.1.0`; no latest version; GitHub answers at once; an
     /// installer, which can be started, and its checksum; folder of the
     /// downloaded installer absent.
@@ -195,6 +212,10 @@ impl Bench {
             calendars: RefCell::default(),
             pull_requests: RefCell::default(),
             sign_in_code: Cell::new("WDJB-MJHT"),
+            asked_clients: RefCell::default(),
+            clients_refused: Cell::new(false),
+            given_tokens: RefCell::default(),
+            token_answer: Cell::new(Err(Failure::TokenRefused)),
             clipboard: RefCell::default(),
             source_answers: Cell::new(true),
             only_mailbox: Cell::new(None),
@@ -248,7 +269,8 @@ impl Bench {
             self.clone(),
             vec![source(GMAIL), source(OUTLOOK)],
             vec![source(GOOGLE_CALENDAR), source(OUTLOOK_CALENDAR)],
-            vec![source(GITHUB)],
+            source(GITHUB),
+            source(GITLAB),
             self.clone(),
         )
         .expect("the application starts")
@@ -295,20 +317,20 @@ impl Bench {
         self.provide_calendar(source, SourceEvent::Refused { sign_in, check });
     }
 
-    /// The data source of the pull requests provides this event.
-    pub fn provide_code_review(&self, event: code_review::Event) {
+    /// This data source of the pull requests provides this event.
+    pub fn provide_code_review(&self, source: &str, event: code_review::Event) {
         let provided = self.code_review_provided.borrow();
         provided
-            .as_ref()
+            .get(source)
             .expect("the application watches the data source")(event);
         update_timers_and_animations();
     }
 
-    /// The data source of the pull requests provides a refusal of this kept
+    /// This data source of the pull requests provides a refusal of this kept
     /// sign-in, during the last check.
-    pub fn refuse_code_review(&self, sign_in: SignIn) {
+    pub fn refuse_code_review(&self, source: &str, sign_in: SignIn) {
         let check = self.code_review_check.get().expect("a check has run");
-        self.provide_code_review(code_review::Event::Refused { sign_in, check });
+        self.provide_code_review(source, code_review::Event::Refused { sign_in, check });
     }
 
     /// This data source of the emails provides this event.
@@ -647,18 +669,8 @@ impl code_review::DataSource for StandIn {
     }
 
     fn watch(&self, provided: CodeReviewProvided) {
-        self.bench.code_review_provided.replace(Some(provided));
-    }
-
-    fn ask_for_sign_in_code(&self) {
-        if self.bench.source_answers.get() {
-            self.bench
-                .provide_code_review(code_review::Event::CodeProvided(SignInCode {
-                    text: self.bench.sign_in_code.get().into(),
-                    page: GITHUB_PAGE.into(),
-                    validity: CODE_VALIDITY,
-                }));
-        }
+        let mut watching = self.bench.code_review_provided.borrow_mut();
+        watching.insert(self.name, provided);
     }
 
     fn check(&self, sign_in: &SignIn, check: code_review::Check) {
@@ -676,7 +688,7 @@ impl code_review::DataSource for StandIn {
             .collect();
         let provided = bench.code_review_provided.borrow();
         provided
-            .as_ref()
+            .get(self.name)
             .expect("the application watches the data source")(
             code_review::Event::Checked {
                 sign_in: sign_in.clone(),
@@ -684,6 +696,67 @@ impl code_review::DataSource for StandIn {
                 pull_requests,
             },
         );
+    }
+}
+
+impl StandIn {
+    /// Provides the next sign-in code, with this sign-in page.
+    fn provide_sign_in_code(&self, page: String) {
+        let code = SignInCode {
+            text: self.bench.sign_in_code.get().into(),
+            page,
+            validity: CODE_VALIDITY,
+        };
+        let event = code_review::Event::CodeProvided(code);
+        self.bench.provide_code_review(self.name, event);
+    }
+
+    fn fail(&self, addition: Addition, failure: Failure) {
+        let event = code_review::Event::AdditionFailed { addition, failure };
+        self.bench.provide_code_review(self.name, event);
+    }
+}
+
+impl code_review::GitHubSource for StandIn {
+    fn ask_for_sign_in_code(&self) {
+        if self.bench.source_answers.get() {
+            self.provide_sign_in_code(GITHUB_PAGE.into());
+        }
+    }
+}
+
+impl code_review::GitLabSource for StandIn {
+    fn ask_for_sign_in_code(&self, client: OAuthClient, addition: Addition) {
+        let page = gitlab_page(&client.instance);
+        self.bench.asked_clients.borrow_mut().push(client);
+        if !self.bench.source_answers.get() {
+            self.fail(addition, Failure::NoAnswer);
+        } else if self.bench.clients_refused.get() {
+            self.fail(addition, Failure::ApplicationIdRefused);
+        } else {
+            self.provide_sign_in_code(page);
+        }
+    }
+
+    fn give_token(&self, instance: String, token: String, addition: Addition) {
+        let mut given = self.bench.given_tokens.borrow_mut();
+        given.push((instance.clone(), token.clone()));
+        drop(given);
+        if !self.bench.source_answers.get() {
+            self.fail(addition, Failure::NoAnswer);
+            return;
+        }
+        match self.bench.token_answer.get() {
+            Ok(address) => {
+                let sign_in = SignIn {
+                    address: address.into(),
+                    access: Access::GitLabToken { instance, token },
+                };
+                let event = code_review::Event::TokenAccepted(sign_in);
+                self.bench.provide_code_review(self.name, event);
+            }
+            Err(failure) => self.fail(addition, failure),
+        }
     }
 }
 

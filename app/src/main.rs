@@ -22,7 +22,8 @@ fn main() -> Result<(), slint::PlatformError> {
         system.clone(),
         vec![Rc::new(Gmail), Rc::new(Outlook)],
         vec![Rc::new(GoogleCalendar), Rc::new(OutlookCalendar)],
-        vec![Rc::new(code_review::GitHub)],
+        Rc::new(code_review::GitHub),
+        Rc::new(code_review::GitLab),
         Rc::new(GitHub),
     )?
     else {
