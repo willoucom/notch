@@ -15,6 +15,8 @@ English: code, comments, specs, documentation and commit messages.
 ```text
 cargo test --manifest-path app/Cargo.toml    # test bench
 cargo run --manifest-path design-system/Cargo.toml    # showcase of the design system
+cargo fmt --manifest-path app/Cargo.toml    # format of the application
+cargo fmt --manifest-path design-system/Cargo.toml    # format of the design system
 ```
 
 ## Architecture
