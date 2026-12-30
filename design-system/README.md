@@ -49,7 +49,7 @@ Every text outside the controls is in Segoe UI Variable Text, 14 epx, in a box 2
 | Style | Weight | Use |
 | --- | --- | --- |
 | Body strong | Semibold | every text outside the controls, except the ones in Body |
-| Body | Regular | the number of a counter of the island; the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item; the count and the empty text of a column of the kanban; the number and the board of a ticket of the kanban; the empty text of a home block |
+| Body | Regular | the number of a counter of the island; the message of the notification; the date, the sender and the mailbox of the email item; the time left and the calendar of the event item; the count and the empty text of a column of the kanban; the number and the board of a ticket of the kanban; the empty text of a home block; a text of a group box |
 
 ## Island
 
@@ -236,14 +236,14 @@ The controls are the standard widgets of Slint, with the appearance that its Flu
 | Switch | `Switch` | a text |
 | Button | `Button` | a text |
 | Icon button | `Button` | an icon, no text |
-| Text field | `LineEdit` | none |
+| Text field | `LineEdit` | a placeholder text, or none; its text displayed or hidden |
 | Combo box | `ComboBox` | the title of each item of its list, the selected item |
 | Tab widget | the one of the `design-system` crate | an icon, a title or both per tab, the content of each tab |
 | Context menu | `ContextMenuArea`, `Menu` and `MenuItem` | opened by a right click, a title per item, no icon |
 | Scroll view | `ScrollView` | a vertical scroll bar, displayed only when the content is higher than the scroll view; no horizontal scroll bar |
 | Group box | `GroupBox` | a title, the controls it groups |
 
-All controls have the default size, except the scroll view, which has the size of its place, the tab widget and the group box.
+All controls have the default size, except the scroll view, which has the size of its place, the text field, which has the default height and the width of its place, the tab widget and the group box.
 
 ### Tab widget
 
@@ -284,7 +284,7 @@ The group box groups controls under a title, displayed in a tab of the panel. Th
 | Property | Value |
 | --- | --- |
 | Width | the width of its column |
-| Content | the controls it groups, one below the other, aligned to the left, 12 epx apart |
+| Content | the controls it groups, and texts, one below the other, aligned to the left, 12 epx apart; the text fields and the texts take the whole width |
 | Columns | two columns of equal width, 16 epx apart, which share the width of the content of the tab, even when the tab has a single group box |
 | Order | the first group box in the left column, the second in the right column, and so on, alternately; in each column, from top to bottom |
 | Place in the column | from the top of the column, one below the other, whatever the height of the group boxes of the other column; no space between two group boxes, besides the one that the Fluent style gives above and below each group box |
@@ -308,7 +308,7 @@ The showcase is the island, the panel and the notification of this document, wor
   - `Calendar`, without item, with the empty text `No event`;
   - `Kanban`, with the tickets `#109` and `#110` of the third table below.
 - `Controls` shows two group boxes, `Inputs` on the left and `Buttons` on the right, all their controls enabled:
-  - `Inputs` contains one checkbox, one switch, one text field, then one combo box. The text of the checkbox and of the switch is `Label`. The items of the combo box are `Item 1`, `Item 2` and `Item 3`; `Item 1` is selected at start. These controls change nothing else in the showcase.
+  - `Inputs` contains one checkbox, one switch, one text field, without placeholder text and with its text displayed, then one combo box. The text of the checkbox and of the switch is `Label`. The items of the combo box are `Item 1`, `Item 2` and `Item 3`; `Item 1` is selected at start. These controls change nothing else in the showcase.
   - `Buttons` contains one button, one icon button, then the button `Send a notification`. The text of the first button is `Label`. The icon of the icon button is `assets/notch.svg`, at the root of the repository.
 - The items of the combo box of `Options` are `Auto`, `Light`, `Dark` and `Black`; `Auto` is selected at start. The selected item gives the theme of the island, of the panel and of the notification, until the showcase is closed:
   - `Auto`: the one of Windows, light or dark, which it follows;
